@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=JARVIS MARK LVI
+Comment=Offline-First Privacy-Sovereign Desktop AI Assistant & 3D Hologram Engine
+Exec=AppRun
+Icon=jarvis
+Type=Application
+Categories=Utility;Development;Science;ArtificialIntelligence;
+Terminal=false
+StartupWMClass=JARVIS-MARK-LVI
+Keywords=AI;Assistant;Hologram;Blender;LocalLLM;

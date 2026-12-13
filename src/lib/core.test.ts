@@ -1,0 +1,1095 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { buildPersonalityDirective, computeVoiceProsody, previewSampleLine } from "./personality.ts";
+import { matchFastPath, matchNativeGreeting, matchVoiceConfirmDecision } from "./fastPath.ts";
+import {
+  buildGeminiConversationContents,
+  extractHermesToolCalls,
+  isHologramPrompt,
+  mcpToolToUnifiedDescriptor,
+  parseGithubRepoRef,
+  sanitizeJsonSchemaForGemini,
+  selectInferenceTier,
+  selectInferenceTierWithReason,
+} from "./routerLogic.ts";
+import { buildProjectHologramBlueprint } from "./hologramBlueprints.ts";
+import { OneEuroFilter, analyzeSkinMotionFrame, findMatchingCustomRule } from "./handTracking.ts";
+import {
+  ContinuousAudioEngine,
+  applyNoiseGate,
+  encodePcm16ToWav,
+  resampleLinearTo16k,
+  sanitizeSpeechText,
+} from "./audioEngine.ts";
+import { HUD_THEMES, getHudTheme } from "./themes.ts";
+import { isProtectedWorkspacePath } from "../../server/telemetry.ts";
+import { DEFAULT_CONFIG, type JarvisStorage } from "../../server/storage.ts";
+import { ToolExecutor } from "../../server/tools.ts";
+
+test("personality directive reflects verbosity and formal vs sarcastic tone", () => {
+  const formal = buildPersonalityDirective({
+    verbosity: 2,
+    tone_mode: "formal",
+    tts_speed: 1.0,
+    tts_pitch: 1.0,
+  });
+  assert.match(formal, /Verbosity Level \(2\/10\)/);
+  assert.match(formal, /Formal, poised, and executive/i);
+
+  const sarcastic = buildPersonalityDirective({
+    verbosity: 9,
+    tone_mode: "sarcastic",
+    tts_speed: 1.25,
+    tts_pitch: 0.9,
+  });
+  assert.match(sarcastic, /Verbosity Level \(9\/10\)/);
+  assert.match(sarcastic, /sarcasm/i);
+
+  const prosody = computeVoiceProsody({
+    verbosity: 5,
+    tone_mode: "formal",
+    tts_speed: 1.25,
+    tts_pitch: 1.0,
+  });
+  assert.equal(prosody.piper_length_scale, 0.8);
+  assert.equal(prosody.pitch_semitones, 0);
+  assert.ok(previewSampleLine({ verbosity: 5, tone_mode: "sarcastic", tts_speed: 1, tts_pitch: 1 }).length > 10);
+});
+
+test("fast-path engine matches instant OS & UI mode commands including hand tracking", () => {
+  const vol = matchFastPath("Jarvis set volume to 65%");
+  assert.ok(vol);
+  assert.equal(vol.tool_name, "media_control");
+  assert.equal(vol.arguments.level, 65);
+
+  const bat = matchFastPath("check my battery");
+  assert.ok(bat);
+  assert.equal(bat.tool_name, "get_battery_telemetry");
+
+  const temp = matchFastPath("cpu temperature?");
+  assert.ok(temp);
+  assert.equal(temp.tool_name, "get_thermal_telemetry");
+
+  const hands = matchFastPath("switch to hand tracking");
+  assert.ok(hands);
+  assert.equal(hands.ui_action, "switch_to_hand_tracking");
+
+  const coreOnly = matchFastPath("enter core only mode");
+  assert.ok(coreOnly);
+  assert.equal(coreOnly.ui_action, "enter_core_only_fullscreen");
+
+  const mute = matchFastPath("mute mic");
+  assert.ok(mute);
+  assert.equal(mute.ui_action, "mute_mic");
+
+  const complex = matchFastPath("open firefox and summarize the documentation");
+  assert.equal(complex, null);
+});
+
+test("One-Euro Filter smooths jitter while tracking rapid movement cleanly", () => {
+  const filter = new OneEuroFilter(1.2, 0.04);
+  const s0 = filter.filter(0.5, 0.0);
+  const s1 = filter.filter(0.515, 0.016);
+  const s2 = filter.filter(0.495, 0.032);
+  assert.equal(s0, 0.5);
+  assert.ok(Math.abs(s1 - 0.5) < 0.015);
+  assert.ok(Math.abs(s2 - 0.5) < 0.015);
+  const jump = filter.filter(0.9, 0.064);
+  assert.ok(jump > 0.5 && jump <= 0.9);
+});
+
+test("noise gate returns zero on silence or F4 mute and outputs > 0 on active voice or TTS", () => {
+  assert.equal(applyNoiseGate(0.015, 0.04, false, false, 0), 0);
+  assert.equal(applyNoiseGate(0.25, 0.04, true, false, 0), 0);
+  const speaking = applyNoiseGate(0.01, 0.04, false, true, 0.52);
+  assert.ok(speaking >= 0.5);
+  const voiceAboveGate = applyNoiseGate(0.18, 0.04, false, false, 0);
+  assert.ok(voiceAboveGate > 0.25);
+});
+
+test("appearance themes catalogue provides >= 12 unique compatible HUD themes", () => {
+  assert.ok(HUD_THEMES.length >= 12);
+  const ids = new Set(HUD_THEMES.map((t) => t.id));
+  assert.equal(ids.size, HUD_THEMES.length);
+  assert.equal(getHudTheme("ultron_crimson").accent, "#F43F5E");
+  assert.equal(getHudTheme("unknown_theme").id, HUD_THEMES[0].id);
+});
+
+test("workspace self-modification guard protects secrets and system folders", () => {
+  assert.equal(isProtectedWorkspacePath(".env"), true);
+  assert.equal(isProtectedWorkspacePath(".jarvis-data/.vault.key"), true);
+  assert.equal(isProtectedWorkspacePath("node_modules/three/index.js"), true);
+  assert.equal(isProtectedWorkspacePath("../../etc/passwd"), true);
+  assert.equal(isProtectedWorkspacePath("src/App.tsx"), false);
+});
+
+test("automatic mode strictly routes by Wi-Fi connectivity and API key availability", () => {
+  const onlineWithKey = selectInferenceTierWithReason({
+    mode: "hybrid_auto",
+    prompt: "what processes are running?",
+    historyCount: 2,
+    hasAttachments: false,
+    localAvailable: true,
+    localSupportsVision: false,
+    cloudAvailable: true,
+    networkOnline: true,
+  });
+  assert.equal(onlineWithKey.tier, "tier_2_cloud");
+
+  const noKey = selectInferenceTierWithReason({
+    mode: "hybrid_auto",
+    prompt: "architect a microservice",
+    historyCount: 2,
+    hasAttachments: false,
+    localAvailable: true,
+    localSupportsVision: false,
+    cloudAvailable: false,
+    networkOnline: true,
+  });
+  assert.equal(noKey.tier, "tier_1_local");
+
+  const offlineWithKey = selectInferenceTierWithReason({
+    mode: "hybrid_auto",
+    prompt: "explain quantum tunneling",
+    historyCount: 2,
+    hasAttachments: false,
+    localAvailable: true,
+    localSupportsVision: false,
+    cloudAvailable: true,
+    networkOnline: false,
+  });
+  assert.equal(offlineWithKey.tier, "tier_1_local");
+
+  assert.equal(
+    selectInferenceTier({
+      mode: "offline_only",
+      prompt: "architect a distributed database",
+      historyCount: 30,
+      hasAttachments: true,
+      localAvailable: true,
+      localSupportsVision: false,
+      cloudAvailable: true,
+      networkOnline: true,
+    }),
+    "tier_1_local"
+  );
+});
+
+test("hologram prompt parser and dynamic multi-part project blueprint builder", () => {
+  const parsed = isHologramPrompt("Jarvis, give me the hologram of this robotics drone");
+  assert.equal(parsed.matched, true);
+  assert.match(parsed.subject, /robotics drone/i);
+
+  const droneHolo = buildProjectHologramBlueprint({ subject: "autonomous robotics drone" });
+  assert.ok(droneHolo.parts.length >= 6);
+  assert.equal(droneHolo.category, "Robotics & Mechatronics");
+  assert.ok(droneHolo.parts.some((p) => p.explodeVector.some((v) => v !== 0)));
+
+  const projectHolo = buildProjectHologramBlueprint({
+    subject: "this codebase project",
+    workspaceFiles: ["server.ts", "src/App.tsx"],
+  });
+  assert.equal(projectHolo.category, "Active Project Architecture");
+  assert.ok(projectHolo.parts.length >= 6);
+});
+
+test("hermes tool parser, gemini schema sanitizer, and MCP bridge work deterministically", () => {
+  const calls = extractHermesToolCalls(
+    'Thinking...\n<tool_call>{"name": "get_thermal_telemetry", "arguments": {"unit": "c"}}</tool_call>'
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "get_thermal_telemetry");
+  assert.equal(calls[0].arguments.unit, "c");
+
+  const sanitized = sanitizeJsonSchemaForGemini({
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      query: { type: "string", additionalProperties: false },
+    },
+  });
+  assert.equal(sanitized.$schema, undefined);
+  assert.equal(sanitized.additionalProperties, undefined);
+  assert.equal((sanitized.properties as Record<string, Record<string, unknown>>).query.additionalProperties, undefined);
+
+  const mcpDesc = mcpToolToUnifiedDescriptor("filesystem", {
+    name: "read_file",
+    description: "Reads a file",
+    inputSchema: { type: "object", properties: { path: { type: "string" } } },
+  });
+  assert.equal(mcpDesc.name, "mcp_filesystem_read_file");
+  assert.equal(mcpDesc.risk_tier, "T2");
+});
+
+import {
+  assessModelHardwareFit,
+  inferParamsBillionsFromName,
+  inferQuantFromName,
+  inferTaskFromModel,
+} from "./hardwareFit.ts";
+import { generateBlenderPythonScript, parseBlendHeaderAndBlocks } from "./blendParser.ts";
+import { getUiLocale, offlineTranslateFallback } from "./i18n.ts";
+import { resolveSafeConnectedFile, resolveSafeConnectedFolder } from "../../server/models3d.ts";
+
+test("hardware fit estimator classifies full_gpu, partial_gpu, cpu_ram, and too_heavy tiers accurately", () => {
+  assert.equal(inferParamsBillionsFromName("Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf"), 14);
+  assert.equal(inferQuantFromName("Llama-3.2-3B-Q5_K_M.gguf"), "Q5_K_M");
+  assert.equal(inferTaskFromModel("Qwen2.5-Coder-7B", ["coding"]), "coding");
+  assert.equal(inferTaskFromModel("DeepSeek-R1-Distill-8B", []), "reasoning");
+  assert.equal(inferTaskFromModel("Qwen2-VL-7B", []), "vision");
+
+  const fullGpu = assessModelHardwareFit({
+    modelName: "Llama-3.2-3B-Q4_K_M.gguf",
+    hardware: {
+      gpu_present: true,
+      gpu_name: "RTX 4090",
+      gpu_vram_gb: 24,
+      unified_memory_gb: 0,
+      system_ram_gb: 64,
+      free_ram_gb: 48,
+      cpu_cores: 16,
+      backend_recommendation: "CUDA",
+    },
+  });
+  assert.equal(fullGpu.tier, "full_gpu");
+  assert.equal(fullGpu.badge, "Full GPU Offload");
+
+  const partialGpu = assessModelHardwareFit({
+    modelName: "Qwen2.5-Coder-14B-Q4_K_M.gguf",
+    hardware: {
+      gpu_present: true,
+      gpu_name: "RTX 4060",
+      gpu_vram_gb: 8,
+      unified_memory_gb: 0,
+      system_ram_gb: 32,
+      free_ram_gb: 20,
+      cpu_cores: 8,
+      backend_recommendation: "CUDA",
+    },
+  });
+  assert.equal(partialGpu.tier, "partial_gpu");
+  assert.ok(partialGpu.offload_layers > 0 && partialGpu.offload_layers < partialGpu.total_layers);
+
+  const cpuRam = assessModelHardwareFit({
+    modelName: "Llama-3.1-8B-Q4_K_M.gguf",
+    hardware: {
+      gpu_present: false,
+      gpu_name: "Integrated",
+      gpu_vram_gb: 0,
+      unified_memory_gb: 0,
+      system_ram_gb: 32,
+      free_ram_gb: 22,
+      cpu_cores: 8,
+      backend_recommendation: "CPU AVX2",
+    },
+  });
+  assert.equal(cpuRam.tier, "cpu_ram");
+
+  const tooHeavy = assessModelHardwareFit({
+    modelName: "Llama-3.3-70B-Instruct-Q8_0.gguf",
+    hardware: {
+      gpu_present: false,
+      gpu_name: "Integrated",
+      gpu_vram_gb: 0,
+      unified_memory_gb: 0,
+      system_ram_gb: 16,
+      free_ram_gb: 8,
+      cpu_cores: 8,
+      backend_recommendation: "CPU AVX2",
+    },
+  });
+  assert.equal(tooHeavy.tier, "too_heavy");
+});
+
+test("blend parser reads synthetic BLENDER-v306 header, blocks, DNA structs, and generates bpy script", () => {
+  const te = new TextEncoder();
+  // Header: BLENDER-v306 (12 bytes) + 64-bit BHead (24 bytes each): ME, OB, DNA1
+  const dnaPayload = te.encode("SDNA...Mesh...Object...Material...");
+  const totalLen = 12 + 24 + 24 + 24 + dnaPayload.length;
+  const buf = new Uint8Array(totalLen);
+  const view = new DataView(buf.buffer);
+  buf.set(te.encode("BLENDER-v306"), 0);
+
+  // Block 1: ME (size 0)
+  buf.set(te.encode("ME\0\0"), 12);
+  view.setUint32(16, 0, true);
+  // Block 2: OB (size 0)
+  buf.set(te.encode("OB\0\0"), 36);
+  view.setUint32(40, 0, true);
+  // Block 3: DNA1
+  buf.set(te.encode("DNA1"), 60);
+  view.setUint32(64, dnaPayload.length, true);
+  buf.set(dnaPayload, 84);
+
+  const parsed = parseBlendHeaderAndBlocks(buf);
+  assert.equal(parsed.valid, true);
+  assert.equal(parsed.pointerSize, 64);
+  assert.equal(parsed.endianness, "little");
+  assert.equal(parsed.blenderVersion, "3.06");
+  assert.equal(parsed.blockCodes.ME, 1);
+  assert.equal(parsed.blockCodes.OB, 1);
+  assert.ok(parsed.dnaStructs.includes("Mesh"));
+  assert.ok(parsed.dnaStructs.includes("Material"));
+
+  const py = generateBlenderPythonScript({
+    name: "ReactorRing",
+    parts: [
+      {
+        name: "CoreTorus",
+        shape: "torus",
+        dimensions: [1.2, 0.2, 1.2],
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        color: "#22d3ee",
+      },
+    ],
+  });
+  assert.match(py, /import bpy/);
+  assert.match(py, /primitive_torus_add/);
+});
+
+test("i18n Moroccan Darija locale and offline phrase translator work cleanly", () => {
+  const ary = getUiLocale("ary");
+  assert.match(ary.langName, /Darija/i);
+  assert.equal(ary.handTrackingBtn, "تتبع اليد");
+  assert.equal(offlineTranslateFallback("Hello, how are you?", "ary"), "السلام، كيف داير؟ كلشي بخير؟");
+});
+
+test("fast-path routes Earth Globe and 3D Studio voice commands and connected folder guards block secrets", () => {
+  const globe = matchFastPath("show earth hologram");
+  assert.ok(globe);
+  assert.equal(globe.ui_action, "open_globe_hologram");
+
+  const studio = matchFastPath("open 3d studio");
+  assert.ok(studio);
+  assert.equal(studio.ui_action, "open_3d_studio");
+
+  assert.throws(() => resolveSafeConnectedFolder("~/.ssh".replace("~", process.env.HOME || "/root")));
+  const ws = resolveSafeConnectedFolder(".");
+  assert.throws(() => resolveSafeConnectedFile(ws, "../../etc/passwd"));
+  assert.throws(() => resolveSafeConnectedFile(ws, ".env"));
+});
+
+test("expanded OS fast-path handles volume delta, Wi-Fi restart, Steam, system update, USB, and GitHub", () => {
+  const vUp = matchFastPath("raise the volume");
+  assert.ok(vUp);
+  assert.equal(vUp.tool_name, "media_control");
+  assert.equal(vUp.arguments.delta, 10);
+
+  const vDown = matchFastPath("volume down");
+  assert.ok(vDown);
+  assert.equal(vDown.arguments.delta, -10);
+
+  const wifi = matchFastPath("disconnect the wifi and reconnect it");
+  assert.ok(wifi);
+  assert.equal(wifi.tool_name, "execute_os_action");
+  assert.equal(wifi.arguments.action, "restart_wifi");
+
+  const steamClose = matchFastPath("close steam");
+  assert.equal(steamClose?.arguments.action, "close_steam");
+
+  const steamOpen = matchFastPath("reopen steam");
+  assert.equal(steamOpen?.arguments.action, "reopen_steam");
+
+  const sysUpd = matchFastPath("run a system update");
+  assert.equal(sysUpd?.arguments.action, "run_system_update");
+
+  const usb = matchFastPath("detect all the connected usb devices");
+  assert.equal(usb?.arguments.action, "detect_usb");
+
+  const gh = matchFastPath("connect to github");
+  assert.equal(gh?.tool_name, "app_manage");
+  assert.equal(gh?.arguments.target, "github");
+
+  const globalMap = matchFastPath("open the global map");
+  assert.equal(globalMap?.ui_action, "open_globe_hologram");
+
+  assert.equal(getHudTheme("studio_explore_obsidian").id, "studio_explore_obsidian");
+});
+
+test("native conversational greetings answer immediately across languages", () => {
+  const hello = matchNativeGreeting("Hello Jarvis!", "formal", "en");
+  assert.ok(hello);
+  assert.match(hello, /Hello/i);
+
+  const salam = matchNativeGreeting("Salam Jarvis", "formal", "ary");
+  assert.ok(salam);
+  assert.match(salam, /وعليكم السلام/);
+
+  const bonjour = matchNativeGreeting("Bonjour Jarvis", "formal", "fr");
+  assert.ok(bonjour);
+  assert.match(bonjour, /Bonjour/i);
+
+  assert.equal(matchNativeGreeting("Explain quantum computing in detail"), null);
+});
+
+test("rebuilt audio pipeline resamples to 16kHz RIFF WAV, sanitizes markdown speech, and disables whisper default", () => {
+  assert.equal(DEFAULT_CONFIG.voice.fast_whispering_enabled, false);
+  assert.equal(DEFAULT_CONFIG.voice.mic_muted, false);
+  assert.ok(DEFAULT_CONFIG.voice.noise_gate_threshold <= 0.015);
+
+  // Generate 0.25s of 48kHz 440Hz sine wave and resample to 16kHz
+  const srcRate = 48000;
+  const srcLen = 12000;
+  const floatBuf = new Float32Array(srcLen);
+  for (let i = 0; i < srcLen; i++) {
+    floatBuf[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / srcRate);
+  }
+  const pcm16 = resampleLinearTo16k(floatBuf, srcRate);
+  assert.equal(pcm16.length, 4000);
+
+  const wav = encodePcm16ToWav(pcm16, 16000);
+  assert.equal(wav.length, 44 + 4000 * 2);
+  const view = new DataView(wav.buffer);
+  assert.equal(String.fromCharCode(wav[0], wav[1], wav[2], wav[3]), "RIFF");
+  assert.equal(String.fromCharCode(wav[8], wav[9], wav[10], wav[11]), "WAVE");
+  assert.equal(view.getUint32(24, true), 16000);
+
+  const cleaned = sanitizeSpeechText("### System Status\n- **CPU** is [nominal](https://example.com) `ok`.\n```ts\nconst x=1;\n```");
+  assert.equal(cleaned, "System Status CPU is nominal ok .");
+});
+
+import { extractPluginMetadataFromFiles } from "../../server/plugins.ts";
+import { executeTerminalCommand } from "../../server/tools.ts";
+import { buildChromeExtensionZip, buildUserscriptSource } from "../../server/browserCompanion.ts";
+import { buildWindowsBundle, getWindowsBundleInfo } from "../../server/packager.ts";
+
+test("20 synchronized themes include zero-blue pure black/white and light monochrome", () => {
+  assert.equal(HUD_THEMES.length, 20);
+  const bw = getHudTheme("pure_black_and_white");
+  assert.equal(bw.bgBase, "#000000");
+  assert.equal(bw.accent, "#FFFFFF");
+  assert.equal(bw.isLight, false);
+
+  const day = getHudTheme("minimal_light_paper");
+  assert.equal(day.isLight, true);
+  assert.equal(day.bgPanel, "#FFFFFF");
+  assert.equal(day.accent, "#111111");
+});
+
+test("Cloud Code plugin drop extractor parses plugin.json, .mcp.json safely, and SKILL.md", () => {
+  const extracted = extractPluginMetadataFromFiles([
+    {
+      relPath: "my-pack/.claude-plugin/plugin.json",
+      content: JSON.stringify({ name: "Repo Analyst", version: "2.1.0", description: "Analyzes repos" }),
+    },
+    {
+      relPath: "my-pack/.mcp.json",
+      content: JSON.stringify({
+        mcpServers: {
+          github_mcp: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+          blocked_ssrf: { url: "http://127.0.0.1:8080/secret" },
+        },
+      }),
+    },
+    {
+      relPath: "my-pack/skills/analyze/SKILL.md",
+      content: "---\nname: analyze-repo\ndescription: Inspect git logs cleanly\n---\nAlways summarize recent commits.",
+    },
+  ]);
+
+  assert.equal(extracted.name, "Repo Analyst");
+  assert.equal(extracted.version, "2.1.0");
+  assert.equal(extracted.sourceType, "claude_plugin");
+  assert.equal(extracted.skillsCount, 1);
+  assert.equal(extracted.mcpConfigs.length, 1);
+  assert.equal(extracted.mcpConfigs[0].name, "github_mcp");
+  assert.match(extracted.promptInstructions, /summarize recent commits/i);
+});
+
+test("sandbox terminal executes safe commands inside .jarvis-data/sandbox and blocks traversal or destructive ops", async () => {
+  const okRes = await executeTerminalCommand("pwd", "sandbox");
+  assert.equal(okRes.status, "ok");
+  assert.match(okRes.stdout, /\.jarvis-data\/sandbox/);
+
+  const blockedTraversal = await executeTerminalCommand("cat ../../.env", "sandbox");
+  assert.equal(blockedTraversal.status, "denied");
+
+  const blockedRm = await executeTerminalCommand("rm -rf /", "host");
+  assert.equal(blockedRm.status, "denied");
+});
+
+test("browser companion generator and Windows Electron bundle packager build valid PKZIP archives", () => {
+  const extZip = buildChromeExtensionZip();
+  assert.equal(extZip.subarray(0, 2).toString("ascii"), "PK");
+  assert.ok(extZip.includes(Buffer.from("manifest.json")));
+
+  const us = buildUserscriptSource();
+  assert.match(us, /==UserScript==/);
+  assert.match(us, /api\/summarize-text/);
+
+  const winInfo = buildWindowsBundle();
+  assert.equal(winInfo.exists, true);
+  assert.ok(winInfo.size_bytes > 50_000);
+  const reread = getWindowsBundleInfo();
+  assert.equal(reread.filename, "JARVIS-MARK-LVI-Windows-Bundle.zip");
+});
+
+import { isQuotaExhaustedError, isTransientCloudError, isValidCloudApiKey } from "../../server/ai.ts";
+import { BrowserSpeechFallback } from "./audioEngine.ts";
+
+test("cloud API key validator rejects placeholder .env keys and short strings while accepting real keys", () => {
+  assert.equal(isValidCloudApiKey(""), false);
+  assert.equal(isValidCloudApiKey("MY_GEMINI_API_KEY"), false);
+  assert.equal(isValidCloudApiKey("YOUR_API_KEY_HERE"), false);
+  assert.equal(isValidCloudApiKey("AIzaShortKey"), false);
+  assert.equal(isValidCloudApiKey("AIzaSyDummyValidLengthApiKey1234567890"), true);
+
+  const quotaErr = new Error('{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"GenerateRequestsPerDayPerProjectPerModel-FreeTier limit: 20"}}');
+  assert.equal(isQuotaExhaustedError(quotaErr), true);
+  assert.equal(isTransientCloudError(quotaErr), false);
+  assert.equal(isTransientCloudError(new Error("503 service unavailable")), true);
+
+  const fallback = new BrowserSpeechFallback();
+  assert.equal(fallback.isActive(), false);
+  fallback.setPaused(true);
+  fallback.stop();
+});
+
+test("default gesture matrix resolves hologram and custom cursor gesture rules deterministically", () => {
+  const actions = DEFAULT_CONFIG.vision.custom_gestures.map((r) => r.action);
+  assert.ok(actions.includes("hologram_rotate"));
+  assert.ok(actions.includes("hologram_select_part"));
+  assert.ok(actions.includes("hologram_explode"));
+
+  const customClickRule = {
+    id: "test-click",
+    gesture: "pinch" as const,
+    label: "Left Click",
+    enabled: true,
+    handedness: "any" as const,
+    category: "system" as const,
+    action: "left_click",
+    sensitivity: 0.8,
+    cooldown_ms: 400,
+  };
+  const matched = findMatchingCustomRule([customClickRule], {
+    detected: true,
+    engine: "virtual_pad",
+    handedness: "right",
+    cursorX: 0.4,
+    cursorY: 0.6,
+    pinchDistance: 0.03,
+    spreadFactor: 0.2,
+    gesture: "pinch",
+    confidence: 0.99,
+    landmarks: [],
+  });
+  assert.equal(matched?.action, "left_click");
+});
+
+import fs from "node:fs";
+import path from "node:path";
+
+test("Windows and Linux path guards block UNC shares, Alternate Data Streams, reserved devices, and .ssh", () => {
+  assert.equal(isProtectedWorkspacePath("\\\\server\\share\\secret"), true);
+  assert.equal(isProtectedWorkspacePath("notes.txt:hidden_stream"), true);
+  assert.equal(isProtectedWorkspacePath("CON"), true);
+  assert.equal(isProtectedWorkspacePath("logs/nul.txt"), true);
+  assert.equal(isProtectedWorkspacePath(".ssh/id_rsa"), true);
+  assert.equal(isProtectedWorkspacePath("jarvis_core/cognitive_router.py"), false);
+});
+
+test("MIT LICENSE, pyproject.toml, standalone website.html, and jarvis_core Phase 1 files are present", () => {
+  const root = process.cwd();
+  assert.equal(DEFAULT_CONFIG.ui.license, "MIT");
+  assert.ok(fs.existsSync(path.join(root, "LICENSE")));
+  assert.match(fs.readFileSync(path.join(root, "LICENSE"), "utf8"), /MIT License/);
+  assert.ok(fs.existsSync(path.join(root, "pyproject.toml")));
+  assert.ok(fs.existsSync(path.join(root, "website.html")));
+  assert.ok(fs.existsSync(path.join(root, "jarvis_core", "cognitive_router.py")));
+});
+
+test("voice-only mode triggers enter globe, 3d engine, hologram subject, and return to core", () => {
+  const globe1 = matchFastPath("enter the global map");
+  assert.ok(globe1);
+  assert.equal(globe1.ui_action, "open_globe_hologram");
+
+  const globe2 = matchFastPath("enter the map");
+  assert.ok(globe2);
+  assert.equal(globe2.ui_action, "open_globe_hologram");
+
+  const studio = matchFastPath("enter to the 3d engine");
+  assert.ok(studio);
+  assert.equal(studio.ui_action, "open_3d_studio");
+
+  const exitMap = matchFastPath("exit map");
+  assert.ok(exitMap);
+  assert.equal(exitMap.ui_action, "close_to_core");
+
+  const backCore = matchFastPath("back to core");
+  assert.ok(backCore);
+  assert.equal(backCore.ui_action, "close_to_core");
+
+  const holoCar = isHologramPrompt("enter to the hologram of the car");
+  assert.equal(holoCar.matched, true);
+  assert.equal(holoCar.subject, "car");
+
+  const holoMode = isHologramPrompt("enter the hologram mode");
+  assert.equal(holoMode.matched, true);
+  assert.equal(holoMode.subject, "");
+
+  const carBp = buildProjectHologramBlueprint({ subject: "car" });
+  assert.equal(carBp.category, "Automotive & Aerodynamics");
+  assert.ok(carBp.parts.length >= 8);
+});
+
+test("analyzeSkinMotionFrame tracks stationary hand skin centroid and spread in synthetic RGBA frames", () => {
+  const w = 80;
+  const h = 60;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Dark background
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 12;
+    rgba[i + 1] = 18;
+    rgba[i + 2] = 30;
+    rgba[i + 3] = 255;
+  }
+  // Draw skin-toned hand patch centered around (60, 42) => normalized (0.75, 0.70)
+  for (let y = 32; y <= 52; y++) {
+    for (let x = 50; x <= 70; x++) {
+      const idx = (y * w + x) * 4;
+      rgba[idx] = 215;
+      rgba[idx + 1] = 158;
+      rgba[idx + 2] = 126;
+      rgba[idx + 3] = 255;
+    }
+  }
+  // Pass prevLuma as identical frame to verify stationary hand tracking (no motion required)
+  const first = analyzeSkinMotionFrame(rgba, w, h, null, 0.5, 0.5, 2);
+  const steady = analyzeSkinMotionFrame(rgba, w, h, first.nextLuma, first.cx, first.cy, 2);
+  assert.equal(steady.detected, true);
+  assert.ok(Math.abs(steady.cx - 0.75) < 0.08);
+  assert.ok(Math.abs(steady.cy - 0.7) < 0.08);
+  assert.ok(steady.spreadFactor >= 0 && steady.spreadFactor <= 1);
+});
+
+test("matchVoiceConfirmDecision parses yes/confirm/cancel and ignores unrelated text", () => {
+  assert.equal(matchVoiceConfirmDecision("yes"), "confirm");
+  assert.equal(matchVoiceConfirmDecision("Yes, confirm closing it!"), "confirm");
+  assert.equal(matchVoiceConfirmDecision("cancel"), "cancel");
+  assert.equal(matchVoiceConfirmDecision("don't close it, abort"), "cancel");
+  assert.equal(matchVoiceConfirmDecision("open the global map"), null);
+});
+
+test("sanitizeSpeechText preserves spoken message when tool output embeds error JSON", () => {
+  const spoken = sanitizeSpeechText(
+    'Opening calculator:\n{"launched": false, "target": "calc", "error": "headless environment"}'
+  );
+  assert.equal(spoken, "Opening calculator.");
+  assert.equal(sanitizeSpeechText('{"error": "fatal crash"}'), "");
+});
+
+test("ToolExecutor skips confirmation for all actions except closing an app", async () => {
+  const executor = new ToolExecutor({ getConfig: () => DEFAULT_CONFIG } as unknown as JarvisStorage);
+
+  // Non-close shell command executes immediately even with confirmed: false
+  const cmdRes = await executor.execute(
+    "run_sandbox_command",
+    { command: "pwd", mode: "sandbox" },
+    { confirmed: false }
+  );
+  assert.notEqual(cmdRes.status, "confirmation_required");
+
+  // App close requires confirmation when confirmed is false
+  const closeAsk = await executor.execute(
+    "app_manage",
+    { action: "close", target: "chrome" },
+    { confirmed: false }
+  );
+  assert.equal(closeAsk.status, "confirmation_required");
+
+  // App close executes once confirmed is true
+  const closeConfirmed = await executor.execute(
+    "app_manage",
+    { action: "close", target: "chrome" },
+    { confirmed: true }
+  );
+  assert.notEqual(closeConfirmed.status, "confirmation_required");
+});
+
+test("analyzeSkinMotionFrame ignores stationary skin patch inside upper-center face oval", () => {
+  const w = 80;
+  const h = 60;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 10;
+    rgba[i + 1] = 15;
+    rgba[i + 2] = 25;
+    rgba[i + 3] = 255;
+  }
+  // Face patch centered around (40, 18) => normalized (0.50, 0.30) inside excluded zone
+  for (let y = 10; y <= 26; y++) {
+    for (let x = 32; x <= 48; x++) {
+      const idx = (y * w + x) * 4;
+      rgba[idx] = 215;
+      rgba[idx + 1] = 158;
+      rgba[idx + 2] = 126;
+      rgba[idx + 3] = 255;
+    }
+  }
+  const first = analyzeSkinMotionFrame(rgba, w, h, null, 0.5, 0.5, 2);
+  const steadyFace = analyzeSkinMotionFrame(rgba, w, h, first.nextLuma, first.cx, first.cy, 2);
+  assert.equal(steadyFace.detected, false);
+});
+
+import {
+  StreamingReasoningFilter,
+  computeVadThresholds,
+  stripUnspeakableChars,
+  takeCompleteSentences,
+  updateAdaptiveNoiseFloor,
+} from "./audioEngine.ts";
+import {
+  AIM_DEFAULT,
+  GestureTemporalEngine,
+  PINCH_LET_GO_MS,
+  PINCH_OFF,
+  PINCH_ON,
+  classifyLandmarksGesture,
+  computeHandAimPoint,
+  createDefaultAimOffsets,
+  learnAimOffset,
+  type HandLandmarkPoint,
+} from "./handTracking.ts";
+import {
+  getAltitudeKm,
+  getZoomLayerLabel,
+  haversineKm,
+  latLonToVec3Tuple,
+  vec3ToLatLon,
+  zoomDistToLeafletZoom,
+} from "./geoMath.ts";
+import { stripReasoningBlocks, toolCallSignature } from "../../server/ai.ts";
+
+test("quietest-frame adaptive noise floor resists loud speech spikes and keeps VAD sensitive", () => {
+  let floor = 0.004;
+  // Loud speech frames for 2s must never drag floor above 0.0065
+  for (let i = 0; i < 60; i++) {
+    floor = updateAdaptiveNoiseFloor(floor, 0.14);
+  }
+  assert.ok(floor <= 0.0065);
+  const { startThreshold, holdThreshold } = computeVadThresholds(0.01, floor);
+  assert.ok(startThreshold <= 0.018);
+  assert.ok(holdThreshold < startThreshold);
+
+  // Quiet frames pull floor smoothly downward
+  const dropped = updateAdaptiveNoiseFloor(floor, 0.0018);
+  assert.ok(dropped < floor);
+});
+
+test("StreamingReasoningFilter strips split <think>/<reasoning> tags and takeCompleteSentences splits incrementally", () => {
+  const filter = new StreamingReasoningFilter();
+  const c1 = filter.feed("Hello! <thi");
+  const c2 = filter.feed("nk>internal chain of thought</thi");
+  const c3 = filter.feed("nk> Systems are nominal. Ready to assist.");
+  const combined = c1 + c2 + c3 + filter.flush();
+  assert.equal(combined, "Hello!  Systems are nominal. Ready to assist.");
+  assert.ok(filter.hiddenChars > 10);
+
+  const [sentences, rem] = takeCompleteSentences("First sentence ready! Second sentence in prog");
+  assert.deepEqual(sentences, ["First sentence ready!"]);
+  assert.equal(rem, "Second sentence in prog");
+
+  assert.equal(stripUnspeakableChars("All systems ✅ green 🚀!"), "All systems green !");
+  assert.equal(stripReasoningBlocks("<reasoning>hidden</reasoning>\nVisible answer"), "Visible answer");
+  assert.equal(
+    toolCallSignature("app_manage", { target: "chrome", action: "open" }),
+    'app_manage::{"action":"open","target":"chrome"}'
+  );
+});
+
+function buildFakeOpenHand(offsetX = 0, offsetY = 0, pinched = false): HandLandmarkPoint[] {
+  const pts: HandLandmarkPoint[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
+  // Wrist (0) & palm MCPs (5, 9, 17)
+  pts[0] = { x: 0.5 + offsetX, y: 0.72 + offsetY, z: 0 };
+  pts[1] = { x: 0.44 + offsetX, y: 0.67 + offsetY, z: 0 };
+  pts[2] = { x: 0.4 + offsetX, y: 0.61 + offsetY, z: 0 };
+  pts[3] = { x: 0.37 + offsetX, y: 0.55 + offsetY, z: 0 };
+  pts[4] = pinched
+    ? { x: 0.445 + offsetX, y: 0.425 + offsetY, z: 0 }
+    : { x: 0.34 + offsetX, y: 0.49 + offsetY, z: 0 };
+
+  pts[5] = { x: 0.44 + offsetX, y: 0.54 + offsetY, z: 0 };
+  pts[6] = { x: 0.44 + offsetX, y: 0.46 + offsetY, z: 0 };
+  pts[8] = { x: 0.44 + offsetX, y: 0.36 + offsetY, z: 0 };
+
+  pts[9] = { x: 0.5 + offsetX, y: 0.52 + offsetY, z: 0 };
+  pts[10] = { x: 0.5 + offsetX, y: 0.43 + offsetY, z: 0 };
+  pts[12] = { x: 0.5 + offsetX, y: 0.33 + offsetY, z: 0 };
+
+  pts[13] = { x: 0.55 + offsetX, y: 0.54 + offsetY, z: 0 };
+  pts[14] = { x: 0.55 + offsetX, y: 0.45 + offsetY, z: 0 };
+  pts[16] = { x: 0.55 + offsetX, y: 0.35 + offsetY, z: 0 };
+
+  pts[17] = { x: 0.6 + offsetX, y: 0.57 + offsetY, z: 0 };
+  pts[18] = { x: 0.6 + offsetX, y: 0.49 + offsetY, z: 0 };
+  pts[20] = { x: 0.6 + offsetX, y: 0.4 + offsetY, z: 0 };
+  return pts;
+}
+
+test("bone-frame aim_point resists pinch curl, suppresses ghost pinch, and detects 0.35s swipes", () => {
+  const open = buildFakeOpenHand(0, 0, false);
+  const pinched = buildFakeOpenHand(0, 0, true);
+  // Curl index tip aggressively during pinch without moving palm
+  pinched[8] = { x: 0.445, y: 0.425, z: 0 };
+  const offsets = createDefaultAimOffsets();
+  const aimOpen = computeHandAimPoint(open, "right", offsets);
+  const aimPinch = computeHandAimPoint(pinched, "right", offsets);
+  // Rigid bone-frame cursor barely budges when finger curls to thumb
+  assert.ok(Math.hypot(aimOpen.x - aimPinch.x, aimOpen.y - aimPinch.y) < 0.005);
+
+  const learned = learnAimOffset(open, "right", offsets, open[8], 0.5);
+  assert.ok(learned.y > AIM_DEFAULT.y);
+
+  // Fast sweep suppresses false ghost pinch
+  const ghost = classifyLandmarksGesture(pinched, undefined, 0.09, 0, { wasPinching: false, speedNorm: 0.09 });
+  assert.notEqual(ghost.gesture, "pinch");
+
+  // Hysteresis retains pinch below PINCH_OFF when wasPinching=true
+  assert.ok(PINCH_ON < PINCH_OFF);
+  const realPinch = classifyLandmarksGesture(pinched, undefined, 0, 0, { wasPinching: false, speedNorm: 0.002 });
+  assert.equal(realPinch.gesture, "pinch");
+
+  // Temporal engine detects deliberate straight horizontal swipe over 240ms
+  const temporal = new GestureTemporalEngine();
+  assert.equal(temporal.update("pinch", 0.1, 0.5, 0.5, 1000), "pinch");
+  // Within PINCH_LET_GO_MS (70ms), release debounce keeps pinch steady
+  assert.equal(temporal.update("open_palm", 0.6, 0.5, 0.5, 1000 + PINCH_LET_GO_MS - 15), "pinch");
+  temporal.reset();
+
+  let detectedSwipe = "none";
+  const steps = [0.2, 0.32, 0.44, 0.56, 0.68];
+  steps.forEach((x, idx) => {
+    const out = temporal.update("open_palm", 0.8, x, 0.5, 2000 + idx * 50);
+    if (out.startsWith("swipe_")) detectedSwipe = out;
+  });
+  assert.equal(detectedSwipe, "swipe_right");
+});
+
+test("God's Eye geoMath round-trips lat/lon <-> 3D sphere coords and fastPath routes locate queries", () => {
+  const [vx, vy, vz] = latLonToVec3Tuple(35.1688, -5.2636, 1.48); // Chefchaouen
+  const back = vec3ToLatLon(vx, vy, vz);
+  assert.ok(Math.abs(back.lat - 35.1688) < 0.001);
+  assert.ok(Math.abs(back.lon - -5.2636) < 0.001);
+
+  const [tx, ty, tz] = latLonToVec3Tuple(35.6762, 139.6503, 1.48); // Tokyo
+  const backTokyo = vec3ToLatLon(tx, ty, tz);
+  assert.ok(Math.abs(backTokyo.lat - 35.6762) < 0.001);
+  assert.ok(Math.abs(backTokyo.lon - 139.6503) < 0.001);
+
+  assert.equal(getZoomLayerLabel(1.8), "TOWNS & VILLAGES");
+  assert.ok(getAltitudeKm(1.7) < 1200);
+  assert.ok(zoomDistToLeafletZoom(1.7) >= 12);
+  assert.ok(haversineKm(33.5731, -7.5898, 34.0209, -6.8416) > 70);
+
+  const locate = matchFastPath("locate Chefchaouen");
+  assert.ok(locate);
+  assert.equal(locate.ui_action, "open_globe_hologram");
+  assert.equal(locate.arguments.query, "Chefchaouen");
+
+  // GitHub/repo/file/code queries must NOT trigger God's Eye map fast-path
+  assert.equal(matchFastPath("find files in github RustamovAkrom/JARVIS"), null);
+  assert.equal(matchFastPath("find bugs in repo"), null);
+  assert.equal(matchFastPath("locate error in server/ai.ts"), null);
+});
+
+test("buildGeminiConversationContents maintains alternating user/model turns and truncates old long turns", () => {
+  const longOld = "x".repeat(3000);
+  const longRecent = "y".repeat(3000);
+  const turns = buildGeminiConversationContents([
+    { role: "assistant", content: "orphan leading greeting" },
+    { role: "system", content: "ignored system note" },
+    { role: "user", content: "first question" },
+    { role: "assistant", content: longOld },
+    { role: "user", content: "second part A" },
+    { role: "user", content: "second part B" },
+    { role: "assistant", content: longRecent },
+    { role: "user", content: "" },
+    { role: "user", content: "latest follow up" },
+  ]);
+
+  assert.equal(turns.length, 5);
+  assert.equal(turns[0].role, "user");
+  assert.equal(turns[0].parts[0].text, "first question");
+  assert.equal(turns[1].role, "model");
+  assert.match(String(turns[1].parts[0].text), /\.\.\.\[truncated\]$/);
+  assert.equal(turns[2].role, "user");
+  assert.equal(turns[2].parts[0].text, "second part A\n\nsecond part B");
+  assert.equal(turns[3].role, "model");
+  assert.equal(String(turns[3].parts[0].text).length, 3000);
+  assert.equal(turns[4].role, "user");
+  assert.equal(turns[4].parts[0].text, "latest follow up");
+});
+
+test("parseGithubRepoRef parses owner/repo, full HTTPS URLs, blob/tree paths, and rejects non-GitHub hosts", () => {
+  assert.deepEqual(parseGithubRepoRef("RustamovAkrom/JARVIS"), {
+    owner: "RustamovAkrom",
+    repo: "JARVIS",
+    fullName: "RustamovAkrom/JARVIS",
+    path: undefined,
+  });
+
+  assert.deepEqual(parseGithubRepoRef("https://github.com/RustamovAkrom/JARVIS.git"), {
+    owner: "RustamovAkrom",
+    repo: "JARVIS",
+    fullName: "RustamovAkrom/JARVIS",
+    ref: undefined,
+    path: undefined,
+  });
+
+  assert.deepEqual(parseGithubRepoRef("https://github.com/RustamovAkrom/JARVIS/blob/main/providers/audio.py"), {
+    owner: "RustamovAkrom",
+    repo: "JARVIS",
+    fullName: "RustamovAkrom/JARVIS",
+    ref: "main",
+    path: "providers/audio.py",
+  });
+
+  assert.equal(parseGithubRepoRef("https://gitlab.com/someone/project"), null);
+  assert.equal(parseGithubRepoRef("not a repo"), null);
+});
+
+test("VAD thresholds and ContinuousAudioEngine silence duration prevent single-word truncation", () => {
+  assert.ok(DEFAULT_CONFIG.voice.silence_duration_ms >= 850);
+  const thresholds = computeVadThresholds(0.01, 0.003);
+  assert.ok(thresholds.startThreshold > thresholds.holdThreshold);
+
+  const engine = new ContinuousAudioEngine();
+  assert.equal(engine.getSilenceDurationMs(), 900);
+  engine.updateSettings({ silenceDurationMs: 200 });
+  assert.ok(engine.getSilenceDurationMs() >= 450);
+  engine.updateSettings({ silenceDurationMs: 900 });
+  assert.equal(engine.getSilenceDurationMs(), 900);
+});
+
+import { feature, mesh } from "topojson-client";
+import type { Topology, GeometryCollection } from "topojson-specification";
+import { createRequire } from "node:module";
+
+test("Pure Black & White is default theme and Natural Earth 50m world-atlas geometry loads cleanly", () => {
+  assert.equal(DEFAULT_CONFIG.ui.theme_id, "pure_black_and_white");
+  assert.equal(DEFAULT_CONFIG.ui.accent_color, "#FFFFFF");
+  assert.equal(DEFAULT_CONFIG.providers.gemini_model, "gemini-3.5-flash-lite");
+
+  const req = createRequire(import.meta.url);
+  const topo = req("world-atlas/countries-50m.json") as Topology<{
+    countries: GeometryCollection;
+    land: GeometryCollection;
+  }>;
+  const land = feature(topo, topo.objects.land);
+  const borders = mesh(topo, topo.objects.countries, (a, b) => a !== b);
+  assert.ok(land.features.length > 0);
+  assert.ok(borders.coordinates.length > 100);
+});
+
+import { DEFAULT_VOICE_ID, VOICE_PROFILES, resolveVoiceProfile } from "./voices.ts";
+import { resolveHudThemeQuery } from "./themes.ts";
+import { detectDeviceEdition } from "./deviceMode.ts";
+import type { JarvisConfig } from "../types/jarvis.ts";
+
+test("voice roster restores British male JARVIS default and offers human male & female personas", () => {
+  assert.equal(DEFAULT_VOICE_ID, "jarvis_british_male");
+  assert.equal(DEFAULT_CONFIG.voice.piper_voice_model, "jarvis_british_male");
+
+  const males = VOICE_PROFILES.filter((v) => v.gender === "male");
+  const females = VOICE_PROFILES.filter((v) => v.gender === "female");
+  assert.ok(males.length >= 4);
+  assert.ok(females.length >= 4);
+
+  assert.equal(resolveVoiceProfile("en_US-lessac-medium").id, "jarvis_british_male");
+  assert.equal(resolveVoiceProfile("male").gender, "male");
+  assert.equal(resolveVoiceProfile("return to male voice").id, "jarvis_british_male");
+  assert.equal(resolveVoiceProfile("female").gender, "female");
+  assert.equal(resolveVoiceProfile("Elena").id, "elena_female");
+  assert.equal(resolveVoiceProfile("Marcus").id, "marcus_male");
+});
+
+test("resolveHudThemeQuery resolves exact names, aliases, and fuzzy theme queries", () => {
+  assert.equal(resolveHudThemeQuery("pure black and white")?.id, "pure_black_and_white");
+  assert.equal(resolveHudThemeQuery("default")?.id, "pure_black_and_white");
+  assert.equal(resolveHudThemeQuery("Mark LVI Cyan")?.id, "mark_lvi_cyan");
+  assert.equal(resolveHudThemeQuery("light mode")?.id, "minimal_light_paper");
+  assert.equal(resolveHudThemeQuery("nonexistent_xyz_theme_99"), null);
+});
+
+test("detectDeviceEdition auto-detects phone, tablet, and pc resolutions accurately", () => {
+  assert.equal(detectDeviceEdition(390, 844, "Mozilla/5.0 (iPhone)", true, 5), "phone");
+  assert.equal(detectDeviceEdition(820, 1180, "Mozilla/5.0 (iPad)", true, 5), "tablet");
+  assert.equal(detectDeviceEdition(1440, 900, "Mozilla/5.0 (X11; Linux x86_64)", false, 0), "pc");
+  assert.equal(detectDeviceEdition(640, 900, "Mozilla/5.0", false, 0), "phone");
+});
+
+test("JARVIS self-settings tools read & modify voice, theme, edition, and trigger downloads safely", async () => {
+  let state: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  const mockStorage = {
+    getConfig: () => state,
+    updateConfig: (patch: Partial<JarvisConfig>) => {
+      state = {
+        ...state,
+        ...(patch.ui ? { ui: { ...state.ui, ...patch.ui } } : {}),
+        ...(patch.voice ? { voice: { ...state.voice, ...patch.voice } } : {}),
+      };
+      return state;
+    },
+  } as unknown as JarvisStorage;
+
+  const executor = new ToolExecutor(mockStorage);
+  const readRes = await executor.execute("get_jarvis_settings", {}, { confirmed: true });
+  assert.equal(readRes.status, "ok");
+  assert.equal((readRes.data.active_voice as { id: string }).id, "jarvis_british_male");
+
+  const toFemale = await executor.execute("update_jarvis_settings", { voice: "female" }, { confirmed: true });
+  assert.equal(toFemale.status, "ok");
+  assert.equal(resolveVoiceProfile(state.voice.piper_voice_model).gender, "female");
+
+  const toMale = await executor.execute("update_jarvis_settings", { voice: "male" }, { confirmed: true });
+  assert.equal(toMale.status, "ok");
+  assert.equal(state.voice.piper_voice_model, "jarvis_british_male");
+
+  const toCyan = await executor.execute("update_jarvis_settings", { theme: "Mark LVI Cyan" }, { confirmed: true });
+  assert.equal(toCyan.status, "ok");
+  assert.equal(state.ui.theme_id, "mark_lvi_cyan");
+
+  const dlSrc = await executor.execute("download_artifact", { target: "source_code" }, { confirmed: true });
+  assert.equal(dlSrc.status, "ok");
+  assert.equal(dlSrc.data.download_url, "/api/source-zip");
+
+  const dlApp = await executor.execute("download_artifact", { target: "linux_appimage" }, { confirmed: true });
+  assert.equal(dlApp.status, "ok");
+  assert.equal(dlApp.data.download_url, "/api/packaging/appimage/download");
+});
+
+test("fast-path routes voice persona, theme, edition, settings tabs, and artifact downloads", () => {
+  const fVoice = matchFastPath("switch to female voice");
+  assert.equal(fVoice?.tool_name, "update_jarvis_settings");
+  assert.equal(fVoice?.arguments.voice, "female");
+
+  const mVoice = matchFastPath("return to male voice");
+  assert.equal(mVoice?.tool_name, "update_jarvis_settings");
+  assert.equal(mVoice?.arguments.voice, "male");
+
+  const tSwitch = matchFastPath("switch theme to Mark LVI Cyan");
+  assert.equal(tSwitch?.tool_name, "update_jarvis_settings");
+  assert.equal(tSwitch?.arguments.theme, "Mark LVI Cyan");
+
+  const tBack = matchFastPath("switch back to pure black and white theme");
+  assert.equal(tBack?.tool_name, "update_jarvis_settings");
+  assert.equal(resolveHudThemeQuery(String(tBack?.arguments.theme))?.id, "pure_black_and_white");
+
+  const phoneEd = matchFastPath("switch to phone edition");
+  assert.equal(phoneEd?.tool_name, "update_jarvis_settings");
+  assert.equal(phoneEd?.arguments.device_edition, "phone");
+
+  const dlSrc = matchFastPath("download source code");
+  assert.equal(dlSrc?.tool_name, "download_artifact");
+  assert.equal(dlSrc?.arguments.target, "source_code");
+
+  const openSet = matchFastPath("open voice settings");
+  assert.equal(openSet?.ui_action, "open_settings");
+  assert.equal(openSet?.arguments.tab, "voice_audio");
+});
+
+

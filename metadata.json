@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS — Desktop AI & OS Co-Pilot",
+  "description": "Offline-first, privacy-sovereign desktop AI assistant and OS co-pilot featuring a 3-tier hybrid AI router, MCP plugin hub, real-time system telemetry, project summary scanner, voice personality calibration, and spatial vision studio.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

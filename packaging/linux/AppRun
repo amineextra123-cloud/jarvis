@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export JARVIS_APP_ROOT="$SELF_DIR/usr/share/jarvis"
+export PORT="${PORT:-3000}"
+export NODE_ENV="production"
+export JARVIS_DATA_DIR="${JARVIS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/jarvis-mark-lvi}"
+
+mkdir -p "$JARVIS_DATA_DIR"
+cd "$JARVIS_APP_ROOT"
+echo "[JARVIS MARK LVI] Starting offline-first AI core on http://127.0.0.1:$PORT ..."
+
+if command -v node >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/dist-server/server.mjs" ]; then
+  node "$JARVIS_APP_ROOT/dist-server/server.mjs" &
+  SERVER_PID=$!
+elif command -v npx >/dev/null 2>&1; then
+  npx --yes tsx server.ts &
+  SERVER_PID=$!
+elif command -v node >/dev/null 2>&1; then
+  node server.ts &
+  SERVER_PID=$!
+else
+  echo "Error: Node.js runtime is required inside host PATH." >&2
+  exit 1
+fi
+
+trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+
+for _ in $(seq 1 40); do
+  if curl -fsS "http://127.0.0.1:$PORT/api/config" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+
+if command -v python3 >/dev/null 2>&1 && python3 -c "import PySide6" >/dev/null 2>&1; then
+  python3 "$SELF_DIR/usr/share/jarvis/packaging/linux/native_window.py" "http://127.0.0.1:$PORT" "$@"
+elif command -v google-chrome >/dev/null 2>&1; then
+  google-chrome --app="http://127.0.0.1:$PORT" --window-size=1440,900
+elif command -v chromium >/dev/null 2>&1; then
+  chromium --app="http://127.0.0.1:$PORT" --window-size=1440,900
+elif command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "http://127.0.0.1:$PORT"
+  wait "$SERVER_PID"
+else
+  wait "$SERVER_PID"
+fi

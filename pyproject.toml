@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis-core"
+version = "0.56.0"
+description = "JARVIS MARK LVI Phase 1 Core — Cross-platform configuration manager, encrypted SQLite memory store, Google Drive sync engine, security matrix, and 3-tier CognitiveRouter for Linux and Windows."
+readme = "LICENSE"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "JARVIS MARK LVI Contributors" }
+]
+keywords = ["jarvis", "local-ai", "cognitive-router", "sqlite", "voice-assistant", "linux", "windows"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+  "google-genai>=1.0.0",
+  "httpx>=0.27.0",
+  "pydantic>=2.7.0",
+  "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.6.0",
+]
+desktop = [
+  "PySide6>=6.7.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/amineextra123/jarvis-mark-lvi"
+Repository = "https://github.com/amineextra123/jarvis-mark-lvi"
+
+[project.scripts]
+jarvis-core = "jarvis_core.cognitive_router:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["jarvis_core*"]
+
+[tool.pytest.ini_options]
+testpaths = ["jarvis_core/tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

@@ -1,0 +1,38 @@
+{
+  "name": "jarvis-mark-lvi-desktop",
+  "version": "1.0.0",
+  "description": "JARVIS MARK LVI Desktop Assistant & Background Tray Runtime for Windows and Linux",
+  "main": "main.js",
+  "scripts": {
+    "dist:win": "electron-builder --win nsis portable",
+    "start": "electron ."
+  },
+  "build": {
+    "appId": "com.jarvis.marklvi",
+    "productName": "JARVIS MARK LVI",
+    "directories": {
+      "output": "dist-win"
+    },
+    "files": [
+      "main.js",
+      "package.json",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}
