@@ -33,8 +33,9 @@ import {
   SlidersHorizontal,
   Square,
   Terminal,
+  Volume2,
 } from "lucide-react";
-import type { AudioSampleState } from "../lib/audioEngine";
+import { speakJarvisReply, unlockPlaybackFromGesture, type AudioSampleState } from "../lib/audioEngine";
 import type { DeviceEdition } from "../lib/deviceMode";
 import type { HandTrackingFrame } from "../lib/handTracking";
 import { getUiLocale } from "../lib/i18n";
@@ -116,6 +117,8 @@ interface CommandCenterViewProps {
   routingLabel: string;
   deviceEdition?: DeviceEdition;
   onUpdateConfig: (patch: Partial<JarvisConfig>) => Promise<void>;
+  audioPlaybackBlocked?: boolean;
+  onUnlockAudioPlayback?: () => void;
 }
 
 type LeftTab = "sys" | "exp" | "act";
@@ -341,6 +344,8 @@ export function CommandCenterView({
   routingLabel,
   deviceEdition = "pc",
   onUpdateConfig,
+  audioPlaybackBlocked = false,
+  onUnlockAudioPlayback,
 }: CommandCenterViewProps) {
   const [leftTab, setLeftTab] = useState<LeftTab>("sys");
   const [rightTab, setRightTab] = useState<RightTab>("chat");
@@ -1330,19 +1335,42 @@ export function CommandCenterView({
                       </span>
                       {msg.model_used && <span>· {msg.model_used}</span>}
                       {msg.role === "assistant" && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(msg.id, msg.content)}
-                          title="Copy reply to clipboard"
-                          className="inline-flex items-center gap-0.5"
-                          style={{ color: theme.textMuted }}
-                        >
-                          {copiedId === msg.id ? (
-                            <Check className="w-2.5 h-2.5 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-2.5 h-2.5" />
-                          )}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              unlockPlaybackFromGesture();
+                              speakJarvisReply(msg.content, {
+                                enabled: true,
+                                voiceId: config.voice.piper_voice_model,
+                                rate: config.voice.tts_speed ?? 1.0,
+                                pitch: config.voice.tts_pitch ?? 1.0,
+                                changer: config.voice.voice_changer_preset,
+                                fastWhisper: Boolean(config.voice.fast_whispering_enabled),
+                                lang: config.ui.language,
+                              });
+                            }}
+                            title="Play reply aloud"
+                            aria-label="Play reply aloud"
+                            className="inline-flex items-center gap-0.5 hover:opacity-100 opacity-75"
+                            style={{ color: theme.accent }}
+                          >
+                            <Volume2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(msg.id, msg.content)}
+                            title="Copy reply to clipboard"
+                            className="inline-flex items-center gap-0.5"
+                            style={{ color: theme.textMuted }}
+                          >
+                            {copiedId === msg.id ? (
+                              <Check className="w-2.5 h-2.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-2.5 h-2.5" />
+                            )}
+                          </button>
+                        </>
                       )}
                     </div>
                     <div
@@ -1483,6 +1511,22 @@ export function CommandCenterView({
                 className="p-2.5 border-t space-y-2 shrink-0"
                 style={{ borderColor: theme.border, backgroundColor: theme.bgCard }}
               >
+                {audioPlaybackBlocked && onUnlockAudioPlayback && (
+                  <button
+                    type="button"
+                    data-testid="unlock-audio-playback-btn"
+                    onClick={onUnlockAudioPlayback}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border flex items-center justify-center gap-2 text-xs font-mono font-semibold"
+                    style={{
+                      borderColor: theme.borderStrong,
+                      backgroundColor: theme.accentSoft,
+                      color: theme.accent,
+                    }}
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    Tap to Enable Voice Audio &amp; Replay
+                  </button>
+                )}
                 {(isDictating || liveTranscript) && (
                   <div
                     className="px-2.5 py-1 rounded-md border text-[11px] font-mono truncate"

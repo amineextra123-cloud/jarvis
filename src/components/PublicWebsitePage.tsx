@@ -14,6 +14,7 @@ import {
   Package,
   Scale,
   Shield,
+  Smartphone,
   Sun,
   Terminal,
 } from "lucide-react";
@@ -29,6 +30,8 @@ interface RepoInfo {
   branch: string;
   windows_size_kb: number;
   linux_size_kb: number;
+  android_exists?: boolean;
+  android_apk_size_kb?: number;
   has_server_token: boolean;
 }
 
@@ -41,7 +44,7 @@ export function PublicWebsitePage() {
 
   const [config, setConfig] = useState<JarvisConfig | null>(null);
   const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
-  const [buildingTarget, setBuildingTarget] = useState<"linux" | "windows" | null>(null);
+  const [buildingTarget, setBuildingTarget] = useState<"linux" | "windows" | "android" | null>(null);
 
   const theme = getHudTheme(lightMode ? "minimal_light_paper" : "pure_black_and_white");
   const primaryBtnText = lightMode ? "#FFFFFF" : "#000000";
@@ -84,11 +87,15 @@ export function PublicWebsitePage() {
     }
   };
 
-  const handleBuildPackage = async (target: "linux" | "windows") => {
+  const handleBuildPackage = async (target: "linux" | "windows" | "android") => {
     setBuildingTarget(target);
     try {
       const endpoint =
-        target === "linux" ? "/api/packaging/appimage/build" : "/api/packaging/windows/build";
+        target === "linux"
+          ? "/api/packaging/appimage/build"
+          : target === "windows"
+          ? "/api/packaging/windows/build"
+          : "/api/packaging/android/build";
       await fetch(endpoint, { method: "POST" });
       await refreshRepoInfo();
     } finally {
@@ -428,7 +435,47 @@ export function PublicWebsitePage() {
           </div>
 
           <div
-            className="rounded-xl border p-6 flex flex-col justify-between gap-5 md:col-span-2"
+            className="rounded-xl border p-6 flex flex-col justify-between gap-5"
+            style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-display text-lg font-semibold">
+                  <Smartphone className="w-5 h-5" />
+                  Android Mobile (.apk)
+                </span>
+                <span className="font-mono text-[11px] tabular-nums" style={{ color: theme.textMuted }}>
+                  {repoInfo?.android_apk_size_kb ? `${repoInfo.android_apk_size_kb} KB Signed APK` : "API 24–34"}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
+                Signed native Android <code className="font-mono">.apk</code> featuring a persistent foreground wake-lock service, boot auto-start, notification listener bridge, floating overlay orb, and All-Files storage permission.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <a
+                href="/api/packaging/android/download"
+                download="JARVIS-MARK-LVI.apk"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
+                style={{ backgroundColor: theme.accent, color: primaryBtnText }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Android .APK
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleBuildPackage("android")}
+                disabled={buildingTarget === "android"}
+                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
+              >
+                {buildingTarget === "android" ? "Building..." : "Rebuild .APK"}
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="rounded-xl border p-6 flex flex-col justify-between gap-5"
             style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
           >
             <div className="flex flex-wrap items-center justify-between gap-4">

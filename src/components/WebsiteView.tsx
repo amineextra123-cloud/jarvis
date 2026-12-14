@@ -10,6 +10,7 @@ import {
   Monitor,
   Package,
   Shield,
+  Smartphone,
   Terminal,
 } from "lucide-react";
 import { HUD_THEMES, type HudTheme } from "../lib/themes";
@@ -28,7 +29,9 @@ interface BuildArtifactState {
   linuxSizeKb: number;
   windowsBuilt: boolean;
   windowsSizeKb: number;
-  buildingTarget: "linux" | "windows" | null;
+  androidBuilt: boolean;
+  androidSizeKb: number;
+  buildingTarget: "linux" | "windows" | "android" | null;
 }
 
 export function WebsiteView({
@@ -43,6 +46,8 @@ export function WebsiteView({
     linuxSizeKb: 0,
     windowsBuilt: false,
     windowsSizeKb: 0,
+    androidBuilt: false,
+    androidSizeKb: 0,
     buildingTarget: null,
   });
 
@@ -50,18 +55,22 @@ export function WebsiteView({
     let mounted = true;
     void (async () => {
       try {
-        const [linR, winR] = await Promise.all([
+        const [linR, winR, apkR] = await Promise.all([
           fetch("/api/packaging/appimage/info"),
           fetch("/api/packaging/windows/info"),
+          fetch("/api/packaging/android/info"),
         ]);
         if (!mounted) return;
         const lin = await linR.json();
         const win = await winR.json();
+        const apk = await apkR.json();
         setArtifacts({
           linuxBuilt: Boolean(lin.exists),
           linuxSizeKb: Math.round((lin.size_bytes || 0) / 1024),
           windowsBuilt: Boolean(win.exists),
           windowsSizeKb: Math.round((win.size_bytes || 0) / 1024),
+          androidBuilt: Boolean(apk.exists),
+          androidSizeKb: Math.round((apk.size_bytes || 0) / 1024),
           buildingTarget: null,
         });
       } catch {
@@ -98,6 +107,22 @@ export function WebsiteView({
         ...s,
         windowsBuilt: Boolean(data.exists),
         windowsSizeKb: Math.round((data.size_bytes || 0) / 1024),
+        buildingTarget: null,
+      }));
+    } catch {
+      setArtifacts((s) => ({ ...s, buildingTarget: null }));
+    }
+  };
+
+  const handleBuildAndroid = async () => {
+    setArtifacts((s) => ({ ...s, buildingTarget: "android" }));
+    try {
+      const r = await fetch("/api/packaging/android/build", { method: "POST" });
+      const data = await r.json();
+      setArtifacts((s) => ({
+        ...s,
+        androidBuilt: Boolean(data.exists),
+        androidSizeKb: Math.round((data.size_bytes || 0) / 1024),
         buildingTarget: null,
       }));
     } catch {
@@ -455,6 +480,47 @@ export function WebsiteView({
               >
                 <Download className="w-3.5 h-3.5" />
                 Download .AppImage
+              </a>
+            </div>
+          </div>
+
+          {/* Android Mobile (.apk) */}
+          <div
+            className="rounded-xl border p-6 flex flex-col justify-between gap-5"
+            style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-display text-lg font-semibold" style={{ color: theme.textPrimary }}>
+                  <Smartphone className="w-5 h-5" style={{ color: theme.accent }} />
+                  Android Mobile App (.apk)
+                </span>
+                <span className="font-mono text-[11px]" style={{ color: theme.textMuted }}>
+                  {artifacts.androidBuilt ? `${artifacts.androidSizeKb} KB Signed APK` : "API 24–34"}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
+                Signed native Android <code className="font-mono">.apk</code> with persistent wake-lock background foreground service, boot auto-start, notification listener bridge, floating orb overlay, and All-Files storage permission.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleBuildAndroid()}
+                disabled={artifacts.buildingTarget === "android"}
+                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+              >
+                {artifacts.buildingTarget === "android" ? "Building .apk..." : "Rebuild Android .APK"}
+              </button>
+              <a
+                href="/api/packaging/android/download"
+                download="JARVIS-MARK-LVI.apk"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
+                style={{ backgroundColor: theme.accent, color: primaryBtnTextColor }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Android .APK
               </a>
             </div>
           </div>

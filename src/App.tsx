@@ -25,7 +25,9 @@ import {
   enqueueJarvisSpeechChunk,
   finishJarvisSpeechStream,
   isBrowserSpeechRecognitionSupported,
+  replayBlockedSpeechIfAny,
   stopJarvisSpeech,
+  subscribeAudioPlaybackBlocked,
   takeCompleteSentences,
   unlockPlaybackFromGesture,
 } from "./lib/audioEngine";
@@ -67,6 +69,7 @@ export default function App() {
   const [streamingTools, setStreamingTools] = useState<ToolExecutionRecord[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [speakingTts, setSpeakingTts] = useState(false);
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
 
   // Settings Modal, Command Palette & Background Tray Mode
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -191,16 +194,24 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap();
     void pollTelemetry();
+    const unsubAudioBlock = subscribeAudioPlaybackBlocked(setAudioPlaybackBlocked);
     const unlockOnGesture = () => {
       audioEngineRef.current?.unlockFromGesture();
       unlockPlaybackFromGesture();
     };
+    window.addEventListener("touchstart", unlockOnGesture, { passive: true });
+    window.addEventListener("touchend", unlockOnGesture, { passive: true });
     window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
+    window.addEventListener("click", unlockOnGesture, { passive: true });
     window.addEventListener("keydown", unlockOnGesture, { passive: true });
     const timer = setInterval(() => void pollTelemetry(), 4000);
     return () => {
       clearInterval(timer);
+      unsubAudioBlock();
+      window.removeEventListener("touchstart", unlockOnGesture);
+      window.removeEventListener("touchend", unlockOnGesture);
       window.removeEventListener("pointerdown", unlockOnGesture);
+      window.removeEventListener("click", unlockOnGesture);
       window.removeEventListener("keydown", unlockOnGesture);
       audioEngineRef.current?.dispose();
     };
@@ -357,9 +368,9 @@ export default function App() {
               setLiveTranscript(
                 clip.manual
                   ? "No clear speech detected — speak closer to the mic or tap again"
-                  : "Offline voice STT unavailable — configure GEMINI_API_KEY or local Whisper"
+                  : "Voice audio quiet or STT busy — speak closer to mic or tap Core pill"
               );
-              setTimeout(() => setLiveTranscript(""), 2800);
+              setTimeout(() => setLiveTranscript(""), 2600);
             } else {
               setLiveTranscript((prev) => (prev === "Transcribing voice..." ? "" : prev));
             }
@@ -419,7 +430,7 @@ export default function App() {
     cooldownTimerRef.current = setTimeout(() => {
       cooldownTimerRef.current = null;
       setPostTtsCooldown(false);
-    }, 280);
+    }, 220);
   }, [speakingTts]);
 
   useEffect(() => {
@@ -448,12 +459,10 @@ export default function App() {
     engine.setVadClipHandler(
       true,
       (clip) => {
-        if (
-          speakingTtsRef.current ||
-          postTtsCooldownRef.current ||
-          isStreamingRef.current ||
-          isDictatingRef.current
-        ) {
+        if (speakingTtsRef.current || isStreamingRef.current || isDictatingRef.current) {
+          return;
+        }
+        if (postTtsCooldownRef.current && (clip.durationMs ?? 0) < 420) {
           return;
         }
         void transcribeClipRef.current(clip);
@@ -462,7 +471,6 @@ export default function App() {
         if (
           speaking &&
           !speakingTtsRef.current &&
-          !postTtsCooldownRef.current &&
           !isStreamingRef.current &&
           !isDictatingRef.current
         ) {
@@ -1599,6 +1607,11 @@ export default function App() {
             routingLabel={routingLabel}
             deviceEdition={deviceEdition}
             onUpdateConfig={handleUpdateConfig}
+            audioPlaybackBlocked={audioPlaybackBlocked}
+            onUnlockAudioPlayback={() => {
+              audioEngineRef.current?.unlockFromGesture();
+              replayBlockedSpeechIfAny();
+            }}
           />
         )}
       </main>

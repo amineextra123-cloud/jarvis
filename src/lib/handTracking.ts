@@ -671,6 +671,7 @@ export class RealtimeWebcamHandTracker {
   private initInFlight = false;
   private disposed = false;
   private lastVideoTime = -1;
+  private lastMpTimestamp = 0;
   private prevCx = 0.5;
   private prevCy = 0.5;
   private prevLuma: Uint8Array | null = null;
@@ -690,30 +691,55 @@ export class RealtimeWebcamHandTracker {
     if (this.initStarted) return this.engineMode;
     this.initStarted = true;
     this.initInFlight = true;
+
+    const withTimeout = <T>(p: Promise<T>, ms: number, label: string): Promise<T> =>
+      Promise.race([
+        p,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
+      ]);
+
     try {
       const vision = await import("@mediapipe/tasks-vision");
-      const fileset = await vision.FilesetResolver.forVisionTasks("/wasm/mediapipe");
+      const wasmRoots = [
+        "/wasm/mediapipe",
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
+      ];
       const modelCandidates = [
         "/models/hand_landmarker.task",
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
       ];
       const conf = Math.max(0.32, Math.min(0.6, minConfidence * 0.72));
 
-      for (const modelUrl of modelCandidates) {
-        for (const delegate of ["GPU", "CPU"] as const) {
-          try {
-            this.handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
-              baseOptions: { modelAssetPath: modelUrl, delegate },
-              runningMode: "VIDEO",
-              numHands: 2,
-              minHandDetectionConfidence: conf,
-              minHandPresenceConfidence: conf,
-              minTrackingConfidence: conf,
-            });
-            break;
-          } catch {
-            this.handLandmarker = null;
+      for (const wasmRoot of wasmRoots) {
+        let fileset: Awaited<ReturnType<typeof vision.FilesetResolver.forVisionTasks>> | null = null;
+        try {
+          fileset = await withTimeout(vision.FilesetResolver.forVisionTasks(wasmRoot), 5000, "WASM fileset");
+        } catch {
+          fileset = null;
+        }
+        if (!fileset || this.disposed) continue;
+
+        for (const modelUrl of modelCandidates) {
+          for (const delegate of ["GPU", "CPU"] as const) {
+            try {
+              this.handLandmarker = await withTimeout(
+                vision.HandLandmarker.createFromOptions(fileset, {
+                  baseOptions: { modelAssetPath: modelUrl, delegate },
+                  runningMode: "VIDEO",
+                  numHands: 2,
+                  minHandDetectionConfidence: conf,
+                  minHandPresenceConfidence: conf,
+                  minTrackingConfidence: conf,
+                }),
+                6000,
+                `HandLandmarker(${delegate})`
+              );
+              break;
+            } catch {
+              this.handLandmarker = null;
+            }
           }
+          if (this.handLandmarker) break;
         }
         if (this.handLandmarker) break;
       }
@@ -796,10 +822,14 @@ export class RealtimeWebcamHandTracker {
     const tSec = nowMs / 1000;
 
     if (this.handLandmarker) {
-      if (video.currentTime !== this.lastVideoTime) {
+      const shouldInfer =
+        video.currentTime !== this.lastVideoTime || nowMs - this.lastSampleAt >= 36;
+      if (shouldInfer) {
         this.lastVideoTime = video.currentTime;
+        const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
+        this.lastMpTimestamp = mpTs;
         try {
-          const res = this.handLandmarker.detectForVideo(this.mirrorCanvas, nowMs);
+          const res = this.handLandmarker.detectForVideo(this.mirrorCanvas, mpTs);
           const primary = res?.landmarks?.[0];
           const secondary = res?.landmarks?.[1];
           if (primary && primary.length >= 21) {
@@ -926,12 +956,7 @@ export class RealtimeWebcamHandTracker {
       };
     }
 
-    // While MediaPipe is finishing sub-50ms local load, show clean raw video without fake stick/ball overlays
-    if (this.initInFlight) {
-      return null;
-    }
-
-    // Pure fallback ONLY if MediaPipe WASM/model genuinely could not initialize on this hardware
+    // Immediate optical skin/motion tracker runs while MediaPipe initializes OR when MediaPipe cannot load
     try {
       const img = mCtx.getImageData(0, 0, detW, detH);
       const res = analyzeSkinMotionFrame(

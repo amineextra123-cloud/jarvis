@@ -1090,6 +1090,111 @@ test("fast-path routes voice persona, theme, edition, settings tabs, and artifac
   const openSet = matchFastPath("open voice settings");
   assert.equal(openSet?.ui_action, "open_settings");
   assert.equal(openSet?.arguments.tab, "voice_audio");
+
+  const dlApk = matchFastPath("download android apk");
+  assert.equal(dlApk?.tool_name, "download_artifact");
+  assert.equal(dlApk?.arguments.target, "android_apk");
 });
+
+import { execFileSync } from "node:child_process";
+import { APK_PATH, buildAndroidApk, getAndroidApkInfo } from "../../server/packager.ts";
+
+test("sanitizeSpeechText preserves natural speech even when sentences contain braces", () => {
+  const sample = "Here is the update: {systems nominal} and Ready for input!";
+  const cleaned = sanitizeSpeechText(sample);
+  assert.match(cleaned, /Here is the update/);
+  assert.match(cleaned, /Ready for input/);
+
+  const withTrailingJson = 'Done checking telemetry. {"error": "none"}';
+  const stripped = sanitizeSpeechText(withTrailingJson);
+  assert.equal(stripped, "Done checking telemetry.");
+});
+
+test("Android APK packager builds and exposes a valid signed ZIP/APK containing Dalvik DEX, manifest, resources, and shell", async () => {
+  const info = fs.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+  assert.equal(info.exists, true);
+  assert.ok(info.size_bytes > 40_000);
+  assert.equal(info.package_name, "com.jarvis.marklvi");
+
+  const apkHeader = fs.readFileSync(APK_PATH).subarray(0, 2).toString("latin1");
+  assert.equal(apkHeader, "PK");
+
+  const entriesOut = execFileSync("unzip", ["-l", APK_PATH], { encoding: "utf8" });
+  assert.match(entriesOut, /AndroidManifest\.xml/);
+  assert.match(entriesOut, /classes\.dex/);
+  assert.match(entriesOut, /resources\.arsc/);
+  assert.match(entriesOut, /assets\/jarvis_mobile_shell\.html/);
+
+  let state: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  const mockStorage = {
+    getConfig: () => state,
+    updateConfig: (patch: Partial<JarvisConfig>) => {
+      state = { ...state, ...patch };
+      return state;
+    },
+  } as unknown as JarvisStorage;
+  const executor = new ToolExecutor(mockStorage);
+  const dlApk = await executor.execute("download_artifact", { target: "android_apk" }, { confirmed: true });
+  assert.equal(dlApk.status, "ok");
+  assert.equal(dlApk.data.download_url, "/api/packaging/android/download");
+  assert.equal(dlApk.data.filename, "JARVIS-MARK-LVI.apk");
+});
+
+import { computeInt16PcmRms } from "./audioEngine.ts";
+import {
+  getMapCacheStats,
+  getOrRenderMapTile,
+  latLonToTileXY,
+  synthesizeOfflineMapTilePng,
+} from "../../server/offlineMap.ts";
+
+test("computeInt16PcmRms distinguishes silent PCM frames from real spoken waveforms", () => {
+  const silent = new Int16Array(1600);
+  assert.equal(computeInt16PcmRms(silent), 0);
+
+  const nearSilent = new Int16Array(1600);
+  nearSilent.fill(2);
+  assert.ok(computeInt16PcmRms(nearSilent) < 0.0001);
+
+  const spoken = new Int16Array(1600);
+  for (let i = 0; i < spoken.length; i++) {
+    spoken[i] = Math.round(Math.sin(i * 0.12) * 3200);
+  }
+  assert.ok(computeInt16PcmRms(spoken) > 0.05);
+});
+
+test("offline satellite map synthesizes valid Natural Earth PNG tiles and caches tiles to disk", async () => {
+  const xy = latLonToTileXY(33.5731, -7.5898, 4);
+  assert.ok(xy.x >= 0 && xy.x < 16);
+  assert.ok(xy.y >= 0 && xy.y < 16);
+
+  const png = synthesizeOfflineMapTilePng("satellite", 4, xy.x, xy.y);
+  assert.ok(png.length > 256);
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.ok(png.includes(Buffer.from("jarvis-synth")));
+
+  const tileRes = await getOrRenderMapTile({
+    style: "satellite",
+    z: 2,
+    x: 1,
+    y: 1,
+    allowOnlineFetch: false,
+  });
+  assert.ok(tileRes.buffer.length > 128);
+  assert.ok(tileRes.mimeType.startsWith("image/"));
+
+  const stats = getMapCacheStats();
+  assert.ok(stats.cachedTiles >= 1);
+  assert.equal(stats.globalBaseReady, true);
+});
+
+test("local MediaPipe hand tracking WASM and model assets are present on disk", () => {
+  const root = process.cwd();
+  assert.equal(fs.existsSync(path.join(root, "public/models/hand_landmarker.task")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/wasm/mediapipe/vision_wasm_internal.wasm")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/wasm/mediapipe/vision_wasm_internal.js")), true);
+});
+
+
 
 

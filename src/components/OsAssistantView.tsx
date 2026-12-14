@@ -9,6 +9,8 @@ import {
   Package,
   PhoneCall,
   RefreshCw,
+  ShieldCheck,
+  Smartphone,
   Terminal,
   Volume2,
 } from "lucide-react";
@@ -51,6 +53,33 @@ interface WindowsBundleInfo {
   note: string;
 }
 
+interface AndroidApkInfo {
+  exists: boolean;
+  filename: string;
+  size_bytes: number;
+  sha256: string;
+  built_at: string;
+  package_name: string;
+  version_name: string;
+  min_sdk: number;
+  target_sdk: number;
+  permissions_summary: string[];
+  packaging_files: string[];
+  note: string;
+}
+
+interface AndroidNativeBridge {
+  getPermissionsStatus?: () => string;
+  requestFullPermissions?: () => void;
+  openNotificationListenerAccess?: () => void;
+  openAllFilesAccess?: () => void;
+  openOverlayAccess?: () => void;
+  openBatteryExemption?: () => void;
+  startBackgroundCore?: () => void;
+  toggleFloatingOrb?: (show: boolean) => boolean;
+  getPhoneNotificationsJson?: () => string;
+}
+
 export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssistantViewProps) {
   const [appEvents, setAppEvents] = useState<AppLifecycleEvent[]>([]);
   const [runningApps, setRunningApps] = useState<Array<{ pid: number; app: string }>>([]);
@@ -73,21 +102,36 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
   const [translatedText, setTranslatedText] = useState("");
   const [translateProvider, setTranslateProvider] = useState("");
 
-  // Linux AppImage & Windows .exe Builder Bundle state
+  // Linux AppImage, Windows .exe Bundle & Android APK state
   const [appImageInfo, setAppImageInfo] = useState<AppImageInfo | null>(null);
   const [buildingAppImage, setBuildingAppImage] = useState(false);
   const [winBundleInfo, setWinBundleInfo] = useState<WindowsBundleInfo | null>(null);
   const [buildingWinBundle, setBuildingWinBundle] = useState(false);
+  const [androidApkInfo, setAndroidApkInfo] = useState<AndroidApkInfo | null>(null);
+  const [buildingAndroidApk, setBuildingAndroidApk] = useState(false);
+  const [androidBridgeStatus, setAndroidBridgeStatus] = useState<Record<string, boolean> | null>(null);
+
+  const refreshAndroidBridge = useCallback(() => {
+    try {
+      const bridge = (window as unknown as { JarvisAndroid?: AndroidNativeBridge }).JarvisAndroid;
+      if (bridge?.getPermissionsStatus) {
+        setAndroidBridgeStatus(JSON.parse(bridge.getPermissionsStatus()) as Record<string, boolean>);
+      }
+    } catch {
+      // not running inside native Android APK shell
+    }
+  }, []);
 
   const loadAll = useCallback(async () => {
     try {
-      const [evR, notifR, depR, gameR, pkgR, winR] = await Promise.all([
+      const [evR, notifR, depR, gameR, pkgR, winR, apkR] = await Promise.all([
         fetch("/api/apps/events"),
         fetch("/api/notifications"),
         fetch("/api/dependencies/status"),
         fetch(`/api/games/profiles?preset=${encodeURIComponent(gamePreset)}`),
         fetch("/api/packaging/appimage/info"),
         fetch("/api/packaging/windows/info"),
+        fetch("/api/packaging/android/info"),
       ]);
       const evD = await evR.json();
       setAppEvents(evD.events || []);
@@ -105,10 +149,12 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
 
       setAppImageInfo(await pkgR.json());
       setWinBundleInfo(await winR.json());
+      setAndroidApkInfo(await apkR.json());
+      refreshAndroidBridge();
     } catch {
       // ignore transient poll
     }
-  }, [gamePreset]);
+  }, [gamePreset, refreshAndroidBridge]);
 
   useEffect(() => {
     void loadAll();
@@ -599,6 +645,115 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
             </a>
           </div>
         </div>
+      </div>
+      {/* 6. Native Android Mobile App (.apk) with Background Core & Full Permissions */}
+      <div className="rounded-lg border border-white/10 bg-black/30 p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-100">
+          <span className="flex items-center gap-1.5">
+            <Smartphone className="w-4 h-4" style={{ color: accentColor }} />
+            Android Mobile App (.apk) · Persistent Background Core & Full Phone Access
+          </span>
+          <span className="text-[10px] font-mono text-slate-400">
+            {androidApkInfo?.package_name || "com.jarvis.marklvi"} · API {androidApkInfo?.min_sdk || 24}–{androidApkInfo?.target_sdk || 34}
+          </span>
+        </div>
+
+        <p className="text-[11px] text-slate-300 leading-relaxed">
+          {androidApkInfo?.note ||
+            "Signed native Android .apk built with foreground wake-lock service, boot auto-start, notification listener bridge, floating overlay orb, and All-Files storage permission."}
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[10px] font-mono text-slate-300">
+          {(androidApkInfo?.permissions_summary || [
+            "Foreground Persistent Service + Boot Auto-Start + WakeLock",
+            "Notification Listener & Phone Alert Bridge",
+            "All-Files Storage Access (MANAGE_EXTERNAL_STORAGE)",
+            "System Overlay Floating Orb + Battery Exemption",
+          ]).map((line) => (
+            <div key={line} className="flex items-center gap-1.5 rounded border border-white/10 bg-black/40 px-2.5 py-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+              <span className="truncate">{line}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="text-[11px] font-mono text-slate-300 space-y-1">
+          <div>
+            Status:{" "}
+            {androidApkInfo?.exists
+              ? `Signed & Ready (${(androidApkInfo.size_bytes / 1024).toFixed(1)} KB)`
+              : "Ready to compile .apk"}
+          </div>
+          {androidApkInfo?.sha256 && (
+            <div className="truncate text-[10px] text-slate-400">SHA256: {androidApkInfo.sha256}</div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-testid="build-android-apk-btn"
+            disabled={buildingAndroidApk}
+            onClick={async () => {
+              setBuildingAndroidApk(true);
+              try {
+                const resp = await fetch("/api/packaging/android/build", { method: "POST" });
+                setAndroidApkInfo(await resp.json());
+              } finally {
+                setBuildingAndroidApk(false);
+              }
+            }}
+            className="px-3 py-1.5 rounded border border-white/20 bg-white/5 text-xs text-slate-100 hover:bg-white/10"
+          >
+            {buildingAndroidApk ? "Building .apk..." : "Rebuild Signed .apk"}
+          </button>
+          <a
+            href="/api/packaging/android/download"
+            download="JARVIS-MARK-LVI.apk"
+            data-testid="download-android-apk-link"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-slate-950"
+            style={{ backgroundColor: accentColor }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download Android .APK
+          </a>
+        </div>
+
+        {androidBridgeStatus && (
+          <div className="border-t border-white/10 pt-2.5 space-y-2">
+            <div className="text-[10px] font-mono text-slate-300">
+              Native Android APK Runtime Active · Tap any permission to grant or open Android system settings:
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+              {[
+                { label: "Mic/Camera/Media", ok: androidBridgeStatus.microphone && androidBridgeStatus.camera, fn: "requestFullPermissions" },
+                { label: "Notifications Bridge", ok: androidBridgeStatus.notificationListener, fn: "openNotificationListenerAccess" },
+                { label: "All Files (/sdcard)", ok: androidBridgeStatus.allFilesAccess, fn: "openAllFilesAccess" },
+                { label: "Overlay Orb", ok: androidBridgeStatus.overlayOrb, fn: "openOverlayAccess" },
+                { label: "Ignore Battery Saver", ok: androidBridgeStatus.batteryUnrestricted, fn: "openBatteryExemption" },
+                { label: "Background Core", ok: androidBridgeStatus.foregroundServiceRunning, fn: "startBackgroundCore" },
+              ].map((item) => (
+                <button
+                  key={item.fn}
+                  type="button"
+                  onClick={() => {
+                    const bridge = (window as unknown as { JarvisAndroid?: Record<string, () => void> }).JarvisAndroid;
+                    bridge?.[item.fn]?.();
+                    setTimeout(refreshAndroidBridge, 600);
+                  }}
+                  className={`px-2 py-1 rounded border ${
+                    item.ok
+                      ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-200"
+                      : "border-white/20 bg-black/50 text-slate-300"
+                  }`}
+                >
+                  {item.ok ? "✓ " : "Grant "}
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -79,6 +79,19 @@ export function resampleLinearTo16k(samples: Float32Array, sourceRate: number): 
 }
 
 /**
+ * Measures true normalized RMS [0..1] of signed 16-bit PCM samples.
+ */
+export function computeInt16PcmRms(pcm: Int16Array): number {
+  if (!pcm.length) return 0;
+  let sq = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    const v = pcm[i] / 32768;
+    sq += v * v;
+  }
+  return Math.sqrt(sq / pcm.length);
+}
+
+/**
  * Normalizes quiet microphone PCM-16 waveforms up toward a target peak amplitude
  * without clipping, so soft laptop/headset mics remain crisp for speech-to-text.
  */
@@ -92,7 +105,7 @@ export function normalizePcm16Peak(pcm: Int16Array, targetPeak = 24000): Int16Ar
   if (maxAbs < 8 || maxAbs >= 18000) {
     return pcm;
   }
-  const gain = Math.min(18, targetPeak / maxAbs);
+  const gain = Math.min(24, targetPeak / maxAbs);
   if (gain <= 1.15) return pcm;
   const out = new Int16Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) {
@@ -294,8 +307,8 @@ export function sanitizeSpeechText(rawText: string, maxChars = 650): string {
   const cleaned = stripUnspeakableChars(
     noReasoning
       .replace(/```[\s\S]*?```/g, " ")
-      .replace(/:\s*\{[\s\S]*\}$/g, ".")
-      .replace(/\s*\{[\s\S]*\}$/g, "")
+      .replace(/:\s*\{\s*"[^"]+"\s*:[\s\S]*\}$/g, ".")
+      .replace(/\s*\{\s*"(?:error|tool|result|args)"\s*:[\s\S]*\}$/g, "")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/^\s{0,3}#{1,6}\s+/gm, "")
       .replace(/^\s*[-*•+]\s+/gm, "")
@@ -596,6 +609,7 @@ export class ContinuousAudioEngine {
   private latestFrameRms = 0;
   private latestFreqEnergy = 0;
   private framesReceivedCount = 0;
+  private nonzeroPcmFrames = 0;
   private activeSampleRate = 16000;
   private activeDeviceLabel = "Default Microphone";
 
@@ -913,7 +927,7 @@ export class ContinuousAudioEngine {
       } else if (
         this.ctx?.state === "running" &&
         now - this.runningSinceMs >= 600 &&
-        this.framesReceivedCount === 0 &&
+        (this.framesReceivedCount === 0 || (this.nonzeroPcmFrames === 0 && this.latestFreqEnergy > 0.04)) &&
         !this.processor &&
         this.attachScriptFallbackFn
       ) {
@@ -924,11 +938,11 @@ export class ContinuousAudioEngine {
       const effectiveEnergy = Math.max(rms, freqEnergy * 0.16);
       const { startThreshold, holdThreshold } = computeVadThresholds(this.noiseGateThreshold, this.ambientFloor);
 
-      // Manual push-to-talk auto-silence backup whenever PCM callback stalled
+      // Manual push-to-talk auto-silence backup whenever PCM callback stalled or silenced
       if (this.manualActive) {
-        if (now - this.lastProcFrameAt < 180) return;
+        if (now - this.lastProcFrameAt < 180 && this.nonzeroPcmFrames > 0) return;
         const maxElapsed = now - this.manualStartedAt;
-        if (maxElapsed >= 15000 && this.onManualAutoStopCb) {
+        if (maxElapsed >= 12000 && this.onManualAutoStopCb) {
           const cb = this.onManualAutoStopCb;
           this.onManualAutoStopCb = null;
           void this.stopManualRecording().then((clip) => cb?.(clip));
@@ -937,7 +951,7 @@ export class ContinuousAudioEngine {
         if (effectiveEnergy > this.manualPeakRms) this.manualPeakRms = effectiveEnergy;
         const stillTalkingManual =
           effectiveEnergy > holdThreshold &&
-          (this.manualPeakRms <= 0.02 || effectiveEnergy >= this.manualPeakRms * 0.28);
+          (this.manualPeakRms <= 0.02 || effectiveEnergy >= this.manualPeakRms * 0.25);
         if (effectiveEnergy > startThreshold || (this.manualHeardSpeech && stillTalkingManual)) {
           this.manualHeardSpeech = true;
           this.manualLastVoiceAt = now;
@@ -955,10 +969,10 @@ export class ContinuousAudioEngine {
         return;
       }
 
-      // Always-On VAD backup driven directly from AnalyserNode + MediaRecorder whenever PCM frames stall
+      // Always-On VAD backup driven directly from AnalyserNode + MediaRecorder whenever PCM frames stall or carry zero signal
       if (!this.vadEnabled || !this.onVadClipCb) return;
-      if (now - this.lastProcFrameAt < 220) {
-        // Live PCM frames are actively flowing; let handleAudioProcessFrame lead
+      if (now - this.lastProcFrameAt < 220 && this.nonzeroPcmFrames > 0) {
+        // Live non-silent PCM frames are actively flowing; let handleAudioProcessFrame lead
         return;
       }
 
@@ -976,14 +990,14 @@ export class ContinuousAudioEngine {
       }
 
       if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-      const stillTalking = effectiveEnergy > holdThreshold;
-      if (stillTalking) {
+      const effectiveHold = Math.min(0.04, Math.max(holdThreshold, this.vadPeakRms * 0.22));
+      if (effectiveEnergy > effectiveHold) {
         this.vadLastVoiceAt = now;
       }
 
       const silenceElapsed = now - this.vadLastVoiceAt;
       const totalElapsed = now - this.vadStartedAt;
-      if (silenceElapsed >= this.silenceDurationMs || totalElapsed >= 12000) {
+      if ((silenceElapsed >= this.silenceDurationMs && totalElapsed >= 260) || totalElapsed >= 10000) {
         const peak = this.vadPeakRms;
         this.vadSpeaking = false;
         this.vadVoiceFrameStreak = 0;
@@ -1070,6 +1084,7 @@ export class ContinuousAudioEngine {
         this.hardwareMicAvailable = true;
         this.permissionError = null;
         this.framesReceivedCount = 0;
+        this.nonzeroPcmFrames = 0;
 
         const firstTrack = stream.getAudioTracks()[0];
         this.activeDeviceLabel = firstTrack?.label?.trim() || "Default Microphone";
@@ -1230,7 +1245,7 @@ export class ContinuousAudioEngine {
 
   private finalizePcmClip(
     chunks: Int16Array[],
-    peakRms: number,
+    _peakRms: number,
     startedAt: number,
     manual = false
   ): CapturedAudioClip | null {
@@ -1244,13 +1259,18 @@ export class ContinuousAudioEngine {
     if (rawPcm.length < minSamples || durationMs < minDuration) {
       return null;
     }
+    const actualRms = computeInt16PcmRms(rawPcm);
+    // Reject silent/zeroed PCM buffers so MediaRecorder WebM/Opus fallback can deliver the real speech audio
+    if (actualRms < 0.00035) {
+      return null;
+    }
     const normalizedPcm = normalizePcm16Peak(rawPcm);
     const wavBytes = encodePcm16ToWav(normalizedPcm, TARGET_PCM_RATE);
     return {
       base64: uint8ToBase64(wavBytes),
       mimeType: "audio/wav",
       durationMs,
-      peakRms,
+      peakRms: actualRms,
       manual,
     };
   }
@@ -1264,6 +1284,9 @@ export class ContinuousAudioEngine {
       sq += samples[i] * samples[i];
     }
     const frameRms = Math.sqrt(sq / samples.length);
+    if (frameRms >= 0.00025) {
+      this.nonzeroPcmFrames += 1;
+    }
     const effectiveEnergy = Math.max(frameRms, this.latestFreqEnergy * 0.16);
     this.latestFrameRms = frameRms;
 
@@ -1278,7 +1301,7 @@ export class ContinuousAudioEngine {
     if (this.manualActive) {
       this.manualPcmChunks.push(pcm16);
       const maxElapsed = now - this.manualStartedAt;
-      if (maxElapsed >= 15000 && this.onManualAutoStopCb) {
+      if (maxElapsed >= 12000 && this.onManualAutoStopCb) {
         const cb = this.onManualAutoStopCb;
         this.onManualAutoStopCb = null;
         void this.stopManualRecording().then((clip) => cb?.(clip));
@@ -1287,7 +1310,7 @@ export class ContinuousAudioEngine {
       if (effectiveEnergy > this.manualPeakRms) this.manualPeakRms = effectiveEnergy;
       const stillTalkingManual =
         effectiveEnergy > holdThreshold &&
-        (this.manualPeakRms <= 0.02 || effectiveEnergy >= this.manualPeakRms * 0.28);
+        (this.manualPeakRms <= 0.02 || effectiveEnergy >= this.manualPeakRms * 0.25);
       if (effectiveEnergy > startThreshold || (this.manualHeardSpeech && stillTalkingManual)) {
         this.manualHeardSpeech = true;
         this.manualLastVoiceAt = now;
@@ -1316,7 +1339,7 @@ export class ContinuousAudioEngine {
       this.pushPreRoll(pcm16);
       if (effectiveEnergy > startThreshold) {
         this.vadVoiceFrameStreak += 1;
-        if (this.vadVoiceFrameStreak >= 2) {
+        if (this.vadVoiceFrameStreak >= 2 || effectiveEnergy > startThreshold * 1.4) {
           this.vadSpeaking = true;
           this.vadStartedAt = now;
           this.vadLastVoiceAt = now;
@@ -1333,22 +1356,23 @@ export class ContinuousAudioEngine {
 
     this.vadPcmChunks.push(pcm16);
     if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-    if (effectiveEnergy > holdThreshold) {
+    const effectiveHold = Math.min(0.04, Math.max(holdThreshold, this.vadPeakRms * 0.22));
+    if (effectiveEnergy > effectiveHold) {
       this.vadLastVoiceAt = now;
     }
 
     const silenceElapsed = now - this.vadLastVoiceAt;
     const totalElapsed = now - this.vadStartedAt;
-    if ((silenceElapsed >= this.silenceDurationMs && totalElapsed >= 260) || totalElapsed >= 15000) {
+    if ((silenceElapsed >= this.silenceDurationMs && totalElapsed >= 260) || totalElapsed >= 10000) {
       const chunks = this.vadPcmChunks;
       const peak = this.vadPeakRms;
       const started = this.vadStartedAt;
       const clip = this.finalizePcmClip(chunks, peak, started, false);
-      if (clip && clip.peakRms >= 0.00025) {
+      if (clip && clip.peakRms >= 0.00035) {
         this.resetVadCapture(false);
         this.onVadClipCb?.(clip);
       } else {
-        // Fallback to recorded MediaRecorder blob if PCM energy was too quiet
+        // Fallback to encoded MediaRecorder blob whenever PCM buffer lacks clear energy
         this.resetVadCapture(true, peak);
       }
     }
@@ -1478,8 +1502,8 @@ export class ContinuousAudioEngine {
         this.fallbackChunks = [];
         this.fallbackMediaRecorder = null;
 
-        // Prefer lossless normalized 16kHz PCM WAV whenever clear audio energy flowed
-        if (pcmClip && pcmClip.peakRms >= 0.002) {
+        // Prefer lossless normalized 16kHz PCM WAV whenever clear real PCM energy flowed
+        if (pcmClip && pcmClip.peakRms >= 0.0006) {
           finish(pcmClip);
           return;
         }
@@ -1717,6 +1741,12 @@ export interface JarvisSpeechOpts {
   lang?: string;
 }
 
+interface SpeechFetchResult {
+  audioDataUrl?: string;
+  fallback?: string;
+  reason?: string;
+}
+
 interface QueuedSpeechItem {
   seq: number;
   clean: string;
@@ -1726,12 +1756,19 @@ interface QueuedSpeechItem {
   preset: AudioChangerMode;
   fastWhisper: boolean;
   lang: string;
-  audioPromise: Promise<{ audioDataUrl?: string; fallback?: string } | null> | null;
+  audioPromise: Promise<SpeechFetchResult | null> | null;
   onStart?: () => void;
 }
 
-let activeAudioEl: HTMLAudioElement | null = null;
+// 44-byte 1-sample silent WAV used strictly inside user-gesture handlers to unlock mobile <audio> autoplay.
+const SILENT_UNLOCK_WAV_URL =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+let sharedAudioEl: HTMLAudioElement | null = null;
+let sharedAudioUnlocked = false;
+let activeAudioBlobUrl: string | null = null;
 let activePlaybackCtx: AudioContext | null = null;
+let webAudioUnlocked = false;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeSpeechEndCb: (() => void) | null = null;
 let activeSpeechDelayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1739,6 +1776,7 @@ let activeSpeechWatchdog: ReturnType<typeof setTimeout> | null = null;
 let activeSpeechStartTimer: ReturnType<typeof setTimeout> | null = null;
 let activeSpeechKeepAlive: ReturnType<typeof setInterval> | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
+const retainedUtterances = new Set<SpeechSynthesisUtterance>();
 let speechSeq = 0;
 let clientTtsCooldownUntil = 0;
 let lastSynthCancelAt = 0;
@@ -1748,7 +1786,40 @@ let speechWorkerRunning = false;
 let speechStreamOpenSeq = -1;
 let speechStreamStartedAny = false;
 let speechStreamEndCb: (() => void) | null = null;
+let lastBlockedSpeechReplay: { text: string; opts: JarvisSpeechOpts } | null = null;
+let playbackBlockedState = false;
+const playbackBlockedListeners = new Set<(blocked: boolean) => void>();
 const activeFetchControllers = new Set<AbortController>();
+
+function setPlaybackBlocked(blocked: boolean) {
+  if (playbackBlockedState === blocked) return;
+  playbackBlockedState = blocked;
+  for (const listener of playbackBlockedListeners) {
+    try {
+      listener(blocked);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function subscribeAudioPlaybackBlocked(listener: (blocked: boolean) => void): () => void {
+  playbackBlockedListeners.add(listener);
+  listener(playbackBlockedState);
+  return () => {
+    playbackBlockedListeners.delete(listener);
+  };
+}
+
+export function replayBlockedSpeechIfAny(): boolean {
+  unlockPlaybackFromGesture();
+  if (!lastBlockedSpeechReplay) return false;
+  const { text, opts } = lastBlockedSpeechReplay;
+  lastBlockedSpeechReplay = null;
+  setPlaybackBlocked(false);
+  speakJarvisReply(text, opts);
+  return true;
+}
 
 if (typeof window !== "undefined" && "speechSynthesis" in window) {
   try {
@@ -1780,6 +1851,37 @@ function clearSpeechTimers() {
   }
 }
 
+function revokeActiveAudioBlobUrl() {
+  if (activeAudioBlobUrl) {
+    try {
+      URL.revokeObjectURL(activeAudioBlobUrl);
+    } catch {
+      // ignore
+    }
+    activeAudioBlobUrl = null;
+  }
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+  const raw = atob(base64);
+  const buf = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+  return buf;
+}
+
+function getOrCreateSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = "auto";
+    (sharedAudioEl as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+    sharedAudioEl.setAttribute?.("playsinline", "true");
+    sharedAudioEl.setAttribute?.("webkit-playsinline", "true");
+  }
+  return sharedAudioEl;
+}
+
 export function unlockPlaybackFromGesture() {
   if (typeof window === "undefined") return;
   try {
@@ -1793,12 +1895,60 @@ export function unlockPlaybackFromGesture() {
       if (activePlaybackCtx.state === "suspended") {
         void activePlaybackCtx.resume().catch(() => {});
       }
+      if (!webAudioUnlocked && activePlaybackCtx) {
+        try {
+          const silentBuf = activePlaybackCtx.createBuffer(1, 1, 22050);
+          const src = activePlaybackCtx.createBufferSource();
+          src.buffer = silentBuf;
+          src.connect(activePlaybackCtx.destination);
+          src.start(0);
+          webAudioUnlocked = true;
+        } catch {
+          // ignore if gesture has expired
+        }
+      }
     }
+
+    const audio = getOrCreateSharedAudio();
+    if (audio && !sharedAudioUnlocked) {
+      try {
+        // Never overwrite an actively playing clip during unrelated taps
+        if (audio.paused && !audio.src) {
+          audio.muted = true;
+          audio.src = SILENT_UNLOCK_WAV_URL;
+          const p = audio.play();
+          if (p && typeof p.then === "function") {
+            void p
+              .then(() => {
+                audio.pause();
+                audio.currentTime = 0;
+                audio.muted = false;
+                audio.removeAttribute("src");
+                audio.load();
+                sharedAudioUnlocked = true;
+                setPlaybackBlocked(false);
+              })
+              .catch(() => {
+                audio.muted = false;
+                audio.removeAttribute("src");
+              });
+          } else {
+            sharedAudioUnlocked = true;
+          }
+        }
+      } catch {
+        audio.muted = false;
+      }
+    }
+
     if ("speechSynthesis" in window) {
       cachedSynthVoices = window.speechSynthesis.getVoices?.() || cachedSynthVoices;
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
       }
+    }
+    if (activePlaybackCtx?.state === "running" || sharedAudioUnlocked) {
+      setPlaybackBlocked(false);
     }
   } catch {
     // ignore in headless browsers
@@ -1813,6 +1963,7 @@ export function stopJarvisSpeech() {
   speechStreamStartedAny = false;
   clearSpeechTimers();
   activeUtterance = null;
+  retainedUtterances.clear();
   for (const ctrl of activeFetchControllers) {
     try {
       ctrl.abort();
@@ -1822,17 +1973,19 @@ export function stopJarvisSpeech() {
   }
   activeFetchControllers.clear();
 
-  if (activeAudioEl) {
+  if (sharedAudioEl) {
     try {
-      activeAudioEl.onended = null;
-      activeAudioEl.onerror = null;
-      activeAudioEl.pause();
-      activeAudioEl.src = "";
+      sharedAudioEl.onended = null;
+      sharedAudioEl.onerror = null;
+      sharedAudioEl.pause();
+      sharedAudioEl.removeAttribute("src");
+      sharedAudioEl.load();
     } catch {
       // ignore
     }
-    activeAudioEl = null;
   }
+  revokeActiveAudioBlobUrl();
+
   if (activeBufferSource) {
     try {
       activeBufferSource.onended = null;
@@ -1853,6 +2006,15 @@ export function stopJarvisSpeech() {
       // ignore
     }
   }
+  const androidBridge =
+    typeof window !== "undefined"
+      ? (window as unknown as { JarvisAndroid?: { stopSpeech?: () => void } }).JarvisAndroid
+      : undefined;
+  try {
+    androidBridge?.stopSpeech?.();
+  } catch {
+    // ignore
+  }
   if (speechStreamEndCb) {
     const cb = speechStreamEndCb;
     speechStreamEndCb = null;
@@ -1870,31 +2032,28 @@ async function playWavDataUrlViaWebAudio(
   rate: number,
   seq: number,
   onStart?: () => void
-): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+): Promise<"ok" | "blocked" | "failed"> {
+  if (typeof window === "undefined") return "failed";
   try {
     const AudioCtx =
       window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return false;
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return "failed";
     if (!activePlaybackCtx || activePlaybackCtx.state === "closed") {
       activePlaybackCtx = new AudioCtx();
     }
     if (activePlaybackCtx.state === "suspended") {
       await Promise.race([
         activePlaybackCtx.resume().catch(() => {}),
-        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+        new Promise<void>((resolve) => setTimeout(resolve, 350)),
       ]);
     }
     if (activePlaybackCtx.state === "suspended") {
-      return false;
+      return "blocked";
     }
-    const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-    const raw = atob(base64);
-    const buf = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
-    const decoded = await activePlaybackCtx.decodeAudioData(buf.buffer.slice(0));
-    if (seq !== speechSeq) return true;
+    const buf = dataUrlToBytes(dataUrl);
+    const decoded = await activePlaybackCtx.decodeAudioData(buf.slice().buffer);
+    if (seq !== speechSeq) return "ok";
 
     const src = activePlaybackCtx.createBufferSource();
     src.buffer = decoded;
@@ -1906,27 +2065,116 @@ async function playWavDataUrlViaWebAudio(
     gain.connect(activePlaybackCtx.destination);
     activeBufferSource = src;
 
+    webAudioUnlocked = true;
+    setPlaybackBlocked(false);
     onStart?.();
     const expectedMs = Math.max(1500, Math.round((decoded.duration * 1000) / safeRate) + 2000);
-    return await new Promise<boolean>((resolve) => {
+    return await new Promise<"ok">((resolve) => {
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
         if (activeBufferSource === src) activeBufferSource = null;
-        resolve(true);
+        resolve("ok");
       }, expectedMs);
       src.onended = () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (activeBufferSource === src) activeBufferSource = null;
-        resolve(true);
+        resolve("ok");
       };
       src.start(0);
     });
   } catch {
-    return false;
+    return "failed";
+  }
+}
+
+async function playWavViaHtmlAudio(
+  dataUrl: string,
+  rate: number,
+  seq: number,
+  onStart?: () => void
+): Promise<"ok" | "blocked" | "failed"> {
+  const audio = getOrCreateSharedAudio();
+  if (!audio) return "failed";
+
+  try {
+    revokeActiveAudioBlobUrl();
+    const bytes = dataUrlToBytes(dataUrl);
+    const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+      type: "audio/wav",
+    });
+    const blobUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(blob) : dataUrl;
+    if (blobUrl.startsWith("blob:")) {
+      activeAudioBlobUrl = blobUrl;
+    }
+
+    audio.muted = false;
+    audio.volume = 1.0;
+    audio.playbackRate = Math.max(0.85, Math.min(1.35, rate));
+    audio.src = blobUrl;
+
+    return await new Promise<"ok" | "blocked" | "failed">((resolve) => {
+      let settled = false;
+      const cleanup = () => {
+        audio.onended = null;
+        audio.onerror = null;
+        revokeActiveAudioBlobUrl();
+      };
+      const failSafe = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve("ok");
+      }, 28_000);
+      audio.onended = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(failSafe);
+        cleanup();
+        resolve("ok");
+      };
+      audio.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(failSafe);
+        cleanup();
+        resolve("failed");
+      };
+      if (seq !== speechSeq) {
+        settled = true;
+        clearTimeout(failSafe);
+        cleanup();
+        resolve("ok");
+        return;
+      }
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            sharedAudioUnlocked = true;
+            setPlaybackBlocked(false);
+            onStart?.();
+          })
+          .catch((err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(failSafe);
+            cleanup();
+            const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+            resolve(/NotAllowed|autoplay|gesture|user/i.test(msg) ? "blocked" : "failed");
+          });
+      } else {
+        sharedAudioUnlocked = true;
+        setPlaybackBlocked(false);
+        onStart?.();
+      }
+    });
+  } catch {
+    revokeActiveAudioBlobUrl();
+    return "failed";
   }
 }
 
@@ -1940,159 +2188,202 @@ function speakWithBrowserFallback(
   finish?: () => void,
   allowInterruptPrev = true,
   voiceId?: string
-) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window) || seq !== speechSeq) {
+): Promise<boolean> {
+  if (typeof window === "undefined" || seq !== speechSeq) {
     finish?.();
-    return;
+    return Promise.resolve(false);
   }
-  try {
-    const profile = resolveVoiceProfile(voiceId);
-    const synth = window.speechSynthesis;
-    const msSinceCancel = Date.now() - lastSynthCancelAt;
-    const needsDelay = allowInterruptPrev ? msSinceCancel < 55 || synth.speaking || synth.pending : false;
-    if (allowInterruptPrev && (synth.speaking || synth.pending)) {
-      synth.cancel();
-      lastSynthCancelAt = Date.now();
+
+  // Prefer native Android TTS bridge when embedded inside APK WebView and offline/browser fallback triggers
+  const androidBridge = (
+    window as unknown as {
+      JarvisAndroid?: { speak?: (txt: string, rate: number, pitch: number, lang: string) => boolean };
     }
-
-    const startSpeech = (useDefaultVoiceOnly = false) => {
-      if (seq !== speechSeq) {
-        finish?.();
-        return;
+  ).JarvisAndroid;
+  if (androidBridge?.speak) {
+    try {
+      const okNative = androidBridge.speak(clean, rate, pitch, lang);
+      if (okNative) {
+        onStart?.();
+        const estMs = Math.max(900, Math.min(18_000, clean.length * 62));
+        return new Promise<boolean>((resolve) => {
+          setTimeout(() => {
+            finish?.();
+            resolve(true);
+          }, estMs);
+        });
       }
-      clearSpeechTimers();
-      const utt = new SpeechSynthesisUtterance(clean);
-      activeUtterance = utt;
-      utt.volume = 1.0;
-      utt.rate = Math.max(0.84, Math.min(1.32, rate * profile.rateMul));
-      utt.pitch = Math.max(0.76, Math.min(1.28, pitch * profile.pitchMul));
-      const targetLang =
-        lang === "fr"
-          ? "fr-FR"
-          : lang === "es"
-          ? "es-ES"
-          : lang === "ar" || lang === "ary"
-          ? "ar-MA"
-          : profile.accent.startsWith("British")
-          ? "en-GB"
-          : "en-US";
-      utt.lang = targetLang;
+    } catch {
+      // fall through to Web Speech API
+    }
+  }
 
-      if (!useDefaultVoiceOnly) {
-        const voices = synth.getVoices?.() || cachedSynthVoices;
-        if (voices.length) cachedSynthVoices = voices;
-        const langPrefix = targetLang.slice(0, 2).toLowerCase();
-        const profileRegex = new RegExp(profile.browserVoicePattern, "i");
-        const oppositeRegex =
-          profile.gender === "male"
-            ? /\bfemale\b|libby|sonia|aria|jenny|samantha|victoria|serena|emma|ava|clara|karen|moira|zira|hazel|susan/i
-            : /\bmale\b|daniel|arthur|oliver|george|ryan|brian|guy|christopher|david|andrew|mark|alex|james|richard/i;
-        const isAllowedGender = (name: string) => !oppositeRegex.test(name) && !/whisper/i.test(name);
+  if (!("speechSynthesis" in window)) {
+    finish?.();
+    return Promise.resolve(false);
+  }
 
-        const matchingVoice =
-          voices.find(
-            (v) => v.localService && v.lang.toLowerCase().startsWith(langPrefix) && profileRegex.test(v.name) && isAllowedGender(v.name)
-          ) ||
-          voices.find(
-            (v) => v.lang.toLowerCase().startsWith(langPrefix) && profileRegex.test(v.name) && isAllowedGender(v.name)
-          ) ||
-          voices.find(
-            (v) =>
-              v.localService &&
-              v.lang.toLowerCase().startsWith(langPrefix) &&
-              /natural|neural|online|google|microsoft|english/i.test(v.name) &&
-              isAllowedGender(v.name)
-          ) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix) && isAllowedGender(v.name)) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix) && !/whisper/i.test(v.name)) ||
-          voices.find((v) => v.localService) ||
-          voices[0];
-        if (matchingVoice) {
-          utt.voice = matchingVoice;
-        }
+  return new Promise<boolean>((resolve) => {
+    try {
+      const profile = resolveVoiceProfile(voiceId);
+      const synth = window.speechSynthesis;
+      const msSinceCancel = Date.now() - lastSynthCancelAt;
+      const needsDelay = allowInterruptPrev ? msSinceCancel < 55 || synth.speaking || synth.pending : false;
+      if (allowInterruptPrev && (synth.speaking || synth.pending)) {
+        synth.cancel();
+        lastSynthCancelAt = Date.now();
       }
 
-      let started = false;
-      let finished = false;
-      const done = () => {
-        if (finished) return;
-        finished = true;
-        if (activeUtterance === utt) activeUtterance = null;
-        clearSpeechTimers();
-        finish?.();
-      };
-
-      utt.onstart = () => {
-        started = true;
-        if (activeSpeechStartTimer) {
-          clearTimeout(activeSpeechStartTimer);
-          activeSpeechStartTimer = null;
-        }
-        if (seq === speechSeq) onStart?.();
-      };
-      utt.onend = done;
-      utt.onerror = () => {
-        if (!useDefaultVoiceOnly && !started && seq === speechSeq) {
-          synth.cancel();
-          lastSynthCancelAt = Date.now();
-          activeSpeechDelayTimer = setTimeout(() => startSpeech(true), 60);
-          return;
-        }
-        done();
-      };
-
-      activeSpeechKeepAlive = setInterval(() => {
+      const startSpeech = (useDefaultVoiceOnly = false) => {
         if (seq !== speechSeq) {
-          clearSpeechTimers();
+          finish?.();
+          resolve(false);
           return;
         }
-        try {
-          if (synth.paused) synth.resume();
-        } catch {
-          // ignore
-        }
-      }, 2500);
+        clearSpeechTimers();
+        const utt = new SpeechSynthesisUtterance(clean);
+        activeUtterance = utt;
+        retainedUtterances.add(utt);
+        utt.volume = 1.0;
+        utt.rate = Math.max(0.84, Math.min(1.32, rate * profile.rateMul));
+        utt.pitch = Math.max(0.76, Math.min(1.28, pitch * profile.pitchMul));
+        const targetLang =
+          lang === "fr"
+            ? "fr-FR"
+            : lang === "es"
+            ? "es-ES"
+            : lang === "ar" || lang === "ary"
+            ? "ar-MA"
+            : profile.accent.startsWith("British")
+            ? "en-GB"
+            : "en-US";
+        utt.lang = targetLang;
 
-      activeSpeechStartTimer = setTimeout(() => {
-        if (finished || started || seq !== speechSeq) return;
         if (!useDefaultVoiceOnly) {
-          synth.cancel();
-          lastSynthCancelAt = Date.now();
-          activeSpeechDelayTimer = setTimeout(() => startSpeech(true), 60);
-        } else {
-          synth.cancel();
-          lastSynthCancelAt = Date.now();
-          done();
+          const voices = synth.getVoices?.() || cachedSynthVoices;
+          if (voices.length) cachedSynthVoices = voices;
+          const langPrefix = targetLang.slice(0, 2).toLowerCase();
+          const profileRegex = new RegExp(profile.browserVoicePattern, "i");
+          const oppositeRegex =
+            profile.gender === "male"
+              ? /\bfemale\b|libby|sonia|aria|jenny|samantha|victoria|serena|emma|ava|clara|karen|moira|zira|hazel|susan/i
+              : /\bmale\b|daniel|arthur|oliver|george|ryan|brian|guy|christopher|david|andrew|mark|alex|james|richard/i;
+          const isAllowedGender = (name: string) => !oppositeRegex.test(name) && !/whisper/i.test(name);
+
+          const matchingVoice =
+            voices.find(
+              (v) => v.localService && v.lang.toLowerCase().startsWith(langPrefix) && profileRegex.test(v.name) && isAllowedGender(v.name)
+            ) ||
+            voices.find(
+              (v) => v.lang.toLowerCase().startsWith(langPrefix) && profileRegex.test(v.name) && isAllowedGender(v.name)
+            ) ||
+            voices.find(
+              (v) =>
+                v.localService &&
+                v.lang.toLowerCase().startsWith(langPrefix) &&
+                /natural|neural|online|google|microsoft|english/i.test(v.name) &&
+                isAllowedGender(v.name)
+            ) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix) && isAllowedGender(v.name)) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix) && !/whisper/i.test(v.name)) ||
+            voices.find((v) => v.localService) ||
+            voices[0];
+          if (matchingVoice) {
+            utt.voice = matchingVoice;
+          }
         }
-      }, 1100);
 
-      const watchdogMs = Math.max(4500, Math.min(24000, Math.round((clean.length * 100) / Math.max(0.7, rate)) + 2000));
-      activeSpeechWatchdog = setTimeout(done, watchdogMs);
+        let started = false;
+        let finished = false;
+        const done = (spokeOk: boolean) => {
+          if (finished) return;
+          finished = true;
+          retainedUtterances.delete(utt);
+          if (activeUtterance === utt) activeUtterance = null;
+          clearSpeechTimers();
+          finish?.();
+          resolve(spokeOk);
+        };
 
-      if (synth.paused) synth.resume();
-      synth.speak(utt);
-    };
+        utt.onstart = () => {
+          started = true;
+          if (activeSpeechStartTimer) {
+            clearTimeout(activeSpeechStartTimer);
+            activeSpeechStartTimer = null;
+          }
+          if (seq === speechSeq) onStart?.();
+        };
+        utt.onend = () => done(true);
+        utt.onerror = (ev) => {
+          const errCode = String((ev as { error?: string })?.error || "");
+          if (/not-allowed/i.test(errCode)) {
+            setPlaybackBlocked(true);
+            done(false);
+            return;
+          }
+          if (!useDefaultVoiceOnly && !started && seq === speechSeq) {
+            synth.cancel();
+            lastSynthCancelAt = Date.now();
+            activeSpeechDelayTimer = setTimeout(() => startSpeech(true), 60);
+            return;
+          }
+          done(started);
+        };
 
-    if (needsDelay) {
-      activeSpeechDelayTimer = setTimeout(() => startSpeech(false), 60);
-    } else {
-      startSpeech(false);
+        activeSpeechKeepAlive = setInterval(() => {
+          if (seq !== speechSeq) {
+            clearSpeechTimers();
+            return;
+          }
+          try {
+            if (synth.paused) synth.resume();
+          } catch {
+            // ignore
+          }
+        }, 2500);
+
+        activeSpeechStartTimer = setTimeout(() => {
+          if (finished || started || seq !== speechSeq) return;
+          if (!useDefaultVoiceOnly) {
+            synth.cancel();
+            lastSynthCancelAt = Date.now();
+            activeSpeechDelayTimer = setTimeout(() => startSpeech(true), 60);
+          } else {
+            synth.cancel();
+            lastSynthCancelAt = Date.now();
+            done(false);
+          }
+        }, 1250);
+
+        const watchdogMs = Math.max(4500, Math.min(24000, Math.round((clean.length * 100) / Math.max(0.7, rate)) + 2000));
+        activeSpeechWatchdog = setTimeout(() => done(started), watchdogMs);
+
+        if (synth.paused) synth.resume();
+        synth.speak(utt);
+      };
+
+      if (needsDelay) {
+        activeSpeechDelayTimer = setTimeout(() => startSpeech(false), 60);
+      } else {
+        startSpeech(false);
+      }
+    } catch {
+      clearSpeechTimers();
+      finish?.();
+      resolve(false);
     }
-  } catch {
-    clearSpeechTimers();
-    finish?.();
-  }
+  });
 }
 
 function prefetchSentenceAudio(
   item: Pick<QueuedSpeechItem, "clean" | "preset" | "fastWhisper" | "lang" | "seq" | "voiceId">
-): Promise<{ audioDataUrl?: string; fallback?: string } | null> {
+): Promise<SpeechFetchResult | null> {
   if (Date.now() < clientTtsCooldownUntil || typeof fetch === "undefined") {
     return Promise.resolve(null);
   }
   const controller = new AbortController();
   activeFetchControllers.add(controller);
-  const fetchTimeout = setTimeout(() => controller.abort(), 9500);
+  const fetchTimeout = setTimeout(() => controller.abort(), 17_000);
 
   return fetch("/api/audio/tts", {
     method: "POST",
@@ -2108,9 +2399,12 @@ function prefetchSentenceAudio(
   })
     .then(async (resp) => {
       if (!resp.ok || item.seq !== speechSeq) return null;
-      const data = (await resp.json()) as { audioDataUrl?: string; fallback?: string };
+      const data = (await resp.json()) as SpeechFetchResult;
+      if (data.fallback === "browser_speech" && data.reason === "quota_or_auth") {
+        clientTtsCooldownUntil = Date.now() + 20_000;
+        return null;
+      }
       if (data.fallback === "browser_speech") {
-        clientTtsCooldownUntil = Date.now() + 15_000;
         return null;
       }
       return data;
@@ -2132,77 +2426,63 @@ async function playSingleQueuedItem(item: QueuedSpeechItem): Promise<void> {
     }
   };
 
-  let data: { audioDataUrl?: string; fallback?: string } | null = null;
+  let data: SpeechFetchResult | null = null;
   if (item.audioPromise) {
     data = await item.audioPromise;
   }
   if (item.seq !== speechSeq) return;
 
   if (data?.audioDataUrl) {
-    const audio = new Audio(data.audioDataUrl);
-    activeAudioEl = audio;
-    audio.playbackRate = Math.max(0.85, Math.min(1.35, item.rate));
-    audio.volume = 1.0;
+    // WebAudio decoded playback works reliably on async mobile & desktop replies once unlocked by any tap
+    const webAudioRes = await playWavDataUrlViaWebAudio(data.audioDataUrl, item.rate, item.seq, notifyStart);
+    if (webAudioRes === "ok") return;
+    if (item.seq !== speechSeq) return;
 
-    try {
-      await new Promise<void>((resolve, reject) => {
-        let settled = false;
-        const failSafe = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          if (activeAudioEl === audio) activeAudioEl = null;
-          resolve();
-        }, 24000);
-        audio.onended = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(failSafe);
-          if (activeAudioEl === audio) activeAudioEl = null;
-          resolve();
-        };
-        audio.onerror = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(failSafe);
-          if (activeAudioEl === audio) activeAudioEl = null;
-          reject(new Error("HTMLAudioElement failed to play WAV"));
-        };
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.then === "function") {
-          playPromise
-            .then(notifyStart)
-            .catch((err) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(failSafe);
-              if (activeAudioEl === audio) activeAudioEl = null;
-              reject(err);
-            });
-        } else {
-          notifyStart();
-        }
-      });
-      return;
-    } catch {
-      if (item.seq !== speechSeq) return;
-      const okWebAudio = await playWavDataUrlViaWebAudio(data.audioDataUrl, item.rate, item.seq, notifyStart);
-      if (okWebAudio) return;
+    const htmlAudioRes = await playWavViaHtmlAudio(data.audioDataUrl, item.rate, item.seq, notifyStart);
+    if (htmlAudioRes === "ok") return;
+    if (webAudioRes === "blocked" || htmlAudioRes === "blocked") {
+      lastBlockedSpeechReplay = {
+        text: item.clean,
+        opts: {
+          enabled: true,
+          rate: item.rate,
+          pitch: item.pitch,
+          voiceId: item.voiceId,
+          changer: item.preset,
+          fastWhisper: item.fastWhisper,
+          lang: item.lang,
+        },
+      };
+      setPlaybackBlocked(true);
     }
   }
 
-  await new Promise<void>((resolve) => {
-    speakWithBrowserFallback(
-      item.clean,
-      item.rate,
-      item.pitch,
-      item.lang,
-      item.seq,
-      notifyStart,
-      resolve,
-      false,
-      item.voiceId
-    );
-  });
+  if (item.seq !== speechSeq) return;
+  const spoke = await speakWithBrowserFallback(
+    item.clean,
+    item.rate,
+    item.pitch,
+    item.lang,
+    item.seq,
+    notifyStart,
+    undefined,
+    false,
+    item.voiceId
+  );
+  if (!spoke && playbackBlockedState && !lastBlockedSpeechReplay) {
+    lastBlockedSpeechReplay = {
+      text: item.clean,
+      opts: {
+        enabled: true,
+        rate: item.rate,
+        pitch: item.pitch,
+        voiceId: item.voiceId,
+        changer: item.preset,
+        fastWhisper: item.fastWhisper,
+        lang: item.lang,
+      },
+    };
+  }
 }
 
 let speechStreamWatchdog: ReturnType<typeof setTimeout> | null = null;
@@ -2257,7 +2537,7 @@ export function beginJarvisSpeechStream(onEnd?: () => void): number {
       speechStreamStartedAny = false;
       cb();
     }
-  }, 30_000);
+  }, 35_000);
   return speechSeq;
 }
 

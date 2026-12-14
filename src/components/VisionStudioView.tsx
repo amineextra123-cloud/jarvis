@@ -218,9 +218,22 @@ export function VisionStudioView({
         if (!cancelled) setTrackerEngine(engine);
       });
 
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 640, height: 360, facingMode: "user" }, audio: false })
-      .then((stream) => {
+    const acquireCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera API unavailable");
+      }
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" },
+          audio: false,
+        });
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+    };
+
+    acquireCamera()
+      .then(async (stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -228,7 +241,11 @@ export function VisionStudioView({
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => {});
+          try {
+            await videoRef.current.play();
+          } catch {
+            // Safari/WebKit fallback
+          }
         }
 
         const processFrame = () => {
@@ -395,7 +412,13 @@ export function VisionStudioView({
               triggerVirtualGesture(virtualGesture, virtualSpread, nextPos);
             }}
           >
-            <video ref={videoRef} autoPlay muted playsInline className="hidden" />
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              className="absolute w-px h-px opacity-0 pointer-events-none"
+            />
             <canvas ref={canvasRef} width={640} height={360} className="w-full h-full object-cover" />
             <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] font-mono text-slate-200 bg-black/75 border border-white/15 px-2.5 py-1 rounded">
               <span>Action: {lastExecutedAction}</span>

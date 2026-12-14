@@ -8,7 +8,9 @@ import type { Topology, GeometryCollection } from "topojson-specification";
 import countries50m from "world-atlas/countries-50m.json";
 import {
   Compass,
+  Download,
   Globe,
+  HardDrive,
   Home,
   Layers,
   Loader2,
@@ -18,7 +20,6 @@ import {
   RotateCw,
   Satellite,
   Search,
-  SplitSquareHorizontal,
   X,
 } from "lucide-react";
 import {
@@ -42,7 +43,7 @@ interface EarthGlobeViewProps {
   onClose: () => void;
 }
 
-type GlobeViewMode = "3d" | "split" | "2d";
+type GlobeViewMode = "3d" | "2d";
 type TacticalMapStyle = "tactical" | "satellite" | "street" | "terrain";
 
 interface ProjectedPlace {
@@ -661,28 +662,94 @@ function createLeafletTacticalGridLayer(strokeHex: string): L.GridLayer {
   return new (Grid as unknown as new (opts?: L.GridLayerOptions) => L.GridLayer)({ zIndex: 1 });
 }
 
-const TILE_SOURCES: Record<TacticalMapStyle, { url: string; attribution: string; maxZoom: number }> = {
-  tactical: {
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    attribution: "&copy; Esri Dark Gray Canvas",
-    maxZoom: 16,
-  },
-  satellite: {
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    attribution: "&copy; Esri World Imagery",
-    maxZoom: 18,
-  },
-  street: {
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors",
-    maxZoom: 19,
-  },
-  terrain: {
-    url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenTopoMap",
-    maxZoom: 17,
-  },
+const MAP_BROWSER_CACHE_NAME = "jarvis-satellite-map-v1";
+
+const STYLE_ATTRIBUTIONS: Record<TacticalMapStyle, { attribution: string; maxZoom: number }> = {
+  tactical: { attribution: "JARVIS Offline Cache · Tactical", maxZoom: 16 },
+  satellite: { attribution: "JARVIS Offline Cache · Satellite Imagery", maxZoom: 18 },
+  street: { attribution: "JARVIS Offline Cache · Street Map", maxZoom: 18 },
+  terrain: { attribution: "JARVIS Offline Cache · Terrain Relief", maxZoom: 17 },
 };
+
+function createOfflineCachedTileLayer(style: TacticalMapStyle): L.TileLayer {
+  const cfg = STYLE_ATTRIBUTIONS[style];
+  const OfflineLayer = L.TileLayer.extend({
+    createTile(coords: L.Coords, done: L.DoneCallback) {
+      const tile = document.createElement("img");
+      tile.alt = "";
+      tile.setAttribute("role", "presentation");
+      const n = 1 << coords.z;
+      const normX = ((coords.x % n) + n) % n;
+      const clampY = Math.max(0, Math.min(n - 1, coords.y));
+      const tileUrl = `/api/map/tile/${style}/${coords.z}/${normX}/${clampY}`;
+
+      let revoked = false;
+      const assignBlob = (blob: Blob) => {
+        if (revoked) return;
+        const objUrl = URL.createObjectURL(blob);
+        const cleanup = () => {
+          URL.revokeObjectURL(objUrl);
+        };
+        tile.onload = () => {
+          cleanup();
+          done(undefined, tile);
+        };
+        tile.onerror = () => {
+          cleanup();
+          done(undefined, tile);
+        };
+        tile.src = objUrl;
+      };
+
+      const loadViaLocalCache = async () => {
+        try {
+          if (typeof caches !== "undefined") {
+            const cache = await caches.open(MAP_BROWSER_CACHE_NAME);
+            const cachedResp = await cache.match(tileUrl);
+            if (cachedResp && cachedResp.ok) {
+              const blob = await cachedResp.blob();
+              if (blob.size > 64) {
+                assignBlob(blob);
+                return;
+              }
+            }
+            const netResp = await fetch(tileUrl);
+            if (netResp.ok) {
+              void cache.put(tileUrl, netResp.clone()).catch(() => {});
+              const blob = await netResp.blob();
+              assignBlob(blob);
+              return;
+            }
+          }
+        } catch {
+          // Fall back directly to <img src>
+        }
+        if (revoked) return;
+        tile.onload = () => done(undefined, tile);
+        tile.onerror = () => done(undefined, tile);
+        tile.src = tileUrl;
+      };
+
+      void loadViaLocalCache();
+      tile.dataset.jarvisCleanup = "1";
+      const origRemove = tile.remove.bind(tile);
+      tile.remove = () => {
+        revoked = true;
+        origRemove();
+      };
+      return tile;
+    },
+  });
+
+  return new (OfflineLayer as unknown as new (url: string, opts?: L.TileLayerOptions) => L.TileLayer)(
+    `/api/map/tile/${style}/{z}/{x}/{y}`,
+    {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+      minZoom: 1,
+    }
+  );
+}
 
 export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose }: EarthGlobeViewProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -697,16 +764,26 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const [zoomDist, setZoomDist] = useState(DEFAULT_ZOOM_DIST);
   const [utcNow, setUtcNow] = useState(() => new Date());
 
-  const [viewMode, setViewMode] = useState<GlobeViewMode>("split");
+  const [viewMode, setViewMode] = useState<GlobeViewMode>("3d");
   const [mapStyle, setMapStyle] = useState<TacticalMapStyle>("satellite");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<GeoPlace[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [cacheStats, setCacheStats] = useState<{
+    cachedTiles: number;
+    satelliteTiles: number;
+    totalBytes: number;
+    globalBaseReady: boolean;
+  } | null>(null);
+  const [precachingArea, setPrecachingArea] = useState(false);
 
   const viewModeRef = useRef<GlobeViewMode>(viewMode);
   viewModeRef.current = viewMode;
-  const userPinned3dRef = useRef(false);
+  const lastFlyRequestedAtRef = useRef(0);
+  const selectedPlaceRef = useRef(selectedPlace);
+  selectedPlaceRef.current = selectedPlace;
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -735,9 +812,83 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const isMonochrome = theme.id === "pure_black_and_white";
   const tacticalAccent = theme.accent;
 
+  const refreshCacheStatus = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/map/cache-status");
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          cachedTiles: number;
+          satelliteTiles: number;
+          totalBytes: number;
+          globalBaseReady: boolean;
+        };
+        setCacheStats(data);
+      }
+    } catch {
+      // ignore offline transient check
+    }
+  }, []);
+
+  const precacheRegionOffline = useCallback(
+    async (lat: number, lon: number, style: TacticalMapStyle, maxZoom = 11, radiusTiles = 2) => {
+      setPrecachingArea(true);
+      try {
+        const resp = await fetch("/api/map/precache", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lat,
+            lon,
+            style,
+            minZoom: 3,
+            maxZoom,
+            radiusTiles,
+            includeGlobalBase: true,
+          }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            stats?: {
+              cachedTiles: number;
+              satelliteTiles: number;
+              totalBytes: number;
+              globalBaseReady: boolean;
+            };
+          };
+          if (data.stats) setCacheStats(data.stats);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setPrecachingArea(false);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     const t = setInterval(() => setUtcNow(new Date()), 1000);
+    void refreshCacheStatus();
     return () => clearInterval(t);
+  }, [refreshCacheStatus]);
+
+  const getCenterCameraCoords = useCallback((): { lat: number; lon: number } | null => {
+    const cam = cameraRef.current;
+    const earth = earthGroupRef.current;
+    if (!cam || !earth) return null;
+    earth.updateMatrixWorld(true);
+    const localCenter = earth.worldToLocal(cam.position.clone().normalize().multiplyScalar(EARTH_RADIUS));
+    return vec3ToLatLon(localCenter.x, localCenter.y, localCenter.z);
+  }, []);
+
+  const returnTo3dOrbit = useCallback(() => {
+    const safeOrbitDist = Math.max(2.95, Math.min(DEFAULT_ZOOM_DIST, zoomDistRef.current < 2.5 ? 3.1 : zoomDistRef.current));
+    setZoomDist(safeOrbitDist);
+    zoomDistRef.current = safeOrbitDist;
+    if (cameraRef.current) {
+      cameraRef.current.position.setLength(safeOrbitDist);
+    }
+    setViewMode("3d");
   }, []);
 
   const syncLeafletToPlace = useCallback(
@@ -746,9 +897,9 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       const z =
         zoomOverride ??
         (place.tier === "continent"
-          ? 3
+          ? 4
           : place.tier === "country"
-          ? 5
+          ? 6
           : place.tier === "city"
           ? 11
           : 13);
@@ -770,7 +921,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         );
       }
       if (map) {
-        map.flyTo([place.lat, place.lon], z, { duration: 0.65 });
+        map.flyTo([place.lat, place.lon], z, { duration: 0.55 });
       }
     },
     [tacticalAccent]
@@ -786,51 +937,53 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   }, []);
 
   const flyToPlace = useCallback(
-    (place: GeoPlace, options?: { customDist?: number; openSplit?: boolean; leafletZoom?: number }) => {
+    (place: GeoPlace, options?: { customDist?: number; openMap?: boolean; leafletZoom?: number }) => {
+      lastFlyRequestedAtRef.current = Date.now();
       setSelectedPlace(place);
+      selectedPlaceRef.current = place;
       setAutoOrbit(false);
       placeBeaconOnGlobe(place.lat, place.lon);
       syncLeafletToPlace(place, options?.leafletZoom);
 
-      if (options?.openSplit !== false && viewModeRef.current === "3d") {
-        userPinned3dRef.current = false;
-        setViewMode("split");
-      }
-
       const cam = cameraRef.current;
       const earth = earthGroupRef.current;
-      if (!cam || !earth) return;
-
-      earth.updateMatrixWorld(true);
-      const worldDir = latLonToVec3(place.lat, place.lon, 1.0)
-        .applyQuaternion(earth.quaternion)
-        .normalize();
-
       const tierDist =
         options?.customDist ??
         (place.tier === "continent"
-          ? 3.45
+          ? 3.35
           : place.tier === "country"
-          ? 2.48
+          ? 2.22
           : place.tier === "city"
-          ? 1.9
+          ? 1.88
           : 1.66);
 
-      const targetPos = worldDir.clone().multiplyScalar(tierDist);
-      const lookMat = new THREE.Matrix4().lookAt(targetPos, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
-      const camQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+      if (cam && earth) {
+        earth.updateMatrixWorld(true);
+        const worldDir = latLonToVec3(place.lat, place.lon, 1.0)
+          .applyQuaternion(earth.quaternion)
+          .normalize();
+        const targetPos = worldDir.clone().multiplyScalar(tierDist);
+        const lookMat = new THREE.Matrix4().lookAt(targetPos, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
+        const camQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+        flyAnimRef.current = {
+          active: true,
+          targetCamQuat: camQuat,
+          targetDist: tierDist,
+        };
+      }
 
-      flyAnimRef.current = {
-        active: true,
-        targetCamQuat: camQuat,
-        targetDist: tierDist,
-      };
+      if (options?.openMap !== false) {
+        setZoomDist(Math.min(tierDist, 2.2));
+        setViewMode("2d");
+        // Automatically warm local offline satellite tiles around the zoomed target
+        void precacheRegionOffline(place.lat, place.lon, mapStyle, 10, 1);
+      }
     },
-    [placeBeaconOnGlobe, syncLeafletToPlace]
+    [mapStyle, placeBeaconOnGlobe, precacheRegionOffline, syncLeafletToPlace]
   );
 
   const reverseLookupCoords = useCallback(
-    async (lat: number, lon: number, fromLeafletClick = false) => {
+    async (lat: number, lon: number, fromLeafletClick = false, enterFullscreenMap = true) => {
       const provisional: GeoPlace = {
         id: `pin-${lat.toFixed(3)}-${lon.toFixed(3)}`,
         name: `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`,
@@ -839,11 +992,17 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         lon,
         region: "Scanning Coordinates...",
       };
-      flyToPlace(provisional, {
-        customDist: Math.min(zoomDistRef.current, 2.05),
-        openSplit: true,
-        leafletZoom: fromLeafletClick ? Math.max(leafletMapRef.current?.getZoom() || 10, 8) : 10,
-      });
+      if (enterFullscreenMap) {
+        flyToPlace(provisional, {
+          customDist: Math.min(zoomDistRef.current, 2.05),
+          openMap: true,
+          leafletZoom: fromLeafletClick ? Math.max(leafletMapRef.current?.getZoom() || 10, 8) : 9,
+        });
+      } else {
+        setSelectedPlace(provisional);
+        selectedPlaceRef.current = provisional;
+        placeBeaconOnGlobe(lat, lon);
+      }
 
       try {
         const res = await fetch(`/api/geocode/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
@@ -851,13 +1010,19 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         const data = (await res.json()) as { place?: GeoPlace };
         if (data.place) {
           setSelectedPlace(data.place);
-          syncLeafletToPlace(data.place, leafletMapRef.current?.getZoom() || 10);
+          selectedPlaceRef.current = data.place;
+          if (leafletMarkerRef.current) {
+            leafletMarkerRef.current.setLatLng([data.place.lat, data.place.lon]);
+          }
+          if (leafletRingRef.current) {
+            leafletRingRef.current.setLatLng([data.place.lat, data.place.lon]);
+          }
         }
       } catch {
         // Keep provisional coordinate marker cleanly
       }
     },
-    [flyToPlace, syncLeafletToPlace]
+    [flyToPlace, placeBeaconOnGlobe]
   );
 
   const runLocationSearch = useCallback(
@@ -895,7 +1060,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       setSearchResults(merged.slice(0, 8));
       if (autoFocusFirst && merged.length > 0) {
         setSearchOpen(false);
-        flyToPlace(merged[0], { openSplit: true });
+        flyToPlace(merged[0], { openMap: true });
       } else {
         setSearchOpen(merged.length > 0);
       }
@@ -911,13 +1076,32 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     void runLocationSearch(q, true);
   }, [focusQuery, runLocationSearch]);
 
+  // Whole-screen transition from 3D Orbit into Satellite Map when user zooms in close to Earth
   useEffect(() => {
-    if (zoomDist <= 2.35 && viewMode === "3d" && !userPinned3dRef.current) {
-      setViewMode("split");
-    } else if (zoomDist > 2.8) {
-      userPinned3dRef.current = false;
+    if (zoomDist <= 2.25 && viewMode === "3d") {
+      const recentFly = Date.now() - lastFlyRequestedAtRef.current < 1500;
+      if (!recentFly) {
+        const center = getCenterCameraCoords();
+        if (center) {
+          void reverseLookupCoords(center.lat, center.lon, false, true);
+          return;
+        }
+      }
+      setViewMode("2d");
     }
-  }, [zoomDist, viewMode]);
+  }, [zoomDist, viewMode, getCenterCameraCoords, reverseLookupCoords]);
+
+  // Ensure Three.js canvas cleanly resizes back when returning from 2D Satellite Map to 3D Orbit
+  useEffect(() => {
+    if (viewMode === "3d" && mountRef.current && cameraRef.current && rendererRef.current) {
+      const nw = Math.max(240, mountRef.current.clientWidth);
+      const nh = Math.max(220, mountRef.current.clientHeight);
+      cameraRef.current.aspect = nw / nh;
+      cameraRef.current.updateProjectionMatrix();
+      rendererRef.current.setSize(nw, nh);
+      controlsRef.current?.update();
+    }
+  }, [viewMode]);
 
   useEffect(() => {
     if (!handRotationOffset) return;
@@ -950,7 +1134,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     nightUniformRef.current.value = nightMode ? 1.0 : 0.0;
   }, [nightMode]);
 
-  // Interactive Leaflet Tactical Map (Split or 2D)
+  // Full-Screen Interactive Offline-Cached Satellite / Tactical Map
   useEffect(() => {
     if (viewMode === "3d") {
       if (leafletMapRef.current) {
@@ -966,9 +1150,12 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     const container = leafletContainerRef.current;
     if (!container) return;
 
+    const targetPlace = selectedPlaceRef.current;
     const map = L.map(container, {
-      center: [selectedPlace.lat, selectedPlace.lon],
-      zoom: zoomDistToLeafletZoom(zoomDistRef.current),
+      center: [targetPlace.lat, targetPlace.lon],
+      zoom: Math.max(4, zoomDistToLeafletZoom(zoomDistRef.current)),
+      minZoom: 2,
+      maxZoom: 18,
       zoomControl: false,
       attributionControl: true,
     });
@@ -977,17 +1164,19 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     const gridFallback = createLeafletTacticalGridLayer(tacticalAccent);
     gridFallback.addTo(map);
 
-    const tileCfg = TILE_SOURCES[mapStyle];
-    const tileLayer = L.tileLayer(tileCfg.url, {
-      attribution: tileCfg.attribution,
-      maxZoom: tileCfg.maxZoom,
-    });
-    tileLayer.on("tileerror", () => {});
+    const tileLayer = createOfflineCachedTileLayer(mapStyle);
     tileLayer.addTo(map);
     leafletTileRef.current = tileLayer;
 
-    const ring = L.circle([selectedPlace.lat, selectedPlace.lon], {
-      radius: 45000,
+    const ring = L.circle([targetPlace.lat, targetPlace.lon], {
+      radius:
+        targetPlace.tier === "continent"
+          ? 240000
+          : targetPlace.tier === "country"
+          ? 45000
+          : targetPlace.tier === "city"
+          ? 3500
+          : 1500,
       color: tacticalAccent,
       weight: 1.5,
       fillColor: tacticalAccent,
@@ -1001,11 +1190,15 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       iconSize: [18, 18],
       iconAnchor: [9, 9],
     });
-    const marker = L.marker([selectedPlace.lat, selectedPlace.lon], { icon: pinIcon }).addTo(map);
+    const marker = L.marker([targetPlace.lat, targetPlace.lon], { icon: pinIcon }).addTo(map);
     leafletMarkerRef.current = marker;
 
     map.on("click", (ev: L.LeafletMouseEvent) => {
-      void reverseLookupCoords(ev.latlng.lat, ev.latlng.lng, true);
+      void reverseLookupCoords(ev.latlng.lat, ev.latlng.lng, true, true);
+    });
+
+    map.on("zoomend", () => {
+      void refreshCacheStatus();
     });
 
     const ro = new ResizeObserver(() => {
@@ -1015,7 +1208,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
 
     const initTimer = window.setTimeout(() => {
       map.invalidateSize({ animate: false });
-    }, 90);
+    }, 80);
 
     return () => {
       window.clearTimeout(initTimer);
@@ -1028,7 +1221,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     };
   }, [viewMode, tacticalAccent]);
 
-  // Swap Leaflet tile provider when user changes layer style
+  // Swap Leaflet cached tile layer when user changes layer style
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map) return;
@@ -1036,12 +1229,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       map.removeLayer(leafletTileRef.current);
       leafletTileRef.current = null;
     }
-    const cfg = TILE_SOURCES[mapStyle];
-    const nextLayer = L.tileLayer(cfg.url, {
-      attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
-    });
-    nextLayer.on("tileerror", () => {});
+    const nextLayer = createOfflineCachedTileLayer(mapStyle);
     nextLayer.addTo(map);
     leafletTileRef.current = nextLayer;
   }, [mapStyle]);
@@ -1081,6 +1269,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       antialias: !isSoftwareGl,
       powerPreference: isSoftwareGl ? "low-power" : "high-performance",
     });
+    rendererRef.current = renderer;
     renderer.setSize(w, h);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1534,11 +1723,12 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       ro.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+    renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       controls.removeEventListener("start", onControlStart);
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       controls.dispose();
+      rendererRef.current = null;
       texBundle.albedoTex.dispose();
       texBundle.roughnessTex.dispose();
       texBundle.bumpTex.dispose();
@@ -1591,7 +1781,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         className="relative z-[600] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 border-b"
         style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
       >
-        {/* View Mode Switcher */}
+        {/* View Mode Switcher (3D ORBIT vs Full-Screen SATELLITE MAP) */}
         <div
           className="inline-flex items-center rounded-lg border p-0.5 gap-0.5 shrink-0"
           style={{ backgroundColor: "rgba(8, 8, 10, 0.92)", borderColor: theme.border }}
@@ -1600,11 +1790,8 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         >
           <button
             type="button"
-            onClick={() => {
-              userPinned3dRef.current = true;
-              setViewMode("3d");
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono transition-colors whitespace-nowrap"
+            onClick={returnTo3dOrbit}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-mono transition-colors whitespace-nowrap"
             style={{
               backgroundColor: viewMode === "3d" ? theme.accentSoft : "transparent",
               color: viewMode === "3d" ? theme.accent : "#A1A1AA",
@@ -1616,32 +1803,21 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
           <button
             type="button"
             onClick={() => {
-              userPinned3dRef.current = false;
-              setViewMode("split");
+              const center = viewMode === "3d" ? getCenterCameraCoords() : null;
+              if (center) {
+                void reverseLookupCoords(center.lat, center.lon, false, true);
+              } else {
+                setViewMode("2d");
+              }
             }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono transition-colors whitespace-nowrap"
-            style={{
-              backgroundColor: viewMode === "split" ? theme.accentSoft : "transparent",
-              color: viewMode === "split" ? theme.accent : "#A1A1AA",
-            }}
-          >
-            <SplitSquareHorizontal className="w-3 h-3" />
-            <span>SPLIT</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              userPinned3dRef.current = false;
-              setViewMode("2d");
-            }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-mono transition-colors whitespace-nowrap"
             style={{
               backgroundColor: viewMode === "2d" ? theme.accentSoft : "transparent",
               color: viewMode === "2d" ? theme.accent : "#A1A1AA",
             }}
           >
             <MapIcon className="w-3 h-3" />
-            <span>2D MAP</span>
+            <span>SATELLITE MAP</span>
           </button>
         </div>
 
@@ -1703,7 +1879,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                   onClick={() => {
                     setSearchOpen(false);
                     setSearchQuery(res.name);
-                    flyToPlace(res, { openSplit: true });
+                    flyToPlace(res, { openMap: true });
                   }}
                   className="w-full text-left px-3 py-2 text-xs hover:bg-white/10 flex items-center justify-between gap-2 border-b border-white/5 last:border-b-0"
                 >
@@ -1735,18 +1911,13 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         </button>
       </div>
 
-      {/* Main Stage: 3D Orbital Sphere & Interactive Leaflet Detail Map */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row relative">
+      {/* Main Stage: Full-Screen 3D Orbital Sphere OR Full-Screen Offline-Cached Satellite Map */}
+      <div className="flex-1 min-h-0 flex relative">
         {/* 3D Orbital Earth Pane */}
         <div
-          className={`relative min-h-0 overflow-hidden ${
-            viewMode === "2d"
-              ? "hidden"
-              : viewMode === "split"
-              ? "w-full h-1/2 md:w-1/2 md:h-full border-b md:border-b-0 md:border-r"
-              : "w-full h-full"
+          className={`relative min-h-0 w-full h-full overflow-hidden ${
+            viewMode === "2d" ? "hidden" : ""
           }`}
-          style={{ borderColor: theme.border }}
         >
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
@@ -1761,7 +1932,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                 <button
                   key={place.id}
                   type="button"
-                  onClick={() => flyToPlace(place, { openSplit: true })}
+                  onClick={() => flyToPlace(place, { openMap: true })}
                   style={{
                     left: `${x}px`,
                     top: `${y}px`,
@@ -1777,7 +1948,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                     backgroundColor: isSelected ? "rgba(18, 18, 20, 0.94)" : "rgba(6, 6, 8, 0.82)",
                   }}
                   className="pointer-events-auto absolute inline-flex items-center gap-1 rounded border px-1.5 py-0.5 transition-colors hover:border-white"
-                  title={`${place.name} (${place.tier}) — click to inspect`}
+                  title={`${place.name} (${place.tier}) — click to open Satellite Map`}
                 >
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -1826,6 +1997,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               <span className="text-zinc-500">·</span>
               <span className="text-zinc-200 font-semibold">{activeLayerLabel}</span>
             </div>
+            <div className="text-[9px] text-zinc-400">Zoom in past 3,900 km to enter Satellite Map</div>
           </div>
 
           {/* Right-Side 3D Camera Controls */}
@@ -1834,7 +2006,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               type="button"
               onClick={() => applyZoom(0.76)}
               aria-label="Zoom In Globe"
-              title="Zoom In (Countries → Cities → Villages)"
+              title="Zoom In (Enters Satellite Map automatically)"
               className="w-8 h-8 rounded-full border bg-black/85 flex items-center justify-center text-zinc-200 hover:text-white"
               style={{ borderColor: theme.border }}
             >
@@ -1899,22 +2071,69 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
           </div>
         </div>
 
-        {/* Interactive Leaflet Tactical Detail Map (Split or Full 2D) */}
-        {viewMode !== "3d" && (
+        {/* Full-Screen Interactive Offline-Cached Satellite Detail Map */}
+        {viewMode === "2d" && (
           <div
             data-testid="leaflet-tactical-pane"
-            className={`relative min-h-0 overflow-hidden bg-[#050505] ${
-              viewMode === "split" ? "w-full h-1/2 md:w-1/2 md:h-full" : "w-full h-full"
-            }`}
+            className="relative min-h-0 w-full h-full overflow-hidden bg-[#050505]"
           >
             <div ref={leafletContainerRef} className="w-full h-full" />
 
-            {/* Tactical Map Layer Switcher: TACTICAL / SATELLITE / STREET / TERRAIN */}
+            {/* Top-Left Return to 3D Orbit + Offline Cache Status */}
+            <div className="absolute top-3 left-3 z-[450] flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={returnTo3dOrbit}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono font-semibold hover:brightness-110"
+                style={{
+                  backgroundColor: "rgba(6, 6, 8, 0.94)",
+                  borderColor: theme.borderStrong,
+                  color: theme.accent,
+                }}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>RETURN TO 3D ORBIT</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={precachingArea}
+                onClick={() => {
+                  const center = leafletMapRef.current?.getCenter();
+                  const lat = center?.lat ?? selectedPlace.lat;
+                  const lon = center?.lng ?? selectedPlace.lon;
+                  const curZ = leafletMapRef.current?.getZoom() ?? 10;
+                  void precacheRegionOffline(lat, lon, mapStyle, Math.max(11, Math.min(14, curZ + 2)), 2);
+                }}
+                title="Pre-download surrounding high-zoom satellite tiles into local offline cache"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono hover:brightness-110 disabled:opacity-60"
+                style={{
+                  backgroundColor: "rgba(6, 6, 8, 0.94)",
+                  borderColor: theme.border,
+                  color: "#E4E4E7",
+                }}
+              >
+                {precachingArea ? (
+                  <Loader2 className="w-3 h-3 animate-spin" style={{ color: theme.accent }} />
+                ) : (
+                  <Download className="w-3 h-3" style={{ color: theme.accent }} />
+                )}
+                <span>{precachingArea ? "CACHING AREA..." : "CACHE AREA OFFLINE"}</span>
+                {cacheStats && (
+                  <span className="inline-flex items-center gap-0.5 text-[9px] text-emerald-400">
+                    <HardDrive className="w-2.5 h-2.5" />
+                    {cacheStats.cachedTiles}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Map Layer Switcher: SATELLITE / TACTICAL / STREET / TERRAIN */}
             <div
               className="absolute top-3 right-3 z-[450] inline-flex items-center gap-1 rounded-lg border p-0.5"
               style={{ backgroundColor: "rgba(6, 6, 8, 0.94)", borderColor: theme.borderStrong }}
             >
-              {(["tactical", "satellite", "street", "terrain"] as TacticalMapStyle[]).map((styleId) => {
+              {(["satellite", "tactical", "street", "terrain"] as TacticalMapStyle[]).map((styleId) => {
                 const active = mapStyle === styleId;
                 return (
                   <button
@@ -1934,12 +2153,17 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               })}
             </div>
 
-            {/* Active Target Region Card (bottom-left of 2D pane, clear of top layer switcher) */}
+            {/* Active Target Region Card */}
             <div
-              className="absolute bottom-3 left-3 z-[450] rounded-lg border px-3 py-1.5 max-w-[240px]"
+              className="absolute bottom-3 left-3 z-[450] rounded-lg border px-3 py-1.5 max-w-[260px]"
               style={{ backgroundColor: "rgba(6, 6, 8, 0.92)", borderColor: theme.border }}
             >
-              <div className="text-xs font-semibold text-white truncate">{selectedPlace.name}</div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-white truncate">{selectedPlace.name}</span>
+                <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
+                  OFFLINE CACHE
+                </span>
+              </div>
               <div className="text-[10px] font-mono text-zinc-400 truncate">
                 {selectedPlace.region || `${selectedPlace.lat.toFixed(3)}, ${selectedPlace.lon.toFixed(3)}`}
               </div>
@@ -1959,7 +2183,14 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               <button
                 type="button"
                 aria-label="Zoom Out Tactical Map"
-                onClick={() => leafletMapRef.current?.zoomOut()}
+                onClick={() => {
+                  const m = leafletMapRef.current;
+                  if (m && m.getZoom() <= 3) {
+                    returnTo3dOrbit();
+                  } else {
+                    m?.zoomOut();
+                  }
+                }}
                 className="w-8 h-8 rounded-lg border bg-black/85 flex items-center justify-center text-zinc-200 hover:text-white"
                 style={{ borderColor: theme.border }}
               >
@@ -1969,15 +2200,11 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
           </div>
         )}
 
-        {/* Quick Focus Shortcuts — centered under 3D globe on desktop, hidden on narrow phones to keep map uncluttered */}
+        {/* Quick Focus Shortcuts */}
         <div
-          className={`hidden sm:flex absolute bottom-3 z-[460] flex-wrap items-center gap-1.5 ${
-            viewMode === "split"
-              ? "left-3 right-[calc(50%+0.5rem)] justify-center"
-              : viewMode === "2d"
-              ? "left-[230px] right-14 justify-end"
-              : "left-3 right-14 justify-end"
-          }`}
+          className={`hidden sm:flex absolute bottom-3 ${
+            viewMode === "2d" ? "left-[276px]" : "left-3"
+          } right-14 z-[460] flex-wrap items-center justify-end gap-1.5`}
         >
           {quickFocusPresets.map((p) => {
             const active = p.id === selectedPlace.id;
@@ -1985,7 +2212,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               <button
                 key={p.id}
                 type="button"
-                onClick={() => flyToPlace(p, { openSplit: true })}
+                onClick={() => flyToPlace(p, { openMap: true })}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono transition-colors"
                 style={{
                   backgroundColor: active ? theme.accentSoft : "rgba(6, 6, 8, 0.92)",

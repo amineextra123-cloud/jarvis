@@ -314,6 +314,18 @@ export function matchFastPath(prompt: string): FastPathMatch | null {
       summary_template: "{result}",
     };
   }
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?download\s+(?:the\s+)?(?:android\s+apk|apk(?:\s+file)?|android\s+app|android\s+edition|mobile\s+app|phone\s+app)[!?.]*$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "download_android_apk",
+      tool_name: "download_artifact",
+      arguments: { target: "android_apk" },
+      summary_template: "{result}",
+    };
+  }
 
   if (/^(?:jarvis\s+)?mute\s+(?:my\s+)?(?:mic|microphone)$/i.test(text)) {
     return {

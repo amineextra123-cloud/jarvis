@@ -49,6 +49,9 @@ tar -C "$ROOT_DIR" \
   --exclude='.git' \
   --exclude='dist-linux' \
   --exclude='dist-windows' \
+  --exclude='dist-android' \
+  --exclude='packaging/android/.build' \
+  --exclude='packaging/android/keystore' \
   --exclude='public/jarvis-source-code.zip' \
   --exclude='dist/jarvis-source-code.zip' \
   --exclude='.jarvis-data' \
@@ -62,16 +65,31 @@ if [ -d "$ROOT_DIR/node_modules/@mediapipe/tasks-vision/wasm" ]; then
   cp -r "$ROOT_DIR/node_modules/@mediapipe/tasks-vision/wasm/"* "$APP_DIR/usr/share/jarvis/public/wasm/mediapipe/"
 fi
 
-if [ -x "$RUNTIME_BIN" ] && command -v mksquashfs >/dev/null 2>&1; then
+if [ -f "$RUNTIME_BIN" ] && command -v mksquashfs >/dev/null 2>&1; then
+  chmod +x "$RUNTIME_BIN"
   mksquashfs "$APP_DIR" "$SQUASH_TMP" -root-owned -noappend -comp gzip -quiet
   cat "$RUNTIME_BIN" "$SQUASH_TMP" > "$OUT_APPIMAGE"
   rm -f "$SQUASH_TMP"
 elif command -v appimagetool >/dev/null 2>&1; then
   ARCH=x86_64 appimagetool "$APP_DIR" "$OUT_APPIMAGE"
 else
-  echo "Error: Neither runtime-x86_64 + mksquashfs nor appimagetool is available to build Type-2 AppImage." >&2
-  exit 1
+  # Pure-POSIX self-extracting runnable AppDir bundle fallback when squashfs-tools is unavailable
+  TAR_TMP="$ROOT_DIR/dist-linux/jarvis.appdir.tar.gz"
+  tar -C "$ROOT_DIR/dist-linux" -czf "$TAR_TMP" JARVIS.AppDir
+  cat > "$OUT_APPIMAGE" <<'SFX_EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+EXTRACT_DIR="${TMPDIR:-/tmp}/jarvis-appimage-$$"
+mkdir -p "$EXTRACT_DIR"
+trap 'rm -rf "$EXTRACT_DIR"' EXIT
+ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
+tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$EXTRACT_DIR"
+exec "$EXTRACT_DIR/JARVIS.AppDir/AppRun" "$@"
+__ARCHIVE_BELOW__
+SFX_EOF
+  cat "$TAR_TMP" >> "$OUT_APPIMAGE"
+  rm -f "$TAR_TMP"
 fi
 
 chmod 0755 "$OUT_APPIMAGE"
-echo "Built native Type-2 ELF Linux AppImage -> $OUT_APPIMAGE"
+echo "Built runnable Linux AppImage -> $OUT_APPIMAGE"

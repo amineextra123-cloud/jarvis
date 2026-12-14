@@ -10,12 +10,16 @@ import { HUD_THEMES, resolveHudThemeQuery } from "../src/lib/themes.ts";
 import { VOICE_PROFILES, resolveVoiceProfile } from "../src/lib/voices.ts";
 import { generateBlenderAssetOnDisk, scanConnectedFolder } from "./models3d.ts";
 import {
+  APK_FILENAME,
+  APK_PATH,
   APPIMAGE_FILENAME,
   APPIMAGE_PATH,
   WINDOWS_BUNDLE_FILENAME,
   WINDOWS_BUNDLE_PATH,
+  buildAndroidApk,
   buildLinuxAppImage,
   buildWindowsBundle,
+  getAndroidApkInfo,
   getAppImageInfo,
   getWindowsBundleInfo,
 } from "./packager.ts";
@@ -590,7 +594,7 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
   {
     name: "download_artifact",
     description:
-      "Download source code zip, Linux AppImage desktop bundle, Windows Electron bundle, or a local AI GGUF model from Hugging Face whenever the user asks JARVIS to download something.",
+      "Download source code zip, Linux AppImage desktop bundle, Windows Electron bundle, Android mobile APK, or a local AI GGUF model from Hugging Face whenever the user asks JARVIS to download something.",
     category: "media_audio",
     risk_tier: "T0",
     parameters: {
@@ -598,7 +602,7 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
       properties: {
         target: {
           type: "string",
-          enum: ["source_code", "linux_appimage", "windows_bundle", "model"],
+          enum: ["source_code", "linux_appimage", "windows_bundle", "android_apk", "model"],
         },
         model_query: {
           type: "string",
@@ -1222,6 +1226,7 @@ export class ToolExecutor {
                 { target: "source_code", filename: "jarvis-source-code.zip" },
                 { target: "linux_appimage", filename: APPIMAGE_FILENAME },
                 { target: "windows_bundle", filename: WINDOWS_BUNDLE_FILENAME },
+                { target: "android_apk", filename: APK_FILENAME },
               ],
             },
           };
@@ -1397,6 +1402,22 @@ export class ToolExecutor {
                 size_bytes: info.size_bytes,
                 label: "JARVIS Windows Bundle (.zip)",
                 message: `Download started for ${info.filename}.`,
+              },
+            };
+          }
+
+          if (rawTarget === "android_apk" || /\b(?:android|apk|phone\s*app|mobile\s*app)\b/i.test(rawTarget)) {
+            const info = fs.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                kind: "browser_download",
+                download_url: "/api/packaging/android/download",
+                filename: info.filename,
+                size_bytes: info.size_bytes,
+                label: "JARVIS Android Mobile App (.apk)",
+                message: `Download started for ${info.filename} (Android APK with persistent background service and full permissions).`,
               },
             };
           }

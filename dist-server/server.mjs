@@ -6839,22 +6839,22 @@ var init_from = __esm({
     init_file();
     init_fetch_blob();
     ({ stat } = fs);
-    blobFromSync = (path10, type) => fromBlob(statSync(path10), path10, type);
-    blobFrom = (path10, type) => stat(path10).then((stat3) => fromBlob(stat3, path10, type));
-    fileFrom = (path10, type) => stat(path10).then((stat3) => fromFile(stat3, path10, type));
-    fileFromSync = (path10, type) => fromFile(statSync(path10), path10, type);
-    fromBlob = (stat3, path10, type = "") => new fetch_blob_default([new BlobDataItem({
-      path: path10,
+    blobFromSync = (path11, type) => fromBlob(statSync(path11), path11, type);
+    blobFrom = (path11, type) => stat(path11).then((stat3) => fromBlob(stat3, path11, type));
+    fileFrom = (path11, type) => stat(path11).then((stat3) => fromFile(stat3, path11, type));
+    fileFromSync = (path11, type) => fromFile(statSync(path11), path11, type);
+    fromBlob = (stat3, path11, type = "") => new fetch_blob_default([new BlobDataItem({
+      path: path11,
       size: stat3.size,
       lastModified: stat3.mtimeMs,
       start: 0
     })], { type });
-    fromFile = (stat3, path10, type = "") => new file_default([new BlobDataItem({
-      path: path10,
+    fromFile = (stat3, path11, type = "") => new file_default([new BlobDataItem({
+      path: path11,
       size: stat3.size,
       lastModified: stat3.mtimeMs,
       start: 0
-    })], basename(path10), { type, lastModified: stat3.mtimeMs });
+    })], basename(path11), { type, lastModified: stat3.mtimeMs });
     BlobDataItem = class _BlobDataItem {
       #path;
       #start;
@@ -12033,9 +12033,9 @@ var require_util2 = __commonJS({
     exports.removeUndefinedValuesInObject = removeUndefinedValuesInObject;
     exports.isValidFile = isValidFile;
     exports.getWellKnownCertificateConfigFileLocation = getWellKnownCertificateConfigFileLocation;
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var os5 = __require("os");
-    var path10 = __require("path");
+    var path11 = __require("path");
     var WELL_KNOWN_CERTIFICATE_CONFIG_FILE = "certificate_config.json";
     var CLOUDSDK_CONFIG_DIRECTORY = "gcloud";
     function snakeToCamel(str) {
@@ -12121,15 +12121,15 @@ var require_util2 = __commonJS({
     }
     async function isValidFile(filePath) {
       try {
-        const stats = await fs12.promises.lstat(filePath);
+        const stats = await fs13.promises.lstat(filePath);
         return stats.isFile();
       } catch (e2) {
         return false;
       }
     }
     function getWellKnownCertificateConfigFileLocation() {
-      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path10.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path10.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
-      return path10.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
+      const configDir = process.env.CLOUDSDK_CONFIG || (_isWindows() ? path11.join(process.env.APPDATA || "", CLOUDSDK_CONFIG_DIRECTORY) : path11.join(process.env.HOME || "", ".config", CLOUDSDK_CONFIG_DIRECTORY));
+      return path11.join(configDir, WELL_KNOWN_CERTIFICATE_CONFIG_FILE);
     }
     function _isWindows() {
       return os5.platform().startsWith("win");
@@ -14075,11 +14075,11 @@ var require_getCredentials = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getCredentials = getCredentials;
-    var path10 = __require("path");
-    var fs12 = __require("fs");
+    var path11 = __require("path");
+    var fs13 = __require("fs");
     var util_1 = __require("util");
     var errorWithCode_1 = require_errorWithCode();
-    var readFile = fs12.readFile ? (0, util_1.promisify)(fs12.readFile) : async () => {
+    var readFile = fs13.readFile ? (0, util_1.promisify)(fs13.readFile) : async () => {
       throw new errorWithCode_1.ErrorWithCode("use key rather than keyFile.", "MISSING_CREDENTIALS");
     };
     var ExtensionFiles;
@@ -14147,7 +14147,7 @@ var require_getCredentials = __commonJS({
        * @returns An instance of a class that implements ICredentialsProvider.
        */
       static create(keyFilePath) {
-        const keyFileExtension = path10.extname(keyFilePath);
+        const keyFileExtension = path11.extname(keyFilePath);
         switch (keyFileExtension) {
           case ExtensionFiles.JSON:
             return new JsonCredentialsProvider(keyFilePath);
@@ -15756,12 +15756,12 @@ var require_filesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FileSubjectTokenSupplier = void 0;
     var util_1 = __require("util");
-    var fs12 = __require("fs");
-    var readFile = (0, util_1.promisify)(fs12.readFile ?? (() => {
+    var fs13 = __require("fs");
+    var readFile = (0, util_1.promisify)(fs13.readFile ?? (() => {
     }));
-    var realpath = (0, util_1.promisify)(fs12.realpath ?? (() => {
+    var realpath = (0, util_1.promisify)(fs13.realpath ?? (() => {
     }));
-    var lstat = (0, util_1.promisify)(fs12.lstat ?? (() => {
+    var lstat = (0, util_1.promisify)(fs13.lstat ?? (() => {
     }));
     var FileSubjectTokenSupplier = class {
       filePath;
@@ -15879,7 +15879,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificateSubjectTokenSupplier = exports.InvalidConfigurationError = exports.CertificateSourceUnavailableError = exports.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = void 0;
     var util_1 = require_util2();
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var crypto_1 = __require("crypto");
     var https2 = __require("https");
     exports.CERTIFICATE_CONFIGURATION_ENV_VARIABLE = "GOOGLE_API_CERTIFICATE_CONFIG";
@@ -15973,7 +15973,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
         const configPath = this.certificateConfigPath;
         let fileContents;
         try {
-          fileContents = await fs12.promises.readFile(configPath, "utf8");
+          fileContents = await fs13.promises.readFile(configPath, "utf8");
         } catch (err) {
           throw new CertificateSourceUnavailableError(`Failed to read certificate config file at: ${configPath}`);
         }
@@ -15998,14 +15998,14 @@ var require_certificatesubjecttokensupplier = __commonJS({
       async #getKeyAndCert(certPath, keyPath) {
         let cert, key;
         try {
-          cert = await fs12.promises.readFile(certPath);
+          cert = await fs13.promises.readFile(certPath);
           new crypto_1.X509Certificate(cert);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           throw new CertificateSourceUnavailableError(`Failed to read certificate file at ${certPath}: ${message}`);
         }
         try {
-          key = await fs12.promises.readFile(keyPath);
+          key = await fs13.promises.readFile(keyPath);
           (0, crypto_1.createPrivateKey)(key);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
@@ -16024,7 +16024,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
           return JSON.stringify([leafCert.raw.toString("base64")]);
         }
         try {
-          const chainPems = await fs12.promises.readFile(this.trustChainPath, "utf8");
+          const chainPems = await fs13.promises.readFile(this.trustChainPath, "utf8");
           const pemBlocks = chainPems.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
           const chainCerts = pemBlocks.map((pem, index) => {
             try {
@@ -16726,7 +16726,7 @@ var require_pluggable_auth_handler = __commonJS({
     exports.PluggableAuthHandler = exports.ExecutableError = void 0;
     var executable_response_1 = require_executable_response();
     var childProcess = __require("child_process");
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var ExecutableError = class extends Error {
       /**
        * The exit code returned by the executable.
@@ -16811,14 +16811,14 @@ var require_pluggable_auth_handler = __commonJS({
         }
         let filePath;
         try {
-          filePath = await fs12.promises.realpath(this.outputFile);
+          filePath = await fs13.promises.realpath(this.outputFile);
         } catch {
           return void 0;
         }
-        if (!(await fs12.promises.lstat(filePath)).isFile()) {
+        if (!(await fs13.promises.lstat(filePath)).isFile()) {
           return void 0;
         }
-        const responseString = await fs12.promises.readFile(filePath, {
+        const responseString = await fs13.promises.readFile(filePath, {
           encoding: "utf8"
         });
         if (responseString === "") {
@@ -17229,7 +17229,7 @@ var require_gdchclient = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
     var crypto9 = __require("crypto");
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var https2 = __require("https");
     var oauth2client_1 = require_oauth2client();
     var DEFAULT_LIFETIME_IN_SECONDS = 3600;
@@ -17452,7 +17452,7 @@ var require_gdchclient = __commonJS({
         const currentPath = this.caCertPath;
         this.caAgentPromise = (async () => {
           try {
-            const ca = await fs12.promises.readFile(currentPath);
+            const ca = await fs13.promises.readFile(currentPath);
             return new https2.Agent({ ca });
           } catch (err) {
             if (this.cachedCaCertPath === currentPath) {
@@ -17512,11 +17512,11 @@ var require_googleauth = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GoogleAuth = exports.GoogleAuthExceptionMessages = void 0;
     var child_process_1 = __require("child_process");
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var gaxios_1 = require_src2();
     var gcpMetadata = require_src4();
     var os5 = __require("os");
-    var path10 = __require("path");
+    var path11 = __require("path");
     var crypto_1 = require_crypto3();
     var computeclient_1 = require_computeclient();
     var idtokenclient_1 = require_idtokenclient();
@@ -17801,20 +17801,20 @@ var require_googleauth = __commonJS({
         if (!configDir) {
           if (this._isWindows()) {
             if (process.env["APPDATA"]) {
-              configDir = path10.join(process.env["APPDATA"], "gcloud");
+              configDir = path11.join(process.env["APPDATA"], "gcloud");
             }
           } else {
             const home = process.env["HOME"];
             if (home) {
-              configDir = path10.join(home, ".config", "gcloud");
+              configDir = path11.join(home, ".config", "gcloud");
             }
           }
         }
         if (!configDir) {
           return null;
         }
-        const location = path10.join(configDir, "application_default_credentials.json");
-        if (!fs12.existsSync(location)) {
+        const location = path11.join(configDir, "application_default_credentials.json");
+        if (!fs13.existsSync(location)) {
           return null;
         }
         const client = await this._getApplicationCredentialsFromFilePath(location, options);
@@ -17831,8 +17831,8 @@ var require_googleauth = __commonJS({
           throw new Error("The file path is invalid.");
         }
         try {
-          filePath = fs12.realpathSync(filePath);
-          if (!fs12.lstatSync(filePath).isFile()) {
+          filePath = fs13.realpathSync(filePath);
+          if (!fs13.lstatSync(filePath).isFile()) {
             throw new Error();
           }
         } catch (err) {
@@ -17841,7 +17841,7 @@ var require_googleauth = __commonJS({
           }
           throw err;
         }
-        const readStream = fs12.createReadStream(filePath);
+        const readStream = fs13.createReadStream(filePath);
         return this.fromStream(readStream, options);
       }
       /**
@@ -18168,8 +18168,8 @@ var require_googleauth = __commonJS({
         if (this.jsonContent) {
           return this._cacheClientFromJSON(this.jsonContent, this.clientOptions);
         } else if (this.keyFilename) {
-          const filePath = path10.resolve(this.keyFilename);
-          const stream = fs12.createReadStream(filePath);
+          const filePath = path11.resolve(this.keyFilename);
+          const stream = fs13.createReadStream(filePath);
           return await this.fromStreamAsync(stream, this.clientOptions);
         } else if (this.apiKey) {
           const client = await this.fromAPIKey(this.apiKey, this.clientOptions);
@@ -18880,7 +18880,7 @@ var require_limiter = __commonJS({
 var require_permessage_deflate = __commonJS({
   "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
-    var zlib3 = __require("zlib");
+    var zlib4 = __require("zlib");
     var bufferUtil = require_buffer_util();
     var Limiter = require_limiter();
     var { kStatusCode } = require_constants();
@@ -19146,8 +19146,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "client" : "server";
         if (!this._inflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib3.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._inflate = zlib3.createInflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._inflate = zlib4.createInflateRaw({
             ...this._options.zlibInflateOptions,
             windowBits
           });
@@ -19197,8 +19197,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "server" : "client";
         if (!this._deflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib3.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._deflate = zlib3.createDeflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib4.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._deflate = zlib4.createDeflateRaw({
             ...this._options.zlibDeflateOptions,
             windowBits
           });
@@ -19208,7 +19208,7 @@ var require_permessage_deflate = __commonJS({
         }
         this._deflate[kCallback] = callback;
         this._deflate.write(data);
-        this._deflate.flush(zlib3.Z_SYNC_FLUSH, () => {
+        this._deflate.flush(zlib4.Z_SYNC_FLUSH, () => {
           if (!this._deflate) {
             return;
           }
@@ -23720,8 +23720,8 @@ var require_node2 = __commonJS({
           }
           break;
         case "FILE":
-          var fs12 = __require("fs");
-          stream2 = new fs12.SyncWriteStream(fd2, { autoClose: false });
+          var fs13 = __require("fs");
+          stream2 = new fs13.SyncWriteStream(fd2, { autoClose: false });
           stream2._type = "fs";
           break;
         case "PIPE":
@@ -27684,7 +27684,7 @@ var require_read = __commonJS({
     var iconv = require_lib();
     var onFinished = require_on_finished();
     var unpipe = require_unpipe();
-    var zlib3 = __require("zlib");
+    var zlib4 = __require("zlib");
     module.exports = read;
     function read(req, res, next, parse, debug, options) {
       var length;
@@ -27780,12 +27780,12 @@ var require_read = __commonJS({
       }
       switch (encoding) {
         case "deflate":
-          stream = zlib3.createInflate();
+          stream = zlib4.createInflate();
           debug("inflate body");
           req.pipe(stream);
           break;
         case "gzip":
-          stream = zlib3.createGunzip();
+          stream = zlib4.createGunzip();
           debug("gunzip body");
           req.pipe(stream);
           break;
@@ -36523,11 +36523,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path10) {
-      if (!path10 || typeof path10 !== "string") {
+    function lookup(path11) {
+      if (!path11 || typeof path11 !== "string") {
         return false;
       }
-      var extension3 = extname("x." + path10).toLowerCase().substr(1);
+      var extension3 = extname("x." + path11).toLowerCase().substr(1);
       if (!extension3) {
         return false;
       }
@@ -40687,7 +40687,7 @@ var require_path_to_regexp = __commonJS({
   "node_modules/path-to-regexp/index.js"(exports, module) {
     module.exports = pathToRegexp;
     var MATCHING_GROUP_REGEXP = /\\.|\((?:\?<(.*?)>)?(?!\?)/g;
-    function pathToRegexp(path10, keys, options) {
+    function pathToRegexp(path11, keys, options) {
       options = options || {};
       keys = keys || [];
       var strict = options.strict;
@@ -40701,8 +40701,8 @@ var require_path_to_regexp = __commonJS({
       var pos = 0;
       var backtrack = "";
       var m2;
-      if (path10 instanceof RegExp) {
-        while (m2 = MATCHING_GROUP_REGEXP.exec(path10.source)) {
+      if (path11 instanceof RegExp) {
+        while (m2 = MATCHING_GROUP_REGEXP.exec(path11.source)) {
           if (m2[0][0] === "\\") continue;
           keys.push({
             name: m2[1] || name++,
@@ -40710,18 +40710,18 @@ var require_path_to_regexp = __commonJS({
             offset: m2.index
           });
         }
-        return path10;
+        return path11;
       }
-      if (Array.isArray(path10)) {
-        path10 = path10.map(function(value) {
+      if (Array.isArray(path11)) {
+        path11 = path11.map(function(value) {
           return pathToRegexp(value, keys, options).source;
         });
-        return new RegExp(path10.join("|"), flags);
+        return new RegExp(path11.join("|"), flags);
       }
-      if (typeof path10 !== "string") {
+      if (typeof path11 !== "string") {
         throw new TypeError("path must be a string, array of strings, or regular expression");
       }
-      path10 = path10.replace(
+      path11 = path11.replace(
         /\\.|(\/)?(\.)?:(\w+)(\(.*?\))?(\*)?(\?)?|[.*]|\/\(/g,
         function(match2, slash, format, key, capture, star, optional, offset) {
           if (match2[0] === "\\") {
@@ -40738,7 +40738,7 @@ var require_path_to_regexp = __commonJS({
           if (slash || format) {
             backtrack = "";
           } else {
-            backtrack += path10.slice(pos, offset);
+            backtrack += path11.slice(pos, offset);
           }
           pos = offset + match2.length;
           if (match2 === "*") {
@@ -40768,7 +40768,7 @@ var require_path_to_regexp = __commonJS({
           return result;
         }
       );
-      while (m2 = MATCHING_GROUP_REGEXP.exec(path10)) {
+      while (m2 = MATCHING_GROUP_REGEXP.exec(path11)) {
         if (m2[0][0] === "\\") continue;
         if (keysOffset + i2 === keys.length || keys[keysOffset + i2].offset > m2.index) {
           keys.splice(keysOffset + i2, 0, {
@@ -40780,13 +40780,13 @@ var require_path_to_regexp = __commonJS({
         }
         i2++;
       }
-      path10 += strict ? "" : path10[path10.length - 1] === "/" ? "?" : "/?";
+      path11 += strict ? "" : path11[path11.length - 1] === "/" ? "?" : "/?";
       if (end) {
-        path10 += "$";
-      } else if (path10[path10.length - 1] !== "/") {
-        path10 += lookahead ? "(?=/|$)" : "(?:/|$)";
+        path11 += "$";
+      } else if (path11[path11.length - 1] !== "/") {
+        path11 += lookahead ? "(?=/|$)" : "(?:/|$)";
       }
-      return new RegExp("^" + path10, flags);
+      return new RegExp("^" + path11, flags);
     }
   }
 });
@@ -40799,19 +40799,19 @@ var require_layer = __commonJS({
     var debug = require_src6()("express:router:layer");
     var hasOwnProperty = Object.prototype.hasOwnProperty;
     module.exports = Layer;
-    function Layer(path10, options, fn) {
+    function Layer(path11, options, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path10, options, fn);
+        return new Layer(path11, options, fn);
       }
-      debug("new %o", path10);
+      debug("new %o", path11);
       var opts = options || {};
       this.handle = fn;
       this.name = fn.name || "<anonymous>";
       this.params = void 0;
       this.path = void 0;
-      this.regexp = pathRegexp(path10, this.keys = [], opts);
-      this.regexp.fast_star = path10 === "*";
-      this.regexp.fast_slash = path10 === "/" && opts.end === false;
+      this.regexp = pathRegexp(path11, this.keys = [], opts);
+      this.regexp.fast_star = path11 === "*";
+      this.regexp.fast_slash = path11 === "/" && opts.end === false;
     }
     Layer.prototype.handle_error = function handle_error(error, req, res, next) {
       var fn = this.handle;
@@ -40835,20 +40835,20 @@ var require_layer = __commonJS({
         next(err);
       }
     };
-    Layer.prototype.match = function match2(path10) {
+    Layer.prototype.match = function match2(path11) {
       var match3;
-      if (path10 != null) {
+      if (path11 != null) {
         if (this.regexp.fast_slash) {
           this.params = {};
           this.path = "";
           return true;
         }
         if (this.regexp.fast_star) {
-          this.params = { "0": decode_param(path10) };
-          this.path = path10;
+          this.params = { "0": decode_param(path11) };
+          this.path = path11;
           return true;
         }
-        match3 = this.regexp.exec(path10);
+        match3 = this.regexp.exec(path11);
       }
       if (!match3) {
         this.params = void 0;
@@ -40941,10 +40941,10 @@ var require_route = __commonJS({
     var slice = Array.prototype.slice;
     var toString = Object.prototype.toString;
     module.exports = Route;
-    function Route(path10) {
-      this.path = path10;
+    function Route(path11) {
+      this.path = path11;
       this.stack = [];
-      debug("new %o", path10);
+      debug("new %o", path11);
       this.methods = {};
     }
     Route.prototype._handles_method = function _handles_method(method) {
@@ -41156,8 +41156,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        var path10 = getPathname(req);
-        if (path10 == null) {
+        var path11 = getPathname(req);
+        if (path11 == null) {
           return done(layerError);
         }
         var layer;
@@ -41165,7 +41165,7 @@ var require_router = __commonJS({
         var route;
         while (match2 !== true && idx < stack.length) {
           layer = stack[idx++];
-          match2 = matchLayer(layer, path10);
+          match2 = matchLayer(layer, path11);
           route = layer.route;
           if (typeof match2 !== "boolean") {
             layerError = layerError || match2;
@@ -41203,18 +41203,18 @@ var require_router = __commonJS({
           } else if (route) {
             layer.handle_request(req, res, next);
           } else {
-            trim_prefix(layer, layerError, layerPath, path10);
+            trim_prefix(layer, layerError, layerPath, path11);
           }
           sync = 0;
         });
       }
-      function trim_prefix(layer, layerError, layerPath, path10) {
+      function trim_prefix(layer, layerError, layerPath, path11) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path10.slice(0, layerPath.length)) {
+          if (layerPath !== path11.slice(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          var c = path10[layerPath.length];
+          var c = path11[layerPath.length];
           if (c && c !== "/" && c !== ".") return next(layerError);
           debug("trim prefix (%s) from url %s", layerPath, req.url);
           removed = layerPath;
@@ -41292,7 +41292,7 @@ var require_router = __commonJS({
     };
     proto.use = function use(fn) {
       var offset = 0;
-      var path10 = "/";
+      var path11 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -41300,7 +41300,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path10 = fn;
+          path11 = fn;
         }
       }
       var callbacks = flatten(slice.call(arguments, offset));
@@ -41312,8 +41312,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("Router.use() requires a middleware function but got a " + gettype(fn));
         }
-        debug("use %o %s", path10, fn.name || "<anonymous>");
-        var layer = new Layer(path10, {
+        debug("use %o %s", path11, fn.name || "<anonymous>");
+        var layer = new Layer(path11, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -41323,9 +41323,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    proto.route = function route(path10) {
-      var route2 = new Route(path10);
-      var layer = new Layer(path10, {
+    proto.route = function route(path11) {
+      var route2 = new Route(path11);
+      var layer = new Layer(path11, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -41335,8 +41335,8 @@ var require_router = __commonJS({
       return route2;
     };
     methods.concat("all").forEach(function(method) {
-      proto[method] = function(path10) {
-        var route = this.route(path10);
+      proto[method] = function(path11) {
+        var route = this.route(path11);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
@@ -41372,9 +41372,9 @@ var require_router = __commonJS({
       }
       return toString.call(obj).replace(objectRegExp, "$1");
     }
-    function matchLayer(layer, path10) {
+    function matchLayer(layer, path11) {
       try {
-        return layer.match(path10);
+        return layer.match(path11);
       } catch (err) {
         return err;
       }
@@ -41492,13 +41492,13 @@ var require_view = __commonJS({
   "node_modules/express/lib/view.js"(exports, module) {
     "use strict";
     var debug = require_src6()("express:view");
-    var path10 = __require("path");
-    var fs12 = __require("fs");
-    var dirname = path10.dirname;
-    var basename3 = path10.basename;
-    var extname = path10.extname;
-    var join = path10.join;
-    var resolve = path10.resolve;
+    var path11 = __require("path");
+    var fs13 = __require("fs");
+    var dirname = path11.dirname;
+    var basename3 = path11.basename;
+    var extname = path11.extname;
+    var join = path11.join;
+    var resolve = path11.resolve;
     module.exports = View;
     function View(name, options) {
       var opts = options || {};
@@ -41527,17 +41527,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path11;
+      var path12;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name);
-      for (var i2 = 0; i2 < roots.length && !path11; i2++) {
+      for (var i2 = 0; i2 < roots.length && !path12; i2++) {
         var root = roots[i2];
         var loc = resolve(root, name);
         var dir = dirname(loc);
         var file = basename3(loc);
-        path11 = this.resolve(dir, file);
+        path12 = this.resolve(dir, file);
       }
-      return path11;
+      return path12;
     };
     View.prototype.render = function render(options, callback) {
       debug('render "%s"', this.path);
@@ -41545,21 +41545,21 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve2(dir, file) {
       var ext = this.ext;
-      var path11 = join(dir, file);
-      var stat3 = tryStat(path11);
+      var path12 = join(dir, file);
+      var stat3 = tryStat(path12);
       if (stat3 && stat3.isFile()) {
-        return path11;
+        return path12;
       }
-      path11 = join(dir, basename3(file, ext), "index" + ext);
-      stat3 = tryStat(path11);
+      path12 = join(dir, basename3(file, ext), "index" + ext);
+      stat3 = tryStat(path12);
       if (stat3 && stat3.isFile()) {
-        return path11;
+        return path12;
       }
     };
-    function tryStat(path11) {
-      debug('stat "%s"', path11);
+    function tryStat(path12) {
+      debug('stat "%s"', path12);
       try {
-        return fs12.statSync(path11);
+        return fs13.statSync(path12);
       } catch (e2) {
         return void 0;
       }
@@ -41855,8 +41855,8 @@ var require_types = __commonJS({
 // node_modules/mime/mime.js
 var require_mime = __commonJS({
   "node_modules/mime/mime.js"(exports, module) {
-    var path10 = __require("path");
-    var fs12 = __require("fs");
+    var path11 = __require("path");
+    var fs13 = __require("fs");
     function Mime() {
       this.types = /* @__PURE__ */ Object.create(null);
       this.extensions = /* @__PURE__ */ Object.create(null);
@@ -41877,7 +41877,7 @@ var require_mime = __commonJS({
     };
     Mime.prototype.load = function(file) {
       this._loading = file;
-      var map = {}, content = fs12.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
+      var map = {}, content = fs13.readFileSync(file, "ascii"), lines = content.split(/[\r\n]+/);
       lines.forEach(function(line) {
         var fields = line.replace(/\s*#.*|^\s*|\s*$/g, "").split(/\s+/);
         map[fields.shift()] = fields;
@@ -41885,8 +41885,8 @@ var require_mime = __commonJS({
       this.define(map);
       this._loading = null;
     };
-    Mime.prototype.lookup = function(path11, fallback) {
-      var ext = path11.replace(/^.*[\.\/\\]/, "").toLowerCase();
+    Mime.prototype.lookup = function(path12, fallback) {
+      var ext = path12.replace(/^.*[\.\/\\]/, "").toLowerCase();
       return this.types[ext] || fallback || this.default_type;
     };
     Mime.prototype.extension = function(mimeType) {
@@ -42115,33 +42115,33 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs12 = __require("fs");
+    var fs13 = __require("fs");
     var mime = require_mime();
     var ms = require_ms3();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path10 = __require("path");
+    var path11 = __require("path");
     var statuses = require_statuses();
     var Stream4 = __require("stream");
     var util = __require("util");
-    var extname = path10.extname;
-    var join = path10.join;
-    var normalize = path10.normalize;
-    var resolve = path10.resolve;
-    var sep = path10.sep;
+    var extname = path11.extname;
+    var join = path11.join;
+    var normalize = path11.normalize;
+    var resolve = path11.resolve;
+    var sep = path11.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module.exports = send;
     module.exports.mime = mime;
-    function send(req, path11, options) {
-      return new SendStream(req, path11, options);
+    function send(req, path12, options) {
+      return new SendStream(req, path12, options);
     }
-    function SendStream(req, path11, options) {
+    function SendStream(req, path12, options) {
       Stream4.call(this);
       var opts = options || {};
       this.options = opts;
-      this.path = path11;
+      this.path = path12;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -42187,8 +42187,8 @@ var require_send = __commonJS({
       this._index = index2;
       return this;
     }, "send.index: pass index as option");
-    SendStream.prototype.root = function root(path11) {
-      this._root = resolve(String(path11));
+    SendStream.prototype.root = function root(path12) {
+      this._root = resolve(String(path12));
       debug("root %s", this._root);
       return this;
     };
@@ -42301,10 +42301,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path11) {
+    SendStream.prototype.redirect = function redirect(path12) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path11);
+        this.emit("directory", res, path12);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -42324,42 +42324,42 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe(res) {
       var root = this._root;
       this.res = res;
-      var path11 = decode(this.path);
-      if (path11 === -1) {
+      var path12 = decode(this.path);
+      if (path12 === -1) {
         this.error(400);
         return res;
       }
-      if (~path11.indexOf("\0")) {
+      if (~path12.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path11) {
-          path11 = normalize("." + sep + path11);
+        if (path12) {
+          path12 = normalize("." + sep + path12);
         }
-        if (UP_PATH_REGEXP.test(path11)) {
-          debug('malicious path "%s"', path11);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = path11.split(sep);
-        path11 = normalize(join(root, path11));
+        parts = path12.split(sep);
+        path12 = normalize(join(root, path12));
       } else {
-        if (UP_PATH_REGEXP.test(path11)) {
-          debug('malicious path "%s"', path11);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = normalize(path11).split(sep);
-        path11 = resolve(path11);
+        parts = normalize(path12).split(sep);
+        path12 = resolve(path12);
       }
       if (containsDotFile(parts)) {
         var access = this._dotfiles;
         if (access === void 0) {
           access = parts[parts.length - 1][0] === "." ? this._hidden ? "allow" : "ignore" : "allow";
         }
-        debug('%s dotfile "%s"', access, path11);
+        debug('%s dotfile "%s"', access, path12);
         switch (access) {
           case "allow":
             break;
@@ -42373,13 +42373,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path11);
+        this.sendIndex(path12);
         return res;
       }
-      this.sendFile(path11);
+      this.sendFile(path12);
       return res;
     };
-    SendStream.prototype.send = function send2(path11, stat3) {
+    SendStream.prototype.send = function send2(path12, stat3) {
       var len = stat3.size;
       var options = this.options;
       var opts = {};
@@ -42391,9 +42391,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path11);
-      this.setHeader(path11, stat3);
-      this.type(path11);
+      debug('pipe "%s"', path12);
+      this.setHeader(path12, stat3);
+      this.type(path12);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -42442,28 +42442,28 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path11, opts);
+      this.stream(path12, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path11) {
+    SendStream.prototype.sendFile = function sendFile(path12) {
       var i2 = 0;
       var self2 = this;
-      debug('stat "%s"', path11);
-      fs12.stat(path11, function onstat(err, stat3) {
-        if (err && err.code === "ENOENT" && !extname(path11) && path11[path11.length - 1] !== sep) {
+      debug('stat "%s"', path12);
+      fs13.stat(path12, function onstat(err, stat3) {
+        if (err && err.code === "ENOENT" && !extname(path12) && path12[path12.length - 1] !== sep) {
           return next(err);
         }
         if (err) return self2.onStatError(err);
-        if (stat3.isDirectory()) return self2.redirect(path11);
-        self2.emit("file", path11, stat3);
-        self2.send(path11, stat3);
+        if (stat3.isDirectory()) return self2.redirect(path12);
+        self2.emit("file", path12, stat3);
+        self2.send(path12, stat3);
       });
       function next(err) {
         if (self2._extensions.length <= i2) {
           return err ? self2.onStatError(err) : self2.error(404);
         }
-        var p = path11 + "." + self2._extensions[i2++];
+        var p = path12 + "." + self2._extensions[i2++];
         debug('stat "%s"', p);
-        fs12.stat(p, function(err2, stat3) {
+        fs13.stat(p, function(err2, stat3) {
           if (err2) return next(err2);
           if (stat3.isDirectory()) return next();
           self2.emit("file", p, stat3);
@@ -42471,7 +42471,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path11) {
+    SendStream.prototype.sendIndex = function sendIndex(path12) {
       var i2 = -1;
       var self2 = this;
       function next(err) {
@@ -42479,9 +42479,9 @@ var require_send = __commonJS({
           if (err) return self2.onStatError(err);
           return self2.error(404);
         }
-        var p = join(path11, self2._index[i2]);
+        var p = join(path12, self2._index[i2]);
         debug('stat "%s"', p);
-        fs12.stat(p, function(err2, stat3) {
+        fs13.stat(p, function(err2, stat3) {
           if (err2) return next(err2);
           if (stat3.isDirectory()) return next();
           self2.emit("file", p, stat3);
@@ -42490,10 +42490,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream(path11, options) {
+    SendStream.prototype.stream = function stream(path12, options) {
       var self2 = this;
       var res = this.res;
-      var stream2 = fs12.createReadStream(path11, options);
+      var stream2 = fs13.createReadStream(path12, options);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -42508,10 +42508,10 @@ var require_send = __commonJS({
         self2.emit("end");
       });
     };
-    SendStream.prototype.type = function type(path11) {
+    SendStream.prototype.type = function type(path12) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var type2 = mime.lookup(path11);
+      var type2 = mime.lookup(path12);
       if (!type2) {
         debug("no content-type");
         return;
@@ -42520,9 +42520,9 @@ var require_send = __commonJS({
       debug("content-type %s", type2);
       res.setHeader("Content-Type", type2 + (charset ? "; charset=" + charset : ""));
     };
-    SendStream.prototype.setHeader = function setHeader2(path11, stat3) {
+    SendStream.prototype.setHeader = function setHeader2(path12, stat3) {
       var res = this.res;
-      this.emit("headers", res, path11, stat3);
+      this.emit("headers", res, path12, stat3);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -42581,9 +42581,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode(path11) {
+    function decode(path12) {
       try {
-        return decodeURIComponent(path11);
+        return decodeURIComponent(path12);
       } catch (err) {
         return -1;
       }
@@ -43508,10 +43508,10 @@ var require_utils2 = __commonJS({
     var querystring = __require("querystring");
     exports.etag = createETagGenerator({ weak: false });
     exports.wetag = createETagGenerator({ weak: true });
-    exports.isAbsolute = function(path10) {
-      if ("/" === path10[0]) return true;
-      if (":" === path10[1] && ("\\" === path10[2] || "/" === path10[2])) return true;
-      if ("\\\\" === path10.substring(0, 2)) return true;
+    exports.isAbsolute = function(path11) {
+      if ("/" === path11[0]) return true;
+      if (":" === path11[1] && ("\\" === path11[2] || "/" === path11[2])) return true;
+      if ("\\\\" === path11.substring(0, 2)) return true;
     };
     exports.flatten = deprecate3.function(
       flatten,
@@ -43723,7 +43723,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path10 = "/";
+      var path11 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -43731,7 +43731,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path10 = fn;
+          path11 = fn;
         }
       }
       var fns = flatten(slice.call(arguments, offset));
@@ -43742,12 +43742,12 @@ var require_application = __commonJS({
       var router = this._router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path10, fn2);
+          return router.use(path11, fn2);
         }
-        debug(".use app under %s", path10);
-        fn2.mountpath = path10;
+        debug(".use app under %s", path11);
+        fn2.mountpath = path11;
         fn2.parent = this;
-        router.use(path10, function mounted_app(req, res, next) {
+        router.use(path11, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             setPrototypeOf(req, orig.request);
@@ -43759,9 +43759,9 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route(path10) {
+    app.route = function route(path11) {
       this.lazyrouter();
-      return this._router.route(path10);
+      return this._router.route(path11);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -43812,7 +43812,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path10() {
+    app.path = function path11() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -43828,19 +43828,19 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path10) {
+      app[method] = function(path11) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path10);
+          return this.set(path11);
         }
         this.lazyrouter();
-        var route = this._router.route(path10);
+        var route = this._router.route(path11);
         route[method].apply(route, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all(path10) {
+    app.all = function all(path11) {
       this.lazyrouter();
-      var route = this._router.route(path10);
+      var route = this._router.route(path11);
       var args = slice.call(arguments, 1);
       for (var i2 = 0; i2 < methods.length; i2++) {
         route[methods[i2]].apply(route, args);
@@ -44599,7 +44599,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP2(hostname) ? hostname.split(".").reverse() : [hostname];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path10() {
+    defineGetter(req, "path", function path11() {
       return parse(this).pathname;
     });
     defineGetter(req, "hostname", function hostname() {
@@ -44921,7 +44921,7 @@ var require_response = __commonJS({
     var http3 = __require("http");
     var isAbsolute = require_utils2().isAbsolute;
     var onFinished = require_on_finished();
-    var path10 = __require("path");
+    var path11 = __require("path");
     var statuses = require_statuses();
     var merge = require_utils_merge();
     var sign = require_cookie_signature().sign;
@@ -44930,9 +44930,9 @@ var require_response = __commonJS({
     var setCharset = require_utils2().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path10.extname;
+    var extname = path11.extname;
     var mime = send.mime;
-    var resolve = path10.resolve;
+    var resolve = path11.resolve;
     var vary = require_vary();
     var res = Object.create(http3.ServerResponse.prototype);
     module.exports = res;
@@ -45109,26 +45109,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path11, options, callback) {
+    res.sendFile = function sendFile(path12, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options || {};
-      if (!path11) {
+      if (!path12) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path11 !== "string") {
+      if (typeof path12 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options === "function") {
         done = options;
         opts = {};
       }
-      if (!opts.root && !isAbsolute(path11)) {
+      if (!opts.root && !isAbsolute(path12)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path11);
+      var pathname = encodeURI(path12);
       var file = send(req, pathname, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
@@ -45138,7 +45138,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.sendfile = function(path11, options, callback) {
+    res.sendfile = function(path12, options, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
@@ -45148,7 +45148,7 @@ var require_response = __commonJS({
         done = options;
         opts = {};
       }
-      var file = send(req, path11, opts);
+      var file = send(req, path12, opts);
       sendfile(res2, file, opts, function(err) {
         if (done) return done(err);
         if (err && err.code === "EISDIR") return next();
@@ -45161,7 +45161,7 @@ var require_response = __commonJS({
       res.sendfile,
       "res.sendfile: Use res.sendFile instead"
     );
-    res.download = function download(path11, filename, options, callback) {
+    res.download = function download(path12, filename, options, callback) {
       var done = callback;
       var name = filename;
       var opts = options || null;
@@ -45178,7 +45178,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition(name || path11)
+        "Content-Disposition": contentDisposition(name || path12)
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -45191,7 +45191,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve(path11) : path11;
+      var fullPath = !opts.root ? resolve(path12) : path12;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type) {
@@ -45492,11 +45492,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl.original(req);
-        var path10 = parseUrl(req).pathname;
-        if (path10 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path10 = "";
+        var path11 = parseUrl(req).pathname;
+        if (path11 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path11 = "";
         }
-        var stream = send(req, path10, opts);
+        var stream = send(req, path11, opts);
         stream.on("directory", onDirectory);
         if (setHeaders) {
           stream.on("headers", setHeaders);
@@ -45635,8 +45635,8 @@ var require_express2 = __commonJS({
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports, module) {
-    var fs12 = __require("fs");
-    var path10 = __require("path");
+    var fs13 = __require("fs");
+    var path11 = __require("path");
     var os5 = __require("os");
     var crypto9 = __require("crypto");
     var TIPS = [
@@ -45767,7 +45767,7 @@ var require_main = __commonJS({
       if (options && options.path && options.path.length > 0) {
         if (Array.isArray(options.path)) {
           for (const filepath of options.path) {
-            if (fs12.existsSync(filepath)) {
+            if (fs13.existsSync(filepath)) {
               possibleVaultPath = filepath.endsWith(".vault") ? filepath : `${filepath}.vault`;
             }
           }
@@ -45775,15 +45775,15 @@ var require_main = __commonJS({
           possibleVaultPath = options.path.endsWith(".vault") ? options.path : `${options.path}.vault`;
         }
       } else {
-        possibleVaultPath = path10.resolve(process.cwd(), ".env.vault");
+        possibleVaultPath = path11.resolve(process.cwd(), ".env.vault");
       }
-      if (fs12.existsSync(possibleVaultPath)) {
+      if (fs13.existsSync(possibleVaultPath)) {
         return possibleVaultPath;
       }
       return null;
     }
     function _resolveHome(envPath) {
-      return envPath[0] === "~" ? path10.join(os5.homedir(), envPath.slice(1)) : envPath;
+      return envPath[0] === "~" ? path11.join(os5.homedir(), envPath.slice(1)) : envPath;
     }
     function _configVault(options) {
       const debug = parseBoolean(process.env.DOTENV_CONFIG_DEBUG || options && options.debug);
@@ -45800,7 +45800,7 @@ var require_main = __commonJS({
       return { parsed };
     }
     function configDotenv(options) {
-      const dotenvPath = path10.resolve(process.cwd(), ".env");
+      const dotenvPath = path11.resolve(process.cwd(), ".env");
       let encoding = "utf8";
       let processEnv = process.env;
       if (options && options.processEnv != null) {
@@ -45828,13 +45828,13 @@ var require_main = __commonJS({
       }
       let lastError;
       const parsedAll = {};
-      for (const path11 of optionPaths) {
+      for (const path12 of optionPaths) {
         try {
-          const parsed = DotenvModule.parse(fs12.readFileSync(path11, { encoding }));
+          const parsed = DotenvModule.parse(fs13.readFileSync(path12, { encoding }));
           DotenvModule.populate(parsedAll, parsed, options);
         } catch (e2) {
           if (debug) {
-            _debug(`failed to load ${path11} ${e2.message}`);
+            _debug(`failed to load ${path12} ${e2.message}`);
           }
           lastError = e2;
         }
@@ -45847,7 +45847,7 @@ var require_main = __commonJS({
         const shortPaths = [];
         for (const filePath of optionPaths) {
           try {
-            const relative = path10.relative(process.cwd(), filePath);
+            const relative = path11.relative(process.cwd(), filePath);
             shortPaths.push(relative);
           } catch (e2) {
             if (debug) {
@@ -45951,11 +45951,470 @@ var require_main = __commonJS({
   }
 });
 
+// node_modules/topojson-client/dist/topojson-client.js
+var require_topojson_client = __commonJS({
+  "node_modules/topojson-client/dist/topojson-client.js"(exports, module) {
+    (function(global2, factory) {
+      typeof exports === "object" && typeof module !== "undefined" ? factory(exports) : typeof define === "function" && define.amd ? define(["exports"], factory) : (global2 = global2 || self, factory(global2.topojson = global2.topojson || {}));
+    })(exports, function(exports2) {
+      "use strict";
+      function identity(x2) {
+        return x2;
+      }
+      function transform(transform2) {
+        if (transform2 == null) return identity;
+        var x0, y0, kx = transform2.scale[0], ky = transform2.scale[1], dx = transform2.translate[0], dy = transform2.translate[1];
+        return function(input, i2) {
+          if (!i2) x0 = y0 = 0;
+          var j = 2, n = input.length, output = new Array(n);
+          output[0] = (x0 += input[0]) * kx + dx;
+          output[1] = (y0 += input[1]) * ky + dy;
+          while (j < n) output[j] = input[j], ++j;
+          return output;
+        };
+      }
+      function bbox(topology) {
+        var t2 = transform(topology.transform), key, x0 = Infinity, y0 = x0, x1 = -x0, y1 = -x0;
+        function bboxPoint(p) {
+          p = t2(p);
+          if (p[0] < x0) x0 = p[0];
+          if (p[0] > x1) x1 = p[0];
+          if (p[1] < y0) y0 = p[1];
+          if (p[1] > y1) y1 = p[1];
+        }
+        function bboxGeometry(o) {
+          switch (o.type) {
+            case "GeometryCollection":
+              o.geometries.forEach(bboxGeometry);
+              break;
+            case "Point":
+              bboxPoint(o.coordinates);
+              break;
+            case "MultiPoint":
+              o.coordinates.forEach(bboxPoint);
+              break;
+          }
+        }
+        topology.arcs.forEach(function(arc) {
+          var i2 = -1, n = arc.length, p;
+          while (++i2 < n) {
+            p = t2(arc[i2], i2);
+            if (p[0] < x0) x0 = p[0];
+            if (p[0] > x1) x1 = p[0];
+            if (p[1] < y0) y0 = p[1];
+            if (p[1] > y1) y1 = p[1];
+          }
+        });
+        for (key in topology.objects) {
+          bboxGeometry(topology.objects[key]);
+        }
+        return [x0, y0, x1, y1];
+      }
+      function reverse(array, n) {
+        var t2, j = array.length, i2 = j - n;
+        while (i2 < --j) t2 = array[i2], array[i2++] = array[j], array[j] = t2;
+      }
+      function feature2(topology, o) {
+        if (typeof o === "string") o = topology.objects[o];
+        return o.type === "GeometryCollection" ? { type: "FeatureCollection", features: o.geometries.map(function(o2) {
+          return feature$1(topology, o2);
+        }) } : feature$1(topology, o);
+      }
+      function feature$1(topology, o) {
+        var id = o.id, bbox2 = o.bbox, properties = o.properties == null ? {} : o.properties, geometry = object(topology, o);
+        return id == null && bbox2 == null ? { type: "Feature", properties, geometry } : bbox2 == null ? { type: "Feature", id, properties, geometry } : { type: "Feature", id, bbox: bbox2, properties, geometry };
+      }
+      function object(topology, o) {
+        var transformPoint = transform(topology.transform), arcs = topology.arcs;
+        function arc(i2, points) {
+          if (points.length) points.pop();
+          for (var a = arcs[i2 < 0 ? ~i2 : i2], k = 0, n = a.length; k < n; ++k) {
+            points.push(transformPoint(a[k], k));
+          }
+          if (i2 < 0) reverse(points, n);
+        }
+        function point(p) {
+          return transformPoint(p);
+        }
+        function line(arcs2) {
+          var points = [];
+          for (var i2 = 0, n = arcs2.length; i2 < n; ++i2) arc(arcs2[i2], points);
+          if (points.length < 2) points.push(points[0]);
+          return points;
+        }
+        function ring(arcs2) {
+          var points = line(arcs2);
+          while (points.length < 4) points.push(points[0]);
+          return points;
+        }
+        function polygon(arcs2) {
+          return arcs2.map(ring);
+        }
+        function geometry(o2) {
+          var type = o2.type, coordinates;
+          switch (type) {
+            case "GeometryCollection":
+              return { type, geometries: o2.geometries.map(geometry) };
+            case "Point":
+              coordinates = point(o2.coordinates);
+              break;
+            case "MultiPoint":
+              coordinates = o2.coordinates.map(point);
+              break;
+            case "LineString":
+              coordinates = line(o2.arcs);
+              break;
+            case "MultiLineString":
+              coordinates = o2.arcs.map(line);
+              break;
+            case "Polygon":
+              coordinates = polygon(o2.arcs);
+              break;
+            case "MultiPolygon":
+              coordinates = o2.arcs.map(polygon);
+              break;
+            default:
+              return null;
+          }
+          return { type, coordinates };
+        }
+        return geometry(o);
+      }
+      function stitch(topology, arcs) {
+        var stitchedArcs = {}, fragmentByStart = {}, fragmentByEnd = {}, fragments = [], emptyIndex = -1;
+        arcs.forEach(function(i2, j) {
+          var arc = topology.arcs[i2 < 0 ? ~i2 : i2], t2;
+          if (arc.length < 3 && !arc[1][0] && !arc[1][1]) {
+            t2 = arcs[++emptyIndex], arcs[emptyIndex] = i2, arcs[j] = t2;
+          }
+        });
+        arcs.forEach(function(i2) {
+          var e2 = ends(i2), start = e2[0], end = e2[1], f3, g;
+          if (f3 = fragmentByEnd[start]) {
+            delete fragmentByEnd[f3.end];
+            f3.push(i2);
+            f3.end = end;
+            if (g = fragmentByStart[end]) {
+              delete fragmentByStart[g.start];
+              var fg = g === f3 ? f3 : f3.concat(g);
+              fragmentByStart[fg.start = f3.start] = fragmentByEnd[fg.end = g.end] = fg;
+            } else {
+              fragmentByStart[f3.start] = fragmentByEnd[f3.end] = f3;
+            }
+          } else if (f3 = fragmentByStart[end]) {
+            delete fragmentByStart[f3.start];
+            f3.unshift(i2);
+            f3.start = start;
+            if (g = fragmentByEnd[start]) {
+              delete fragmentByEnd[g.end];
+              var gf = g === f3 ? f3 : g.concat(f3);
+              fragmentByStart[gf.start = g.start] = fragmentByEnd[gf.end = f3.end] = gf;
+            } else {
+              fragmentByStart[f3.start] = fragmentByEnd[f3.end] = f3;
+            }
+          } else {
+            f3 = [i2];
+            fragmentByStart[f3.start = start] = fragmentByEnd[f3.end = end] = f3;
+          }
+        });
+        function ends(i2) {
+          var arc = topology.arcs[i2 < 0 ? ~i2 : i2], p0 = arc[0], p1;
+          if (topology.transform) p1 = [0, 0], arc.forEach(function(dp) {
+            p1[0] += dp[0], p1[1] += dp[1];
+          });
+          else p1 = arc[arc.length - 1];
+          return i2 < 0 ? [p1, p0] : [p0, p1];
+        }
+        function flush(fragmentByEnd2, fragmentByStart2) {
+          for (var k in fragmentByEnd2) {
+            var f3 = fragmentByEnd2[k];
+            delete fragmentByStart2[f3.start];
+            delete f3.start;
+            delete f3.end;
+            f3.forEach(function(i2) {
+              stitchedArcs[i2 < 0 ? ~i2 : i2] = 1;
+            });
+            fragments.push(f3);
+          }
+        }
+        flush(fragmentByEnd, fragmentByStart);
+        flush(fragmentByStart, fragmentByEnd);
+        arcs.forEach(function(i2) {
+          if (!stitchedArcs[i2 < 0 ? ~i2 : i2]) fragments.push([i2]);
+        });
+        return fragments;
+      }
+      function mesh2(topology) {
+        return object(topology, meshArcs.apply(this, arguments));
+      }
+      function meshArcs(topology, object2, filter) {
+        var arcs, i2, n;
+        if (arguments.length > 1) arcs = extractArcs(topology, object2, filter);
+        else for (i2 = 0, arcs = new Array(n = topology.arcs.length); i2 < n; ++i2) arcs[i2] = i2;
+        return { type: "MultiLineString", arcs: stitch(topology, arcs) };
+      }
+      function extractArcs(topology, object2, filter) {
+        var arcs = [], geomsByArc = [], geom;
+        function extract0(i2) {
+          var j = i2 < 0 ? ~i2 : i2;
+          (geomsByArc[j] || (geomsByArc[j] = [])).push({ i: i2, g: geom });
+        }
+        function extract1(arcs2) {
+          arcs2.forEach(extract0);
+        }
+        function extract2(arcs2) {
+          arcs2.forEach(extract1);
+        }
+        function extract3(arcs2) {
+          arcs2.forEach(extract2);
+        }
+        function geometry(o) {
+          switch (geom = o, o.type) {
+            case "GeometryCollection":
+              o.geometries.forEach(geometry);
+              break;
+            case "LineString":
+              extract1(o.arcs);
+              break;
+            case "MultiLineString":
+            case "Polygon":
+              extract2(o.arcs);
+              break;
+            case "MultiPolygon":
+              extract3(o.arcs);
+              break;
+          }
+        }
+        geometry(object2);
+        geomsByArc.forEach(filter == null ? function(geoms) {
+          arcs.push(geoms[0].i);
+        } : function(geoms) {
+          if (filter(geoms[0].g, geoms[geoms.length - 1].g)) arcs.push(geoms[0].i);
+        });
+        return arcs;
+      }
+      function planarRingArea(ring) {
+        var i2 = -1, n = ring.length, a, b = ring[n - 1], area = 0;
+        while (++i2 < n) a = b, b = ring[i2], area += a[0] * b[1] - a[1] * b[0];
+        return Math.abs(area);
+      }
+      function merge(topology) {
+        return object(topology, mergeArcs.apply(this, arguments));
+      }
+      function mergeArcs(topology, objects) {
+        var polygonsByArc = {}, polygons = [], groups = [];
+        objects.forEach(geometry);
+        function geometry(o) {
+          switch (o.type) {
+            case "GeometryCollection":
+              o.geometries.forEach(geometry);
+              break;
+            case "Polygon":
+              extract(o.arcs);
+              break;
+            case "MultiPolygon":
+              o.arcs.forEach(extract);
+              break;
+          }
+        }
+        function extract(polygon) {
+          polygon.forEach(function(ring) {
+            ring.forEach(function(arc) {
+              (polygonsByArc[arc = arc < 0 ? ~arc : arc] || (polygonsByArc[arc] = [])).push(polygon);
+            });
+          });
+          polygons.push(polygon);
+        }
+        function area(ring) {
+          return planarRingArea(object(topology, { type: "Polygon", arcs: [ring] }).coordinates[0]);
+        }
+        polygons.forEach(function(polygon) {
+          if (!polygon._) {
+            var group = [], neighbors2 = [polygon];
+            polygon._ = 1;
+            groups.push(group);
+            while (polygon = neighbors2.pop()) {
+              group.push(polygon);
+              polygon.forEach(function(ring) {
+                ring.forEach(function(arc) {
+                  polygonsByArc[arc < 0 ? ~arc : arc].forEach(function(polygon2) {
+                    if (!polygon2._) {
+                      polygon2._ = 1;
+                      neighbors2.push(polygon2);
+                    }
+                  });
+                });
+              });
+            }
+          }
+        });
+        polygons.forEach(function(polygon) {
+          delete polygon._;
+        });
+        return {
+          type: "MultiPolygon",
+          arcs: groups.map(function(polygons2) {
+            var arcs = [], n;
+            polygons2.forEach(function(polygon) {
+              polygon.forEach(function(ring) {
+                ring.forEach(function(arc) {
+                  if (polygonsByArc[arc < 0 ? ~arc : arc].length < 2) {
+                    arcs.push(arc);
+                  }
+                });
+              });
+            });
+            arcs = stitch(topology, arcs);
+            if ((n = arcs.length) > 1) {
+              for (var i2 = 1, k = area(arcs[0]), ki, t2; i2 < n; ++i2) {
+                if ((ki = area(arcs[i2])) > k) {
+                  t2 = arcs[0], arcs[0] = arcs[i2], arcs[i2] = t2, k = ki;
+                }
+              }
+            }
+            return arcs;
+          }).filter(function(arcs) {
+            return arcs.length > 0;
+          })
+        };
+      }
+      function bisect(a, x2) {
+        var lo = 0, hi = a.length;
+        while (lo < hi) {
+          var mid = lo + hi >>> 1;
+          if (a[mid] < x2) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      }
+      function neighbors(objects) {
+        var indexesByArc = {}, neighbors2 = objects.map(function() {
+          return [];
+        });
+        function line(arcs, i3) {
+          arcs.forEach(function(a) {
+            if (a < 0) a = ~a;
+            var o = indexesByArc[a];
+            if (o) o.push(i3);
+            else indexesByArc[a] = [i3];
+          });
+        }
+        function polygon(arcs, i3) {
+          arcs.forEach(function(arc) {
+            line(arc, i3);
+          });
+        }
+        function geometry(o, i3) {
+          if (o.type === "GeometryCollection") o.geometries.forEach(function(o2) {
+            geometry(o2, i3);
+          });
+          else if (o.type in geometryType) geometryType[o.type](o.arcs, i3);
+        }
+        var geometryType = {
+          LineString: line,
+          MultiLineString: polygon,
+          Polygon: polygon,
+          MultiPolygon: function(arcs, i3) {
+            arcs.forEach(function(arc) {
+              polygon(arc, i3);
+            });
+          }
+        };
+        objects.forEach(geometry);
+        for (var i2 in indexesByArc) {
+          for (var indexes = indexesByArc[i2], m2 = indexes.length, j = 0; j < m2; ++j) {
+            for (var k = j + 1; k < m2; ++k) {
+              var ij = indexes[j], ik = indexes[k], n;
+              if ((n = neighbors2[ij])[i2 = bisect(n, ik)] !== ik) n.splice(i2, 0, ik);
+              if ((n = neighbors2[ik])[i2 = bisect(n, ij)] !== ij) n.splice(i2, 0, ij);
+            }
+          }
+        }
+        return neighbors2;
+      }
+      function untransform(transform2) {
+        if (transform2 == null) return identity;
+        var x0, y0, kx = transform2.scale[0], ky = transform2.scale[1], dx = transform2.translate[0], dy = transform2.translate[1];
+        return function(input, i2) {
+          if (!i2) x0 = y0 = 0;
+          var j = 2, n = input.length, output = new Array(n), x1 = Math.round((input[0] - dx) / kx), y1 = Math.round((input[1] - dy) / ky);
+          output[0] = x1 - x0, x0 = x1;
+          output[1] = y1 - y0, y0 = y1;
+          while (j < n) output[j] = input[j], ++j;
+          return output;
+        };
+      }
+      function quantize(topology, transform2) {
+        if (topology.transform) throw new Error("already quantized");
+        if (!transform2 || !transform2.scale) {
+          if (!((n = Math.floor(transform2)) >= 2)) throw new Error("n must be \u22652");
+          box = topology.bbox || bbox(topology);
+          var x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3], n;
+          transform2 = { scale: [x1 - x0 ? (x1 - x0) / (n - 1) : 1, y1 - y0 ? (y1 - y0) / (n - 1) : 1], translate: [x0, y0] };
+        } else {
+          box = topology.bbox;
+        }
+        var t2 = untransform(transform2), box, key, inputs = topology.objects, outputs = {};
+        function quantizePoint(point) {
+          return t2(point);
+        }
+        function quantizeGeometry(input) {
+          var output;
+          switch (input.type) {
+            case "GeometryCollection":
+              output = { type: "GeometryCollection", geometries: input.geometries.map(quantizeGeometry) };
+              break;
+            case "Point":
+              output = { type: "Point", coordinates: quantizePoint(input.coordinates) };
+              break;
+            case "MultiPoint":
+              output = { type: "MultiPoint", coordinates: input.coordinates.map(quantizePoint) };
+              break;
+            default:
+              return input;
+          }
+          if (input.id != null) output.id = input.id;
+          if (input.bbox != null) output.bbox = input.bbox;
+          if (input.properties != null) output.properties = input.properties;
+          return output;
+        }
+        function quantizeArc(input) {
+          var i2 = 0, j = 1, n2 = input.length, p, output = new Array(n2);
+          output[0] = t2(input[0], 0);
+          while (++i2 < n2) if ((p = t2(input[i2], i2))[0] || p[1]) output[j++] = p;
+          if (j === 1) output[j++] = [0, 0];
+          output.length = j;
+          return output;
+        }
+        for (key in inputs) outputs[key] = quantizeGeometry(inputs[key]);
+        return {
+          type: "Topology",
+          bbox: box,
+          transform: transform2,
+          objects: outputs,
+          arcs: topology.arcs.map(quantizeArc)
+        };
+      }
+      exports2.bbox = bbox;
+      exports2.feature = feature2;
+      exports2.merge = merge;
+      exports2.mergeArcs = mergeArcs;
+      exports2.mesh = mesh2;
+      exports2.meshArcs = meshArcs;
+      exports2.neighbors = neighbors;
+      exports2.quantize = quantize;
+      exports2.transform = transform;
+      exports2.untransform = untransform;
+      Object.defineProperty(exports2, "__esModule", { value: true });
+    });
+  }
+});
+
 // server.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
 import crypto8 from "node:crypto";
-import fs11 from "node:fs";
-import path9 from "node:path";
+import fs12 from "node:fs";
+import path10 from "node:path";
 
 // node_modules/@google/genai/dist/node/index.mjs
 var import_p_retry = __toESM(require_p_retry(), 1);
@@ -51253,7 +51712,7 @@ var Batches = class extends BaseModule {
       params
     );
     const urlParams = body["_url"];
-    const path10 = formatMap("{model}:batchGenerateContent", urlParams);
+    const path11 = formatMap("{model}:batchGenerateContent", urlParams);
     const batch = body["batch"];
     const inputConfig = batch["inputConfig"];
     const requestsWrapper = inputConfig["requests"];
@@ -51274,7 +51733,7 @@ var Batches = class extends BaseModule {
     delete body["config"];
     delete body["_url"];
     delete body["_query"];
-    return { path: path10, body };
+    return { path: path11, body };
   }
   // Helper function to get the first GCS URI
   getGcsUri(src) {
@@ -51330,16 +51789,16 @@ var Batches = class extends BaseModule {
   async createInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createBatchJobParametersToVertex(this.apiClient, params);
-      path10 = formatMap("batchPredictionJobs", body["_url"]);
+      path11 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -51354,12 +51813,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = createBatchJobParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:batchGenerateContent", body["_url"]);
+      path11 = formatMap("{model}:batchGenerateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -51384,18 +51843,18 @@ var Batches = class extends BaseModule {
   async createEmbeddingsInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createEmbeddingsBatchJobParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
+      path11 = formatMap("{model}:asyncBatchEmbedContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -51424,16 +51883,16 @@ var Batches = class extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getBatchJobParametersToVertex(this.apiClient, params);
-      path10 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path11 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -51448,12 +51907,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = getBatchJobParametersToMldev(this.apiClient, params);
-      path10 = formatMap("batches/{name}", body["_url"]);
+      path11 = formatMap("batches/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -51481,16 +51940,16 @@ var Batches = class extends BaseModule {
    */
   async cancel(params) {
     var _a2, _b, _c, _d;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelBatchJobParametersToVertex(this.apiClient, params);
-      path10 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
+      path11 = formatMap("batchPredictionJobs/{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -51499,12 +51958,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = cancelBatchJobParametersToMldev(this.apiClient, params);
-      path10 = formatMap("batches/{name}:cancel", body["_url"]);
+      path11 = formatMap("batches/{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -51516,16 +51975,16 @@ var Batches = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listBatchJobsParametersToVertex(params);
-      path10 = formatMap("batchPredictionJobs", body["_url"]);
+      path11 = formatMap("batchPredictionJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -51548,12 +52007,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = listBatchJobsParametersToMldev(params);
-      path10 = formatMap("batches", body["_url"]);
+      path11 = formatMap("batches", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -51590,16 +52049,16 @@ var Batches = class extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteBatchJobParametersToVertex(this.apiClient, params);
-      path10 = formatMap("batchPredictionJobs/{name}", body["_url"]);
+      path11 = formatMap("batchPredictionJobs/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -51620,12 +52079,12 @@ var Batches = class extends BaseModule {
       });
     } else {
       const body = deleteBatchJobParametersToMldev(this.apiClient, params);
-      path10 = formatMap("batches/{name}", body["_url"]);
+      path11 = formatMap("batches/{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -52578,16 +53037,16 @@ var Caches = class extends BaseModule {
   async create(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createCachedContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("cachedContents", body["_url"]);
+      path11 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -52601,12 +53060,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = createCachedContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("cachedContents", body["_url"]);
+      path11 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -52634,16 +53093,16 @@ var Caches = class extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getCachedContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -52657,12 +53116,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = getCachedContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -52690,16 +53149,16 @@ var Caches = class extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteCachedContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -52722,12 +53181,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = deleteCachedContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -52767,16 +53226,16 @@ var Caches = class extends BaseModule {
   async update(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateCachedContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -52790,12 +53249,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = updateCachedContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -52812,16 +53271,16 @@ var Caches = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listCachedContentsParametersToVertex(params);
-      path10 = formatMap("cachedContents", body["_url"]);
+      path11 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -52844,12 +53303,12 @@ var Caches = class extends BaseModule {
       });
     } else {
       const body = listCachedContentsParametersToMldev(params);
-      path10 = formatMap("cachedContents", body["_url"]);
+      path11 = formatMap("cachedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -53389,18 +53848,18 @@ var Files$1 = class Files extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFilesParametersToMldev(params);
-      path10 = formatMap("files", body["_url"]);
+      path11 = formatMap("files", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -53426,18 +53885,18 @@ var Files$1 = class Files extends BaseModule {
   async createInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileParametersToMldev(params);
-      path10 = formatMap("upload/{api_version}/files", body["_url"]);
+      path11 = formatMap("upload/{api_version}/files", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -53472,18 +53931,18 @@ var Files$1 = class Files extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileParametersToMldev(params);
-      path10 = formatMap("files/{file}", body["_url"]);
+      path11 = formatMap("files/{file}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -53513,18 +53972,18 @@ var Files$1 = class Files extends BaseModule {
   async delete(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileParametersToMldev(params);
-      path10 = formatMap("files/{file}", body["_url"]);
+      path11 = formatMap("files/{file}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -53550,18 +54009,18 @@ var Files$1 = class Files extends BaseModule {
   async registerFilesInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = internalRegisterFilesParametersToMldev(params);
-      path10 = formatMap("files:register", body["_url"]);
+      path11 = formatMap("files:register", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -54175,11 +54634,11 @@ var segmentSeparatorRE = /[/\\]/;
 var dotSegmentRE = /^(?:\.|%2e){1,2}$/i;
 var baseOverrideRE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/\\]{2})/;
 function hasDotSegment(value) {
-  const path10 = value.replace(ignoredURLCharsRE, "").split(pathEndRE, 1)[0];
-  return (path10 !== null && path10 !== void 0 ? path10 : "").split(segmentSeparatorRE).some((part) => dotSegmentRE.test(part.replace(trimmedURLCharsRE, "")));
+  const path11 = value.replace(ignoredURLCharsRE, "").split(pathEndRE, 1)[0];
+  return (path11 !== null && path11 !== void 0 ? path11 : "").split(segmentSeparatorRE).some((part) => dotSegmentRE.test(part.replace(trimmedURLCharsRE, "")));
 }
-function overridesBaseURL(path10) {
-  return baseOverrideRE.test(path10.replace(ignoredURLCharsRE, "").replace(trimmedURLCharsRE, ""));
+function overridesBaseURL(path11) {
+  return baseOverrideRE.test(path11.replace(ignoredURLCharsRE, "").replace(trimmedURLCharsRE, ""));
 }
 function isBlankSegment(value) {
   return value.replace(trimmedURLCharsRE, "") === "";
@@ -54193,7 +54652,7 @@ function pathToFunc(pathPattern, options) {
   return function buildURLPath(params = {}) {
     const leadingContributors = [];
     let leadingSegmentFound = false;
-    const path10 = pathPattern.split("/").map((segment) => {
+    const path11 = pathPattern.split("/").map((segment) => {
       const contributors = [];
       const rendered = segment.replace(paramRE, function(_, placeholder) {
         if (!hasOwn.call(params, placeholder)) {
@@ -54221,10 +54680,10 @@ function pathToFunc(pathPattern, options) {
       }
       return rendered;
     }).join("/").replace(/^\/+/, "");
-    if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && leadingContributors.length > 0 && overridesBaseURL(path10)) {
+    if ((options === null || options === void 0 ? void 0 : options.rejectDotSegments) && leadingContributors.length > 0 && overridesBaseURL(path11)) {
       throw parameterError(leadingContributors, "must not start the path with a URL scheme or '//'");
     }
-    return path10;
+    return path11;
   };
 }
 var ServerList = [
@@ -55582,16 +56041,16 @@ var ClientSDK = class {
   }
   _createRequest(context, conf, options) {
     var _a2, _b, _c, _d, _e;
-    const { method, path: path10, query, headers: opHeaders, security } = conf;
+    const { method, path: path11, query, headers: opHeaders, security } = conf;
     const base = (_a2 = conf.baseURL) !== null && _a2 !== void 0 ? _a2 : this._baseURL;
     if (!base) {
       return ERR(new InvalidRequestError("No base URL provided for operation"));
     }
     const baseURL = new URL(base);
     let reqURL;
-    if (path10) {
+    if (path11) {
       baseURL.pathname = baseURL.pathname.replace(/\/+$/, "") + "/";
-      reqURL = new URL(path10, baseURL);
+      reqURL = new URL(path11, baseURL);
       if (!reqURL.search && baseURL.search) {
         reqURL.search = baseURL.search;
       }
@@ -56215,7 +56674,7 @@ async function $do$J(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -56246,7 +56705,7 @@ async function $do$J(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -56294,7 +56753,7 @@ async function $do$I(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -56324,7 +56783,7 @@ async function $do$I(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -56372,7 +56831,7 @@ async function $do$H(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -56402,7 +56861,7 @@ async function $do$H(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -56448,7 +56907,7 @@ async function $do$G(client, api_version, page_size, page_token, template, optio
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token,
@@ -56483,7 +56942,7 @@ async function $do$G(client, api_version, page_size, page_token, template, optio
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -56534,7 +56993,7 @@ async function $do$F(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -56568,7 +57027,7 @@ async function $do$F(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body: body$,
@@ -56613,7 +57072,7 @@ async function $do$E(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -56644,7 +57103,7 @@ async function $do$E(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -56692,7 +57151,7 @@ async function $do$D(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -56722,7 +57181,7 @@ async function $do$D(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -56770,7 +57229,7 @@ async function $do$C(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -56800,7 +57259,7 @@ async function $do$C(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -56845,7 +57304,7 @@ async function $do$B(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -56879,7 +57338,7 @@ async function $do$B(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -56930,7 +57389,7 @@ async function $do$A(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -56964,7 +57423,7 @@ async function $do$A(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body: body$,
@@ -57081,7 +57540,7 @@ async function $do$z(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -57112,7 +57571,7 @@ async function $do$z(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -57160,7 +57619,7 @@ async function $do$y(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -57190,7 +57649,7 @@ async function $do$y(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -57238,7 +57697,7 @@ async function $do$x(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -57268,7 +57727,7 @@ async function $do$x(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -57313,7 +57772,7 @@ async function $do$w(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -57347,7 +57806,7 @@ async function $do$w(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -57398,7 +57857,7 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -57432,7 +57891,7 @@ async function $do$v(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body: body$,
@@ -57511,7 +57970,7 @@ async function $do$u(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -57542,7 +58001,7 @@ async function $do$u(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -57595,7 +58054,7 @@ async function $do$t(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -57626,7 +58085,7 @@ async function $do$t(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -57674,7 +58133,7 @@ async function $do$s(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -57704,7 +58163,7 @@ async function $do$s(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -57752,7 +58211,7 @@ async function $do$r(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -57782,7 +58241,7 @@ async function $do$r(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -57828,7 +58287,7 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "mode": payload === null || payload === void 0 ? void 0 : payload.mode,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -57863,7 +58322,7 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -57890,14 +58349,14 @@ async function $do$q(client, api_version, mode, page_size, page_token, options) 
   }
   return [result, { status: "complete", request: req, response }];
 }
-function environmentsFilesList(client, environment, path10, api_version, page_size, page_token, recursive, options) {
-  return new APIPromise($do$p(client, environment, path10, api_version, page_size, page_token, recursive, options));
+function environmentsFilesList(client, environment, path11, api_version, page_size, page_token, recursive, options) {
+  return new APIPromise($do$p(client, environment, path11, api_version, page_size, page_token, recursive, options));
 }
-async function $do$p(client, environment, path10, api_version, page_size, page_token, recursive, options) {
+async function $do$p(client, environment, path11, api_version, page_size, page_token, recursive, options) {
   var _a2, _b, _c;
   const input = {
     environment,
-    path: path10,
+    path: path11,
     api_version,
     page_size,
     page_token,
@@ -57986,18 +58445,18 @@ var Files2 = class extends ClientSDK {
   /**
    * Retrieves file metadata or directory contents from an environment's snapshot. To download file content, use the download URL returned in the response.
    */
-  list(environment, path10, params, options) {
-    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path10, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
+  list(environment, path11, params, options) {
+    return unwrapAsAPIPromise(environmentsFilesList(this, environment, path11, params === null || params === void 0 ? void 0 : params.api_version, params === null || params === void 0 ? void 0 : params.page_size, params === null || params === void 0 ? void 0 : params.page_token, params === null || params === void 0 ? void 0 : params.recursive, options));
   }
 };
-function environmentsInternalStartUpload(client, environment, path10, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
-  return new APIPromise($do$o(client, environment, path10, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
+function environmentsInternalStartUpload(client, environment, path11, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+  return new APIPromise($do$o(client, environment, path11, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options));
 }
-async function $do$o(client, environment, path10, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
+async function $do$o(client, environment, path11, x_goog_upload_command, x_goog_upload_header_content_length, x_goog_upload_header_content_type, x_goog_upload_protocol, api_version, extract, overwrite, options) {
   var _a2, _b, _c;
   const input = {
     environment,
-    path: path10,
+    path: path11,
     "X-Goog-Upload-Command": x_goog_upload_command,
     "X-Goog-Upload-Header-Content-Length": x_goog_upload_header_content_length,
     "X-Goog-Upload-Header-Content-Type": x_goog_upload_header_content_type,
@@ -58102,8 +58561,8 @@ var Internal = class extends ClientSDK {
    * Upload the file bytes to the URL returned in the `X-Goog-Upload-URL`
    * response header, using the resumable upload protocol.
    */
-  startUpload(environment, path10, params, options) {
-    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path10, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
+  startUpload(environment, path11, params, options) {
+    return unwrapAsAPIPromise(environmentsInternalStartUpload(this, environment, path11, params["X-Goog-Upload-Command"], params["X-Goog-Upload-Header-Content-Length"], params["X-Goog-Upload-Header-Content-Type"], params["X-Goog-Upload-Protocol"], params.api_version, params.extract, params.overwrite, options));
   }
 };
 var Environments = class extends ClientSDK {
@@ -58242,7 +58701,7 @@ async function $do$n(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -58272,7 +58731,7 @@ async function $do$n(client, id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -58319,7 +58778,7 @@ async function $do$m(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: ((_b = input === null || input === void 0 ? void 0 : input.body) === null || _b === void 0 ? void 0 : _b.stream) ? "text/event-stream" : "application/json"
@@ -58350,7 +58809,7 @@ async function $do$m(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -58404,7 +58863,7 @@ async function $do$l(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -58434,7 +58893,7 @@ async function $do$l(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -58488,7 +58947,7 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "include_input": payload.include_input,
     "last_event_id": payload.last_event_id,
@@ -58523,7 +58982,7 @@ async function $do$k(client, id, api_version, include_input, last_event_id, stre
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -58579,7 +59038,7 @@ async function $do$j(client, interaction_id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -58610,7 +59069,7 @@ async function $do$j(client, interaction_id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -58663,7 +59122,7 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -58693,7 +59152,7 @@ async function $do$i(client, interaction_id, auth_token, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -58778,7 +59237,7 @@ async function $do$h(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -58809,7 +59268,7 @@ async function $do$h(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -58857,7 +59316,7 @@ async function $do$g(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -58887,7 +59346,7 @@ async function $do$g(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -58935,7 +59394,7 @@ async function $do$f(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -58965,7 +59424,7 @@ async function $do$f(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59015,7 +59474,7 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload.page_size,
     "page_token": payload.page_token
@@ -59049,7 +59508,7 @@ async function $do$e(client, trigger_id, api_version, page_size, page_token, opt
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -59096,7 +59555,7 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "filter": payload === null || payload === void 0 ? void 0 : payload.filter,
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
@@ -59131,7 +59590,7 @@ async function $do$d(client, api_version, filter, page_size, page_token, options
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -59180,7 +59639,7 @@ async function $do$c(client, trigger_id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -59210,7 +59669,7 @@ async function $do$c(client, trigger_id, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59259,7 +59718,7 @@ async function $do$b(client, id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -59290,7 +59749,7 @@ async function $do$b(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -59381,7 +59840,7 @@ async function $do$a(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -59412,7 +59871,7 @@ async function $do$a(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -59460,7 +59919,7 @@ async function $do$9(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -59490,7 +59949,7 @@ async function $do$9(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59538,7 +59997,7 @@ async function $do$8(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -59568,7 +60027,7 @@ async function $do$8(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59622,7 +60081,7 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "accent": payload === null || payload === void 0 ? void 0 : payload.accent,
     "context": payload === null || payload === void 0 ? void 0 : payload.contexts,
@@ -59665,7 +60124,7 @@ async function $do$7(client, api_version, accent, contexts, gender, language_cod
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -59742,7 +60201,7 @@ async function $do$6(client, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -59773,7 +60232,7 @@ async function $do$6(client, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -59821,7 +60280,7 @@ async function $do$5(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -59851,7 +60310,7 @@ async function $do$5(client, id, api_version, options) {
     security: requestSecurity,
     method: "DELETE",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59899,7 +60358,7 @@ async function $do$4(client, id, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     Accept: "application/json"
   }));
@@ -59929,7 +60388,7 @@ async function $do$4(client, id, api_version, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body,
     userAgent: client._options.user_agent,
@@ -59974,7 +60433,7 @@ async function $do$3(client, api_version, page_size, page_token, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "page_size": payload === null || payload === void 0 ? void 0 : payload.page_size,
     "page_token": payload === null || payload === void 0 ? void 0 : payload.page_token
@@ -60008,7 +60467,7 @@ async function $do$3(client, api_version, page_size, page_token, options) {
     security: requestSecurity,
     method: "GET",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body,
@@ -60058,7 +60517,7 @@ async function $do$2(client, id, api_version, body, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -60089,7 +60548,7 @@ async function $do$2(client, id, api_version, body, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -60138,7 +60597,7 @@ async function $do$1(client, id, body, api_version, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const headers = new Headers(compactMap({
     "Content-Type": "application/json",
     Accept: "application/json"
@@ -60169,7 +60628,7 @@ async function $do$1(client, id, body, api_version, options) {
     security: requestSecurity,
     method: "POST",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     body: body$,
     userAgent: client._options.user_agent,
@@ -60219,7 +60678,7 @@ async function $do(client, id, body, api_version, update_mask, options) {
   if (!pathResult.ok) {
     return [pathResult, { status: "invalid" }];
   }
-  const path10 = pathResult.value;
+  const path11 = pathResult.value;
   const query = encodeFormQuery({
     "update_mask": payload.update_mask
   });
@@ -60253,7 +60712,7 @@ async function $do(client, id, body, api_version, update_mask, options) {
     security: requestSecurity,
     method: "PATCH",
     baseURL: options === null || options === void 0 ? void 0 : options.server_url,
-    path: path10,
+    path: path11,
     headers,
     query,
     body: body$,
@@ -60995,8 +61454,8 @@ var GeminiNextGenEnvironmentFiles = class {
       try {
         const req = globalThis.require;
         if (req) {
-          const fs12 = req("fs");
-          buffer = fs12.readFileSync(params.file);
+          const fs13 = req("fs");
+          buffer = fs13.readFileSync(params.file);
         }
       } catch (_j) {
       }
@@ -61004,8 +61463,8 @@ var GeminiNextGenEnvironmentFiles = class {
         try {
           const mod = (_b = (_a2 = globalThis.process.mainModule) === null || _a2 === void 0 ? void 0 : _a2.require) !== null && _b !== void 0 ? _b : globalThis.require;
           if (mod) {
-            const fs12 = mod("fs");
-            buffer = fs12.readFileSync(params.file);
+            const fs13 = mod("fs");
+            buffer = fs13.readFileSync(params.file);
           }
         } catch (_k) {
         }
@@ -66661,15 +67120,15 @@ var ApiClient = class {
       throw new Error("HTTP options are not correctly set.");
     }
   }
-  resolveApiVersionInPath(path10, apiVersion) {
+  resolveApiVersionInPath(path11, apiVersion) {
     const placeholder = "{api_version}";
     if (apiVersion !== "") {
-      return path10.replaceAll(placeholder, apiVersion);
+      return path11.replaceAll(placeholder, apiVersion);
     }
-    return path10.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
+    return path11.replaceAll(`${placeholder}/`, "").replaceAll(`/${placeholder}`, "").replaceAll(placeholder, "");
   }
-  constructUrl(path10, httpOptions, prependProjectLocation) {
-    if (path10.includes("{api_version}")) {
+  constructUrl(path11, httpOptions, prependProjectLocation) {
+    if (path11.includes("{api_version}")) {
       if (!httpOptions || httpOptions.baseUrl === void 0 || httpOptions.apiVersion === void 0) {
         throw new Error("HTTP options are not correctly set.");
       }
@@ -66678,7 +67137,7 @@ var ApiClient = class {
       if (prependProjectLocation) {
         urlElement2.push(this.getBaseResourcePath());
       }
-      const resolvedPath = this.resolveApiVersionInPath(path10, httpOptions.apiVersion);
+      const resolvedPath = this.resolveApiVersionInPath(path11, httpOptions.apiVersion);
       if (resolvedPath !== "") {
         urlElement2.push(resolvedPath);
       }
@@ -66688,8 +67147,8 @@ var ApiClient = class {
     if (prependProjectLocation) {
       urlElement.push(this.getBaseResourcePath());
     }
-    if (path10 !== "") {
-      urlElement.push(path10);
+    if (path11 !== "") {
+      urlElement.push(path11);
     }
     const url = new URL(`${urlElement.join("/")}`);
     return url;
@@ -66991,13 +67450,13 @@ var ApiClient = class {
     if (mimeType === void 0 || mimeType === "") {
       throw new Error("Can not determine mimeType. Please provide mimeType in the config.");
     }
-    const path10 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
+    const path11 = `upload/{api_version}/${fileSearchStoreName}:uploadToFileSearchStore`;
     const fileName = this.getFileName(file);
     const body = {};
     if (config != null) {
       uploadToFileSearchStoreConfigToMldev(config, body);
     }
-    const uploadUrl = await this.fetchUploadUrl(path10, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
+    const uploadUrl = await this.fetchUploadUrl(path11, sizeBytes, mimeType, fileName, body, config === null || config === void 0 ? void 0 : config.httpOptions);
     return uploader.uploadToFileSearchStore(file, uploadUrl, this);
   }
   /**
@@ -67010,11 +67469,11 @@ var ApiClient = class {
     const downloader = this.clientOptions.downloader;
     await downloader.download(params, this);
   }
-  async fetchUploadUrl(path10, sizeBytes, mimeType, fileName, body, configHttpOptions) {
+  async fetchUploadUrl(path11, sizeBytes, mimeType, fileName, body, configHttpOptions) {
     var _a2;
     const httpOptions = Object.assign(Object.assign({}, configHttpOptions), { headers: Object.assign(Object.assign(Object.assign({}, configHttpOptions === null || configHttpOptions === void 0 ? void 0 : configHttpOptions.headers), { "Content-Type": "application/json", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": `${sizeBytes}`, "X-Goog-Upload-Header-Content-Type": `${mimeType}` }), fileName ? { "X-Goog-Upload-File-Name": fileName } : {}) });
     const httpResponse = await this.request({
-      path: path10,
+      path: path11,
       body: JSON.stringify(body),
       httpMethod: "POST",
       httpOptions
@@ -68807,16 +69266,16 @@ var Models = class _Models extends BaseModule {
   async generateContentInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:generateContent", body["_url"]);
+      path11 = formatMap("{model}:generateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -68839,12 +69298,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:generateContent", body["_url"]);
+      path11 = formatMap("{model}:generateContent", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -68870,17 +69329,17 @@ var Models = class _Models extends BaseModule {
   async generateContentStreamInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateContentParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path11 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -68916,13 +69375,13 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = generateContentParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
+      path11 = formatMap("{model}:streamGenerateContent?alt=sse", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       const apiClient = this.apiClient;
       response = apiClient.requestStream({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -68982,7 +69441,7 @@ var Models = class _Models extends BaseModule {
   async embedContentInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = embedContentParametersPrivateToVertex(this.apiClient, params, params);
@@ -68992,12 +69451,12 @@ var Models = class _Models extends BaseModule {
       } else if (params.embeddingApiType === EmbeddingApiType.EMBED_CONTENT) {
         endpointUrl = "{model}:embedContent";
       }
-      path10 = formatMap(endpointUrl, body["_url"]);
+      path11 = formatMap(endpointUrl, body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69020,12 +69479,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = embedContentParametersPrivateToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:batchEmbedContents", body["_url"]);
+      path11 = formatMap("{model}:batchEmbedContents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69054,16 +69513,16 @@ var Models = class _Models extends BaseModule {
   async generateImagesInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateImagesParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predict", body["_url"]);
+      path11 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69094,16 +69553,16 @@ var Models = class _Models extends BaseModule {
   async editImageInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = editImageParametersInternalToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predict", body["_url"]);
+      path11 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69134,16 +69593,16 @@ var Models = class _Models extends BaseModule {
   async upscaleImageInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = upscaleImageAPIParametersInternalToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predict", body["_url"]);
+      path11 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69195,16 +69654,16 @@ var Models = class _Models extends BaseModule {
   async recontextImage(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = recontextImageParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predict", body["_url"]);
+      path11 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69246,16 +69705,16 @@ var Models = class _Models extends BaseModule {
   async segmentImage(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = segmentImageParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predict", body["_url"]);
+      path11 = formatMap("{model}:predict", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69285,16 +69744,16 @@ var Models = class _Models extends BaseModule {
   async get(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getModelParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69309,12 +69768,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = getModelParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69332,16 +69791,16 @@ var Models = class _Models extends BaseModule {
   async listInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listModelsParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{models_url}", body["_url"]);
+      path11 = formatMap("{models_url}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69364,12 +69823,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = listModelsParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{models_url}", body["_url"]);
+      path11 = formatMap("{models_url}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69412,16 +69871,16 @@ var Models = class _Models extends BaseModule {
   async update(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = updateModelParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}", body["_url"]);
+      path11 = formatMap("{model}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -69436,12 +69895,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = updateModelParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "PATCH",
@@ -69470,16 +69929,16 @@ var Models = class _Models extends BaseModule {
   async delete(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = deleteModelParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -69502,12 +69961,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = deleteModelParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -69549,16 +70008,16 @@ var Models = class _Models extends BaseModule {
   async countTokens(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = countTokensParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:countTokens", body["_url"]);
+      path11 = formatMap("{model}:countTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69581,12 +70040,12 @@ var Models = class _Models extends BaseModule {
       });
     } else {
       const body = countTokensParametersToMldev(this.apiClient, params);
-      path10 = formatMap("{model}:countTokens", body["_url"]);
+      path11 = formatMap("{model}:countTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69630,16 +70089,16 @@ var Models = class _Models extends BaseModule {
   async computeTokens(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = computeTokensParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:computeTokens", body["_url"]);
+      path11 = formatMap("{model}:computeTokens", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69670,16 +70129,16 @@ var Models = class _Models extends BaseModule {
   async generateVideosInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = generateVideosParametersToVertex(this.apiClient, params);
-      path10 = formatMap("{model}:predictLongRunning", body["_url"]);
+      path11 = formatMap("{model}:predictLongRunning", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -69786,16 +70245,16 @@ var Operations = class extends BaseModule {
   async getVideosOperationInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getOperationParametersToVertex(params);
-      path10 = formatMap("{operationName}", body["_url"]);
+      path11 = formatMap("{operationName}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69807,12 +70266,12 @@ var Operations = class extends BaseModule {
       return response;
     } else {
       const body = getOperationParametersToMldev(params);
-      path10 = formatMap("{operationName}", body["_url"]);
+      path11 = formatMap("{operationName}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -69827,16 +70286,16 @@ var Operations = class extends BaseModule {
   async fetchPredictVideosOperationInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = fetchPredictOperationParametersToVertex(params);
-      path10 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
+      path11 = formatMap("{resourceName}:fetchPredictOperation", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70523,20 +70982,20 @@ var Tokens = class extends BaseModule {
   async create(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("The client.tokens.create method is only supported by the Gemini Developer API.");
     } else {
       const body = createAuthTokenParametersToMldev(this.apiClient, params);
-      path10 = formatMap("auth_tokens", body["_url"]);
+      path11 = formatMap("auth_tokens", body["_url"]);
       queryParams = body["_query"];
       delete body["config"];
       delete body["_url"];
       delete body["_query"];
       const transformedBody = convertBidiSetupToTokenSetup(body, params.config);
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(transformedBody),
         httpMethod: "POST",
@@ -70646,18 +71105,18 @@ var Documents = class extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getDocumentParametersToMldev(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70678,18 +71137,18 @@ var Documents = class extends BaseModule {
    */
   async delete(params) {
     var _a2, _b;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteDocumentParametersToMldev(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -70701,18 +71160,18 @@ var Documents = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listDocumentsParametersToMldev(params);
-      path10 = formatMap("{parent}/documents", body["_url"]);
+      path11 = formatMap("{parent}/documents", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70829,18 +71288,18 @@ var FileSearchStores = class extends BaseModule {
   async create(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createFileSearchStoreParametersToMldev(this.apiClient, params);
-      path10 = formatMap("fileSearchStores", body["_url"]);
+      path11 = formatMap("fileSearchStores", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70863,18 +71322,18 @@ var FileSearchStores = class extends BaseModule {
   async get(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = getFileSearchStoreParametersToMldev(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70895,18 +71354,18 @@ var FileSearchStores = class extends BaseModule {
    */
   async delete(params) {
     var _a2, _b;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = deleteFileSearchStoreParametersToMldev(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       await this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "DELETE",
@@ -70918,18 +71377,18 @@ var FileSearchStores = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = listFileSearchStoresParametersToMldev(params);
-      path10 = formatMap("fileSearchStores", body["_url"]);
+      path11 = formatMap("fileSearchStores", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -70949,18 +71408,18 @@ var FileSearchStores = class extends BaseModule {
   async uploadToFileSearchStoreInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = uploadToFileSearchStoreParametersToMldev(params);
-      path10 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
+      path11 = formatMap("upload/{api_version}/{file_search_store_name}:uploadToFileSearchStore", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -70988,18 +71447,18 @@ var FileSearchStores = class extends BaseModule {
   async importFile(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = importFileParametersToMldev(params);
-      path10 = formatMap("{file_search_store_name}:importFile", body["_url"]);
+      path11 = formatMap("{file_search_store_name}:importFile", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72777,16 +73236,16 @@ var Tunings = class extends BaseModule {
   async getInternal(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = getTuningJobParametersToVertex(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72807,12 +73266,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = getTuningJobParametersToMldev(params);
-      path10 = formatMap("{name}", body["_url"]);
+      path11 = formatMap("{name}", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72836,16 +73295,16 @@ var Tunings = class extends BaseModule {
   async listInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = listTuningJobsParametersToVertex(params);
-      path10 = formatMap("tuningJobs", body["_url"]);
+      path11 = formatMap("tuningJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "GET",
@@ -72884,16 +73343,16 @@ var Tunings = class extends BaseModule {
   async cancel(params) {
     var _a2, _b, _c, _d;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = cancelTuningJobParametersToVertex(params);
-      path10 = formatMap("{name}:cancel", body["_url"]);
+      path11 = formatMap("{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72916,12 +73375,12 @@ var Tunings = class extends BaseModule {
       });
     } else {
       const body = cancelTuningJobParametersToMldev(params);
-      path10 = formatMap("{name}:cancel", body["_url"]);
+      path11 = formatMap("{name}:cancel", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72947,16 +73406,16 @@ var Tunings = class extends BaseModule {
   async tuneInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = createTuningJobParametersPrivateToVertex(params, params);
-      path10 = formatMap("tuningJobs", body["_url"]);
+      path11 = formatMap("tuningJobs", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -72982,18 +73441,18 @@ var Tunings = class extends BaseModule {
   async tuneMldevInternal(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       throw new Error("This method is only supported by the Gemini Developer API.");
     } else {
       const body = createTuningJobParametersPrivateToMldev(params);
-      path10 = formatMap("tunedModels", body["_url"]);
+      path11 = formatMap("tunedModels", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -73017,16 +73476,16 @@ var Tunings = class extends BaseModule {
   async validateReward(params) {
     var _a2, _b;
     let response;
-    let path10 = "";
+    let path11 = "";
     let queryParams = {};
     if (this.apiClient.isVertexAI()) {
       const body = validateRewardParametersToVertex(params);
-      path10 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
+      path11 = formatMap("{parent}/tuningJobs:validateReinforcementTuningReward", body["_url"]);
       queryParams = body["_query"];
       delete body["_url"];
       delete body["_query"];
       response = this.apiClient.request({
-        path: path10,
+        path: path11,
         queryParams,
         body: JSON.stringify(body),
         httpMethod: "POST",
@@ -74693,6 +75152,16 @@ function matchFastPath(prompt) {
       intent: "download_windows_bundle",
       tool_name: "download_artifact",
       arguments: { target: "windows_bundle" },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?download\s+(?:the\s+)?(?:android\s+apk|apk(?:\s+file)?|android\s+app|android\s+edition|mobile\s+app|phone\s+app)[!?.]*$/i.test(
+    text
+  )) {
+    return {
+      intent: "download_android_apk",
+      tool_name: "download_artifact",
+      arguments: { target: "android_apk" },
       summary_template: "{result}"
     };
   }
@@ -77570,6 +78039,9 @@ var APPIMAGE_PATH = path5.join(DIST_LINUX_DIR, APPIMAGE_FILENAME);
 var DIST_WINDOWS_DIR = path5.join(WORKSPACE_ROOT, "dist-windows");
 var WINDOWS_BUNDLE_FILENAME = "JARVIS-MARK-LVI-Windows-Bundle.zip";
 var WINDOWS_BUNDLE_PATH = path5.join(DIST_WINDOWS_DIR, WINDOWS_BUNDLE_FILENAME);
+var DIST_ANDROID_DIR = path5.join(WORKSPACE_ROOT, "dist-android");
+var APK_FILENAME = "JARVIS-MARK-LVI.apk";
+var APK_PATH = path5.join(DIST_ANDROID_DIR, APK_FILENAME);
 function getAppImageInfo() {
   const pkgFiles = [
     "packaging/linux/AppRun",
@@ -77642,7 +78114,13 @@ function buildLinuxAppImage() {
   for (const item of copyItems) {
     const srcPath = path5.join(WORKSPACE_ROOT, item);
     if (fs6.existsSync(srcPath)) {
-      fs6.cpSync(srcPath, path5.join(shareDir, item), { recursive: true });
+      fs6.cpSync(srcPath, path5.join(shareDir, item), {
+        recursive: true,
+        filter: (src) => {
+          const norm = src.replace(/\\/g, "/");
+          return !norm.includes("packaging/android/.build") && !norm.includes("packaging/android/keystore");
+        }
+      });
     }
   }
   const mediapipeWasmSrc = path5.join(WORKSPACE_ROOT, "node_modules", "@mediapipe", "tasks-vision", "wasm");
@@ -77663,16 +78141,41 @@ function buildLinuxAppImage() {
     fs6.copyFileSync(iconSrc, path5.join(appDir, ".DirIcon"));
     fs6.copyFileSync(iconSrc, path5.join(iconDir, "jarvis.png"));
   }
-  if (!fs6.existsSync(runtimeBin)) {
-    throw new Error("Missing packaging/linux/runtime-x86_64 binary required for Type-2 ELF AppImage.");
+  if (fs6.existsSync(runtimeBin)) {
+    try {
+      execFileSync("mksquashfs", [appDir, squashTmp, "-root-owned", "-noappend", "-comp", "gzip", "-quiet"], {
+        timeout: 6e4,
+        stdio: "pipe"
+      });
+      const runtimeBytes = fs6.readFileSync(runtimeBin);
+      const squashBytes = fs6.readFileSync(squashTmp);
+      fs6.rmSync(squashTmp, { force: true });
+      fs6.writeFileSync(APPIMAGE_PATH, Buffer.concat([runtimeBytes, squashBytes]), { mode: 493 });
+      return getAppImageInfo();
+    } catch {
+      fs6.rmSync(squashTmp, { force: true });
+    }
   }
-  execFileSync("mksquashfs", [appDir, squashTmp, "-root-owned", "-noappend", "-comp", "gzip", "-quiet"], {
-    timeout: 6e4
-  });
-  const runtimeBytes = fs6.readFileSync(runtimeBin);
-  const squashBytes = fs6.readFileSync(squashTmp);
-  fs6.rmSync(squashTmp, { force: true });
-  fs6.writeFileSync(APPIMAGE_PATH, Buffer.concat([runtimeBytes, squashBytes]), { mode: 493 });
+  const tarTmp = path5.join(DIST_LINUX_DIR, "jarvis.appdir.tar.gz");
+  execFileSync("tar", ["-C", DIST_LINUX_DIR, "-czf", tarTmp, "JARVIS.AppDir"], { timeout: 6e4 });
+  const header = Buffer.from(
+    [
+      "#!/usr/bin/env bash",
+      "set -euo pipefail",
+      'EXTRACT_DIR="${TMPDIR:-/tmp}/jarvis-appimage-$$"',
+      'mkdir -p "$EXTRACT_DIR"',
+      `trap 'rm -rf "$EXTRACT_DIR"' EXIT`,
+      `ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"`,
+      'tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$EXTRACT_DIR"',
+      'exec "$EXTRACT_DIR/JARVIS.AppDir/AppRun" "$@"',
+      "__ARCHIVE_BELOW__",
+      ""
+    ].join("\n"),
+    "utf8"
+  );
+  const tarBytes = fs6.readFileSync(tarTmp);
+  fs6.rmSync(tarTmp, { force: true });
+  fs6.writeFileSync(APPIMAGE_PATH, Buffer.concat([header, tarBytes]), { mode: 493 });
   return getAppImageInfo();
 }
 function getWindowsBundleInfo() {
@@ -77736,6 +78239,9 @@ function buildWindowsBundle() {
     ".git",
     "dist-linux",
     "dist-windows",
+    "dist-android",
+    ".build",
+    "keystore",
     ".jarvis-data",
     ".playwright-cli",
     ".env",
@@ -77765,6 +78271,70 @@ function buildWindowsBundle() {
   const zipBuf = buildZipBuffer(entries);
   fs6.writeFileSync(WINDOWS_BUNDLE_PATH, zipBuf);
   return getWindowsBundleInfo();
+}
+function getAndroidApkInfo() {
+  const pkgFiles = [
+    "packaging/android/AndroidManifest.xml",
+    "packaging/android/build_apk.sh",
+    "packaging/android/assets/jarvis_mobile_shell.html",
+    "packaging/android/src/com/jarvis/marklvi/MainActivity.java",
+    "packaging/android/src/com/jarvis/marklvi/JarvisForegroundService.java",
+    "packaging/android/src/com/jarvis/marklvi/JarvisNotificationListenerService.java",
+    "packaging/android/src/com/jarvis/marklvi/JarvisFloatingOrbService.java",
+    "packaging/android/src/com/jarvis/marklvi/JarvisBootReceiver.java"
+  ].filter((f3) => fs6.existsSync(path5.join(WORKSPACE_ROOT, f3)));
+  const permissionsSummary = [
+    "Foreground Persistent Service + Boot Auto-Start + WakeLock",
+    "Notification Listener & Phone Alert Bridge (BIND_NOTIFICATION_LISTENER_SERVICE)",
+    "All-Files Storage Access (MANAGE_EXTERNAL_STORAGE) + Shared Storage",
+    "System Overlay Floating Orb (SYSTEM_ALERT_WINDOW)",
+    "Microphone, Camera, Location, Contacts, Phone Calls, Bluetooth, Battery Exemption"
+  ];
+  const baseNote = "Signed native Android .apk (API 24\u201334, v1+v2+v3 APK signature) with persistent background foreground service, boot receiver, notification listener bridge, floating overlay orb, and full storage/media permissions.";
+  if (!fs6.existsSync(APK_PATH)) {
+    return {
+      exists: false,
+      filename: APK_FILENAME,
+      path: APK_PATH,
+      size_bytes: 0,
+      sha256: "",
+      built_at: "",
+      package_name: "com.jarvis.marklvi",
+      version_name: "1.0.56",
+      min_sdk: 24,
+      target_sdk: 34,
+      permissions_summary: permissionsSummary,
+      packaging_files: pkgFiles,
+      note: baseNote
+    };
+  }
+  const st = fs6.statSync(APK_PATH);
+  const hash = crypto4.createHash("sha256").update(fs6.readFileSync(APK_PATH)).digest("hex");
+  return {
+    exists: true,
+    filename: APK_FILENAME,
+    path: APK_PATH,
+    size_bytes: st.size,
+    sha256: hash,
+    built_at: st.mtime.toISOString(),
+    package_name: "com.jarvis.marklvi",
+    version_name: "1.0.56",
+    min_sdk: 24,
+    target_sdk: 34,
+    permissions_summary: permissionsSummary,
+    packaging_files: pkgFiles,
+    note: baseNote
+  };
+}
+function buildAndroidApk() {
+  fs6.mkdirSync(DIST_ANDROID_DIR, { recursive: true });
+  const script = path5.join(WORKSPACE_ROOT, "packaging", "android", "build_apk.sh");
+  if (!fs6.existsSync(script)) {
+    throw new Error("Missing packaging/android/build_apk.sh script.");
+  }
+  fs6.chmodSync(script, 493);
+  execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
+  return getAndroidApkInfo();
 }
 
 // server/osSuite.ts
@@ -78907,7 +79477,7 @@ var BUILTIN_TOOLS = [
   },
   {
     name: "download_artifact",
-    description: "Download source code zip, Linux AppImage desktop bundle, Windows Electron bundle, or a local AI GGUF model from Hugging Face whenever the user asks JARVIS to download something.",
+    description: "Download source code zip, Linux AppImage desktop bundle, Windows Electron bundle, Android mobile APK, or a local AI GGUF model from Hugging Face whenever the user asks JARVIS to download something.",
     category: "media_audio",
     risk_tier: "T0",
     parameters: {
@@ -78915,7 +79485,7 @@ var BUILTIN_TOOLS = [
       properties: {
         target: {
           type: "string",
-          enum: ["source_code", "linux_appimage", "windows_bundle", "model"]
+          enum: ["source_code", "linux_appimage", "windows_bundle", "android_apk", "model"]
         },
         model_query: {
           type: "string",
@@ -79481,7 +80051,8 @@ Terminal=false
               downloadable_artifacts: [
                 { target: "source_code", filename: "jarvis-source-code.zip" },
                 { target: "linux_appimage", filename: APPIMAGE_FILENAME },
-                { target: "windows_bundle", filename: WINDOWS_BUNDLE_FILENAME }
+                { target: "windows_bundle", filename: WINDOWS_BUNDLE_FILENAME },
+                { target: "android_apk", filename: APK_FILENAME }
               ]
             }
           };
@@ -79643,6 +80214,21 @@ Terminal=false
                 size_bytes: info.size_bytes,
                 label: "JARVIS Windows Bundle (.zip)",
                 message: `Download started for ${info.filename}.`
+              }
+            };
+          }
+          if (rawTarget === "android_apk" || /\b(?:android|apk|phone\s*app|mobile\s*app)\b/i.test(rawTarget)) {
+            const info = fs8.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                kind: "browser_download",
+                download_url: "/api/packaging/android/download",
+                filename: info.filename,
+                size_bytes: info.size_bytes,
+                label: "JARVIS Android Mobile App (.apk)",
+                message: `Download started for ${info.filename} (Android APK with persistent background service and full permissions).`
               }
             };
           }
@@ -80372,7 +80958,7 @@ ${enabledPlugins.slice(0, 8).map((p) => `- [${p.name}]: ${p.prompt_instructions.
       `Active Interface Language: ${locale.langName}. ${locale.replyHint}`,
       "Be direct, accurate, and genuinely helpful. Answer in clear, natural spoken sentences (no decorative formatting clutter unless the user explicitly asks for code or structured lists).",
       "Execute user requests and tools directly without asking confirmation. Only ask confirmation before closing or terminating an open application.",
-      "Always use your tools for real actions instead of guessing or inventing answers: get_jarvis_settings & update_jarvis_settings to view or modify your own live settings (switch theme by exact/partial name, switch back to male or female or named voice personas, change language, mute/unmute mic, switch between auto/phone/tablet/pc layout editions, tone, orb style), download_artifact to download source code zip, Linux AppImage, Windows bundle, or Hugging Face GGUF AI models when requested, github_inspect_repo and github_read_file for GitHub repositories/files, fetch_webpage for public URLs, geocode_and_route for places/routes/weather, read_workspace_file and search_workspace_files for local codebase files, inspect_connected_folder and create_blender_3d_model for 3D assets, generate_project_hologram for 3D holograms, get_thermal_telemetry / get_battery_telemetry / get_network_status / execute_os_action for live PC telemetry, memory_remember for saving facts, and ui_mode_switch for opening Globe, Hand Tracking, 3D Studio, or Settings.",
+      "Always use your tools for real actions instead of guessing or inventing answers: get_jarvis_settings & update_jarvis_settings to view or modify your own live settings (switch theme by exact/partial name, switch back to male or female or named voice personas, change language, mute/unmute mic, switch between auto/phone/tablet/pc layout editions, tone, orb style), download_artifact to download source code zip, Linux AppImage, Windows bundle, Android APK, or Hugging Face GGUF AI models when requested, github_inspect_repo and github_read_file for GitHub repositories/files, fetch_webpage for public URLs, geocode_and_route for places/routes/weather, read_workspace_file and search_workspace_files for local codebase files, inspect_connected_folder and create_blender_3d_model for 3D assets, generate_project_hologram for 3D holograms, get_thermal_telemetry / get_battery_telemetry / get_network_status / execute_os_action for live PC telemetry, memory_remember for saving facts, and ui_mode_switch for opening Globe, Hand Tracking, 3D Studio, or Settings.",
       "",
       personality,
       "",
@@ -81666,9 +82252,683 @@ a{display:inline-block;padding:6px 10px;background:#fff;color:#09090b;text-decor
   ]);
 }
 
-// server/plugins.ts
+// server/offlineMap.ts
+var import_topojson_client = __toESM(require_topojson_client(), 1);
 import fs10 from "node:fs";
 import path8 from "node:path";
+import zlib3 from "node:zlib";
+import { createRequire } from "node:module";
+var require2 = createRequire(import.meta.url);
+var countries50m = require2("world-atlas/countries-50m.json");
+var MAP_CACHE_ROOT = path8.resolve(process.cwd(), ".jarvis-data", "map-cache");
+var GEOCODE_CACHE_PATH = path8.join(MAP_CACHE_ROOT, "geocode-cache.json");
+var TILE_SIZE = 256;
+var VALID_STYLES = /* @__PURE__ */ new Set(["satellite", "tactical", "street", "terrain"]);
+function sanitizeMapStyle(raw) {
+  const s2 = String(raw || "").trim().toLowerCase();
+  return VALID_STYLES.has(s2) ? s2 : "satellite";
+}
+function detectTileMimeType(buf) {
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    return "image/jpeg";
+  }
+  if (buf.length >= 4 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70) {
+    return "image/webp";
+  }
+  return "image/png";
+}
+function isSynthesizedTileBuffer(buf) {
+  return buf.includes(Buffer.from("jarvis-synth"));
+}
+var CRC_TABLE2 = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    }
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+function crc322(buf) {
+  let c = 4294967295;
+  for (let i2 = 0; i2 < buf.length; i2++) {
+    c = CRC_TABLE2[(c ^ buf[i2]) & 255] ^ c >>> 8;
+  }
+  return (c ^ 4294967295) >>> 0;
+}
+function makePngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  const combined = Buffer.concat([typeBuf, data]);
+  crcBuf.writeUInt32BE(crc322(combined), 0);
+  return Buffer.concat([len, combined, crcBuf]);
+}
+function encodeRgbaToPng(rgba, width, height, marker = "jarvis-synth") {
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0;
+    Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(raw, rowStart + 1);
+  }
+  const compressed = zlib3.deflateSync(raw, { level: 6 });
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const textData = Buffer.from(`Software\0${marker}`, "ascii");
+  return Buffer.concat([
+    signature,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("tEXt", textData),
+    makePngChunk("IDAT", compressed),
+    makePngChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+function latLonToTileXY(lat, lon, zoom) {
+  const z = Math.max(0, Math.min(18, Math.floor(zoom)));
+  const n = 1 << z;
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = clampedLat * Math.PI / 180;
+  const x2 = Math.max(0, Math.min(n - 1, Math.floor((lon + 180) / 360 * n)));
+  const y = Math.max(
+    0,
+    Math.min(n - 1, Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n))
+  );
+  return { x: x2, y };
+}
+function tileXToLon(x2, n) {
+  return x2 / n * 360 - 180;
+}
+function tileYToLat(y, n) {
+  const r2 = Math.PI - 2 * Math.PI * y / n;
+  return 180 / Math.PI * Math.atan(Math.sinh(r2));
+}
+function latToMercatorYFrac(lat, z) {
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const rad = clamped * Math.PI / 180;
+  const n = 1 << z;
+  return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
+}
+function lonToMercatorXFrac(lon, z) {
+  return (lon + 180) / 360 * (1 << z);
+}
+var cachedVectorIndex = null;
+function unwrapLonRing(raw) {
+  if (!raw || raw.length < 3) return null;
+  const coords = [];
+  let prevLon = raw[0][0];
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let sumAbsLat = 0;
+  for (let i2 = 0; i2 < raw.length; i2++) {
+    let lon = raw[i2][0];
+    const lat = raw[i2][1];
+    if (i2 > 0) {
+      while (lon - prevLon > 180) lon -= 360;
+      while (lon - prevLon < -180) lon += 360;
+    }
+    prevLon = lon;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    sumAbsLat += Math.abs(lat);
+    coords.push([lon, lat]);
+  }
+  if (Math.abs(coords[coords.length - 1][0] - coords[0][0]) > 180 && sumAbsLat / coords.length > 89.2) {
+    return null;
+  }
+  return { coords, minLon, maxLon, minLat, maxLat };
+}
+function pointInRing(lon, lat, ring) {
+  if (lat < ring.minLat || lat > ring.maxLat) return false;
+  const testLons = ring.maxLon > 180 ? [lon, lon + 360] : ring.minLon < -180 ? [lon, lon - 360] : [lon];
+  for (const tl of testLons) {
+    if (tl < ring.minLon || tl > ring.maxLon) continue;
+    let inside = false;
+    const pts = ring.coords;
+    for (let i2 = 0, j = pts.length - 1; i2 < pts.length; j = i2++) {
+      const xi = pts[i2][0];
+      const yi = pts[i2][1];
+      const xj = pts[j][0];
+      const yj = pts[j][1];
+      const intersect = yi > lat !== yj > lat && tl < (xj - xi) * (lat - yi) / (yj - yi || 1e-12) + xi;
+      if (intersect) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+function getVectorIndex() {
+  if (cachedVectorIndex) return cachedVectorIndex;
+  const landGeo = (0, import_topojson_client.feature)(countries50m, countries50m.objects.land);
+  const countryBorders = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.countries, (a, b) => a !== b);
+  const coastlines = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.land);
+  const polygons = [];
+  const pushPoly = (ringsRaw) => {
+    const outer = unwrapLonRing(ringsRaw[0]);
+    if (!outer) return;
+    const holes = [];
+    for (let i2 = 1; i2 < ringsRaw.length; i2++) {
+      const hr = unwrapLonRing(ringsRaw[i2]);
+      if (hr) holes.push(hr);
+    }
+    polygons.push({
+      outer,
+      holes,
+      minLon: outer.minLon,
+      maxLon: outer.maxLon,
+      minLat: outer.minLat,
+      maxLat: outer.maxLat
+    });
+  };
+  if (landGeo.type === "FeatureCollection") {
+    for (const f3 of landGeo.features) {
+      const g = f3.geometry;
+      if (!g) continue;
+      if (g.type === "Polygon") {
+        pushPoly(g.coordinates);
+      } else if (g.type === "MultiPolygon") {
+        for (const poly of g.coordinates) pushPoly(poly);
+      }
+    }
+  }
+  const extractSegments = (lines) => {
+    const segs = [];
+    for (const line of lines) {
+      for (let i2 = 1; i2 < line.length; i2++) {
+        const [lon0, lat0] = line[i2 - 1];
+        const [lon1, lat1] = line[i2];
+        if (Math.abs(lon1 - lon0) > 180) continue;
+        segs.push([lon0, lat0, lon1, lat1]);
+      }
+    }
+    return segs;
+  };
+  cachedVectorIndex = {
+    polygons,
+    coastSegments: extractSegments(coastlines.coordinates),
+    borderSegments: extractSegments(countryBorders.coordinates)
+  };
+  return cachedVectorIndex;
+}
+function hash2(x2, y) {
+  const n = Math.sin(x2 * 127.1 + y * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+function fbm2(x2, y, octaves = 3) {
+  let value = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let i2 = 0; i2 < octaves; i2++) {
+    const xi = Math.floor(x2 * freq);
+    const yi = Math.floor(y * freq);
+    const xf = x2 * freq - xi;
+    const yf = y * freq - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const a = hash2(xi, yi);
+    const b = hash2(xi + 1, yi);
+    const c = hash2(xi, yi + 1);
+    const d = hash2(xi + 1, yi + 1);
+    value += (a + (b - a) * u + (c + (d - c) * u - (a + (b - a) * u)) * v) * amp;
+    freq *= 2.02;
+    amp *= 0.5;
+  }
+  return value;
+}
+function drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, alpha) {
+  let ix0 = Math.round(x0);
+  let iy0 = Math.round(y0);
+  const ix1 = Math.round(x1);
+  const iy1 = Math.round(y1);
+  const dx = Math.abs(ix1 - ix0);
+  const dy = Math.abs(iy1 - iy0);
+  const sx = ix0 < ix1 ? 1 : -1;
+  const sy = iy0 < iy1 ? 1 : -1;
+  let err = dx - dy;
+  for (let steps = 0; steps < 600; steps++) {
+    if (ix0 >= 0 && ix0 < TILE_SIZE && iy0 >= 0 && iy0 < TILE_SIZE) {
+      const idx = (iy0 * TILE_SIZE + ix0) * 4;
+      rgba[idx] = Math.round(rgba[idx] * (1 - alpha) + r2 * alpha);
+      rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - alpha) + g * alpha);
+      rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - alpha) + b * alpha);
+    }
+    if (ix0 === ix1 && iy0 === iy1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      ix0 += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      iy0 += sy;
+    }
+  }
+}
+function synthesizeOfflineMapTilePng(style, z, x2, y) {
+  const safeZ = Math.max(0, Math.min(18, Math.floor(z)));
+  const n = 1 << safeZ;
+  const normX = (Math.floor(x2) % n + n) % n;
+  const clampY = Math.max(0, Math.min(n - 1, Math.floor(y)));
+  const lonMin = tileXToLon(normX, n);
+  const lonMax = tileXToLon(normX + 1, n);
+  const latMax = tileYToLat(clampY, n);
+  const latMin = tileYToLat(clampY + 1, n);
+  const vec = getVectorIndex();
+  const tilePolys = vec.polygons.filter((p) => {
+    if (p.maxLat < latMin || p.minLat > latMax) return false;
+    if (p.maxLon >= lonMin && p.minLon <= lonMax) return true;
+    if (p.maxLon > 180 && p.maxLon - 360 >= lonMin && p.minLon - 360 <= lonMax) return true;
+    if (p.minLon < -180 && p.maxLon + 360 >= lonMin && p.minLon + 360 <= lonMax) return true;
+    return false;
+  });
+  const GRID = 64;
+  const STEP = TILE_SIZE / GRID;
+  const landGrid = new Float32Array((GRID + 1) * (GRID + 1));
+  for (let gy = 0; gy <= GRID; gy++) {
+    const py = gy * STEP;
+    const ty = clampY + py / TILE_SIZE;
+    const lat = tileYToLat(ty, n);
+    for (let gx = 0; gx <= GRID; gx++) {
+      const px = gx * STEP;
+      const lon = tileXToLon(normX + px / TILE_SIZE, n);
+      let isLand = false;
+      for (const poly of tilePolys) {
+        if (pointInRing(lon, lat, poly.outer)) {
+          let inHole = false;
+          for (const hole of poly.holes) {
+            if (pointInRing(lon, lat, hole)) {
+              inHole = true;
+              break;
+            }
+          }
+          if (!inHole) {
+            isLand = true;
+            break;
+          }
+        }
+      }
+      landGrid[gy * (GRID + 1) + gx] = isLand ? 1 : 0;
+    }
+  }
+  const rgba = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+  const fineFreqScale = Math.min(26, 0.25 * Math.pow(1.42, safeZ));
+  for (let py = 0; py < TILE_SIZE; py++) {
+    const ty = clampY + py / TILE_SIZE;
+    const lat = tileYToLat(ty, n);
+    const absLat = Math.abs(lat);
+    const gyF = py / STEP;
+    const gy0 = Math.min(GRID - 1, Math.floor(gyF));
+    const fy = gyF - gy0;
+    for (let px = 0; px < TILE_SIZE; px++) {
+      const lon = tileXToLon(normX + px / TILE_SIZE, n);
+      const gxF = px / STEP;
+      const gx0 = Math.min(GRID - 1, Math.floor(gxF));
+      const fx = gxF - gx0;
+      const l00 = landGrid[gy0 * (GRID + 1) + gx0];
+      const l10 = landGrid[gy0 * (GRID + 1) + gx0 + 1];
+      const l01 = landGrid[(gy0 + 1) * (GRID + 1) + gx0];
+      const l11 = landGrid[(gy0 + 1) * (GRID + 1) + gx0 + 1];
+      const landMix = (l00 * (1 - fx) + l10 * fx) * (1 - fy) + (l01 * (1 - fx) + l11 * fx) * fy;
+      const isLand = landMix >= 0.45;
+      const shelf = 1 - Math.abs(landMix - 0.5) * 1.4;
+      const nMacro = fbm2((lon + 180) * 0.055, (lat + 90) * 0.055, 3);
+      const nFine = fbm2((lon + 180) * fineFreqScale * 0.45, (lat + 90) * fineFreqScale * 0.45, 2);
+      const nMicro = safeZ >= 6 ? fbm2((lon + 180) * fineFreqScale * 2.2, (lat + 90) * fineFreqScale * 2.2, 2) : 0.5;
+      let r2 = 0;
+      let g = 0;
+      let b = 0;
+      if (style === "tactical") {
+        if (!isLand) {
+          r2 = 6 + shelf * 5;
+          g = 8 + shelf * 7;
+          b = 11 + shelf * 9;
+        } else {
+          const ridge = Math.max(0, nFine - 0.45) * 28;
+          r2 = 22 + nMacro * 12 + ridge * 0.6;
+          g = 25 + nMacro * 14 + ridge * 0.7;
+          b = 30 + nMacro * 16 + ridge * 0.8;
+        }
+      } else if (style === "street") {
+        if (!isLand) {
+          r2 = 22 + nFine * 8;
+          g = 46 + nFine * 12;
+          b = 76 + nFine * 14;
+        } else {
+          r2 = 212 + (nFine - 0.5) * 16;
+          g = 215 + (nFine - 0.5) * 14;
+          b = 204 + (nFine - 0.5) * 14;
+        }
+      } else if (style === "terrain") {
+        if (!isLand) {
+          r2 = 16 + shelf * 14;
+          g = 48 + shelf * 28;
+          b = 84 + shelf * 32;
+        } else {
+          const elev = nMacro * 0.55 + nFine * 0.35 + (nMicro - 0.5) * 0.2;
+          r2 = 78 + elev * 95;
+          g = 118 + elev * 52;
+          b = 72 + elev * 55;
+          if (elev > 0.68) {
+            r2 += 48;
+            g += 46;
+            b += 46;
+          }
+        }
+      } else {
+        if (!isLand) {
+          const shallow = Math.pow(Math.max(0, 1 - Math.abs(landMix) * 0.8) * shelf, 1.15);
+          const bathy = (nMacro - 0.5) * 14 + (nFine - 0.5) * 8 + (nMicro - 0.5) * 5;
+          r2 = 9 + shallow * 22 + bathy * 0.25;
+          g = 30 + shallow * 52 + bathy * 0.45;
+          b = 64 + shallow * 56 + bathy * 0.68;
+          if (absLat > 77 + nMacro * 5) {
+            const ice = Math.min(1, (absLat - 77) / 6);
+            r2 = r2 * (1 - ice) + 218 * ice;
+            g = g * (1 - ice) + 228 * ice;
+            b = b * (1 - ice) + 238 * ice;
+          }
+        } else {
+          const subtropical = Math.exp(-Math.pow((absLat - 23) / 11, 2));
+          const polar = Math.max(0, Math.min(1, (absLat - 65 + (nMacro - 0.5) * 8) / 10));
+          const arid = Math.max(0, Math.min(1, subtropical * (0.4 + nMacro * 0.8)));
+          const ridge = Math.max(0, (nFine * 0.62 + nMacro * 0.38 - 0.5) * 2.15);
+          const micro = (nMicro - 0.5) * 22;
+          r2 = 40 + nFine * 28 + ridge * 34 + micro * 0.8;
+          g = 80 + nMacro * 24 + nFine * 20 + ridge * 18 + micro;
+          b = 44 + nFine * 14 + ridge * 18 + micro * 0.7;
+          const tropic = Math.exp(-Math.pow(lat / 14, 2)) * (1 - arid);
+          r2 = r2 * (1 - tropic) + (26 + nFine * 18 + micro * 0.5) * tropic;
+          g = g * (1 - tropic) + (74 + nMacro * 24 + micro * 0.8) * tropic;
+          b = b * (1 - tropic) + (32 + nFine * 12 + micro * 0.4) * tropic;
+          r2 = r2 * (1 - arid) + (166 + nFine * 26 + micro * 0.7) * arid;
+          g = g * (1 - arid) + (140 + nFine * 18 + micro * 0.6) * arid;
+          b = b * (1 - arid) + (96 + nFine * 14 + micro * 0.5) * arid;
+          if (ridge > 0.3) {
+            const alpine = Math.min(1, (ridge - 0.3) * 1.4);
+            r2 = r2 * (1 - alpine) + (180 + nFine * 30) * alpine;
+            g = g * (1 - alpine) + (178 + nFine * 30) * alpine;
+            b = b * (1 - alpine) + (178 + nFine * 30) * alpine;
+          }
+          if (polar > 0) {
+            r2 = r2 * (1 - polar) + (224 + nFine * 16) * polar;
+            g = g * (1 - polar) + (232 + nFine * 14) * polar;
+            b = b * (1 - polar) + (240 + nFine * 12) * polar;
+          }
+        }
+      }
+      const idx = (py * TILE_SIZE + px) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r2)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      rgba[idx + 3] = 255;
+    }
+  }
+  const toPx = (lon, lat) => [
+    (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
+    (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
+  ];
+  const pad = Math.max(1.5, (lonMax - lonMin) * 0.15);
+  const drawSegList = (segs, r2, g, b, a) => {
+    for (const [lo0, la0, lo1, la1] of segs) {
+      if (Math.max(lo0, lo1) < lonMin - pad || Math.min(lo0, lo1) > lonMax + pad) continue;
+      if (Math.max(la0, la1) < latMin - pad || Math.min(la0, la1) > latMax + pad) continue;
+      const [x0, y0] = toPx(lo0, la0);
+      const [x1, y1] = toPx(lo1, la1);
+      drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, a);
+    }
+  };
+  if (style === "tactical") {
+    drawSegList(vec.borderSegments, 148, 163, 184, 0.35);
+    drawSegList(vec.coastSegments, 226, 232, 240, 0.55);
+  } else if (style === "street") {
+    drawSegList(vec.borderSegments, 120, 120, 130, 0.55);
+    drawSegList(vec.coastSegments, 71, 85, 105, 0.72);
+  } else {
+    drawSegList(vec.borderSegments, 255, 255, 255, 0.32);
+    drawSegList(vec.coastSegments, 210, 238, 255, 0.42);
+  }
+  if (safeZ >= 10 && (style === "street" || style === "tactical")) {
+    const gridPx = style === "street" ? 32 : 64;
+    const col = style === "street" ? [255, 246, 214, 0.45] : [180, 215, 235, 0.12];
+    for (let g = gridPx; g < TILE_SIZE; g += gridPx) {
+      drawTileLine(rgba, g, 0, g, TILE_SIZE - 1, col[0], col[1], col[2], col[3]);
+      drawTileLine(rgba, 0, g, TILE_SIZE - 1, g, col[0], col[1], col[2], col[3]);
+    }
+  }
+  return encodeRgbaToPng(rgba, TILE_SIZE, TILE_SIZE, "jarvis-synth");
+}
+function getUpstreamTileUrl(style, z, x2, y) {
+  switch (style) {
+    case "tactical":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x2}`;
+    case "street":
+      return `https://tile.openstreetmap.org/${z}/${x2}/${y}.png`;
+    case "terrain":
+      return `https://tile.opentopomap.org/${z}/${x2}/${y}.png`;
+    case "satellite":
+    default:
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x2}`;
+  }
+}
+async function getOrRenderMapTile(opts) {
+  const style = sanitizeMapStyle(opts.style);
+  const z = Math.max(0, Math.min(18, Math.floor(opts.z)));
+  const n = 1 << z;
+  const x2 = (Math.floor(opts.x) % n + n) % n;
+  const y = Math.max(0, Math.min(n - 1, Math.floor(opts.y)));
+  const tilePath = path8.join(MAP_CACHE_ROOT, style, String(z), String(x2), `${y}.png`);
+  let existingDiskBuf = null;
+  if (fs10.existsSync(tilePath)) {
+    try {
+      const buf = fs10.readFileSync(tilePath);
+      if (buf.length > 64) {
+        if (!opts.upgradeSynthesizedOnline || !isSynthesizedTileBuffer(buf)) {
+          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
+        }
+        existingDiskBuf = buf;
+      }
+    } catch {
+      existingDiskBuf = null;
+    }
+  }
+  if (opts.allowOnlineFetch) {
+    try {
+      const url = getUpstreamTileUrl(style, z, x2, y);
+      const resp = await fetch(url, {
+        headers: {
+          "User-Agent": "JARVIS-MARK-LVI-OfflineMap/1.0",
+          Accept: "image/png,image/jpeg,image/webp,*/*"
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (resp.ok) {
+        const arr = await resp.arrayBuffer();
+        const buf = Buffer.from(arr);
+        if (buf.length > 100) {
+          fs10.mkdirSync(path8.dirname(tilePath), { recursive: true });
+          fs10.writeFileSync(tilePath, buf);
+          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
+        }
+      }
+    } catch {
+    }
+  }
+  if (existingDiskBuf) {
+    return { buffer: existingDiskBuf, mimeType: detectTileMimeType(existingDiskBuf), source: "disk_cache" };
+  }
+  const synth = synthesizeOfflineMapTilePng(style, z, x2, y);
+  try {
+    fs10.mkdirSync(path8.dirname(tilePath), { recursive: true });
+    fs10.writeFileSync(tilePath, synth);
+  } catch {
+  }
+  return { buffer: synth, mimeType: "image/png", source: "offline_synth" };
+}
+async function precacheSatelliteArea(opts) {
+  const style = sanitizeMapStyle(opts.style || "satellite");
+  const minZoom = Math.max(0, Math.min(16, opts.minZoom ?? 3));
+  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 11));
+  const radius = Math.max(0, Math.min(4, opts.radiusTiles ?? 2));
+  const coords = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addCoord = (z, x2, y) => {
+    const n = 1 << z;
+    const nx = (x2 % n + n) % n;
+    if (y < 0 || y >= n) return;
+    const key = `${z}/${nx}/${y}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      coords.push({ z, x: nx, y });
+    }
+  };
+  if (opts.includeGlobalBase) {
+    for (let z = 0; z <= 2; z++) {
+      const n = 1 << z;
+      for (let x2 = 0; x2 < n; x2++) {
+        for (let y = 0; y < n; y++) {
+          addCoord(z, x2, y);
+        }
+      }
+    }
+  }
+  for (let z = minZoom; z <= maxZoom; z++) {
+    const center = latLonToTileXY(opts.lat, opts.lon, z);
+    const r2 = z <= 4 ? Math.min(radius, 1) : radius;
+    for (let dx = -r2; dx <= r2; dx++) {
+      for (let dy = -r2; dy <= r2; dy++) {
+        addCoord(z, center.x + dx, center.y + dy);
+      }
+    }
+  }
+  let upstreamCached = 0;
+  let diskHits = 0;
+  let offlineSynthesized = 0;
+  const CONCURRENCY = opts.allowOnlineFetch ? 6 : 2;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < coords.length) {
+      const item = coords[cursor++];
+      const res = await getOrRenderMapTile({
+        style,
+        z: item.z,
+        x: item.x,
+        y: item.y,
+        allowOnlineFetch: opts.allowOnlineFetch,
+        upgradeSynthesizedOnline: opts.allowOnlineFetch
+      });
+      if (res.source === "upstream_cached") upstreamCached += 1;
+      else if (res.source === "disk_cache") diskHits += 1;
+      else offlineSynthesized += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, coords.length)) }, () => worker()));
+  return {
+    totalTiles: coords.length,
+    upstreamCached,
+    diskHits,
+    offlineSynthesized
+  };
+}
+function getMapCacheStats() {
+  let cachedTiles = 0;
+  let satelliteTiles = 0;
+  let totalBytes = 0;
+  const walk = (dir, isSat) => {
+    if (!fs10.existsSync(dir)) return;
+    for (const ent of fs10.readdirSync(dir, { withFileTypes: true })) {
+      const full = path8.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, isSat || ent.name === "satellite");
+      } else if (ent.isFile() && ent.name.endsWith(".png")) {
+        cachedTiles += 1;
+        if (isSat) satelliteTiles += 1;
+        try {
+          totalBytes += fs10.statSync(full).size;
+        } catch {
+        }
+      }
+    }
+  };
+  walk(MAP_CACHE_ROOT, false);
+  const globalBaseReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
+  return {
+    cacheDir: MAP_CACHE_ROOT,
+    cachedTiles,
+    satelliteTiles,
+    totalBytes,
+    globalBaseReady
+  };
+}
+function readGeocodeCache() {
+  try {
+    if (fs10.existsSync(GEOCODE_CACHE_PATH)) {
+      const raw = JSON.parse(fs10.readFileSync(GEOCODE_CACHE_PATH, "utf8"));
+      return {
+        searches: raw.searches && typeof raw.searches === "object" ? raw.searches : {},
+        reverses: raw.reverses && typeof raw.reverses === "object" ? raw.reverses : {}
+      };
+    }
+  } catch {
+  }
+  return { searches: {}, reverses: {} };
+}
+function writeGeocodeCache(cache) {
+  try {
+    fs10.mkdirSync(path8.dirname(GEOCODE_CACHE_PATH), { recursive: true });
+    fs10.writeFileSync(GEOCODE_CACHE_PATH, JSON.stringify(cache, null, 2));
+  } catch {
+  }
+}
+function getCachedGeocodeSearch(query) {
+  const key = query.trim().toLowerCase();
+  if (!key) return null;
+  const cache = readGeocodeCache();
+  return cache.searches[key] || null;
+}
+function saveCachedGeocodeSearch(query, results) {
+  const key = query.trim().toLowerCase();
+  if (!key || !results.length) return;
+  const cache = readGeocodeCache();
+  cache.searches[key] = results.slice(0, 8);
+  const keys = Object.keys(cache.searches);
+  if (keys.length > 200) {
+    delete cache.searches[keys[0]];
+  }
+  writeGeocodeCache(cache);
+}
+function getCachedGeocodeReverse(lat, lon) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const cache = readGeocodeCache();
+  return cache.reverses[key] || null;
+}
+function saveCachedGeocodeReverse(lat, lon, place) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const cache = readGeocodeCache();
+  cache.reverses[key] = place;
+  const keys = Object.keys(cache.reverses);
+  if (keys.length > 400) {
+    delete cache.reverses[keys[0]];
+  }
+  writeGeocodeCache(cache);
+}
+
+// server/plugins.ts
+import fs11 from "node:fs";
+import path9 from "node:path";
 var ALLOWED_MCP_COMMANDS = /* @__PURE__ */ new Set(["node", "npx", "python3", "python", "uvx"]);
 function sanitizeSegment(raw, fallback) {
   const cleaned = raw.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/\.{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 64);
@@ -81714,7 +82974,7 @@ function extractPluginMetadataFromFiles(files) {
   const rootHint = firstParts.length > 1 ? firstParts[0] : (firstParts[0] || "custom-plugin").replace(/\.[a-z0-9]+$/i, "");
   for (const f3 of files) {
     const norm = f3.relPath.replace(/\\/g, "/").replace(/^\/+/, "");
-    const base = path8.basename(norm);
+    const base = path9.basename(norm);
     const lowerBase = base.toLowerCase();
     const content = String(f3.content || "");
     if (norm.endsWith(".claude-plugin/plugin.json") || lowerBase === "plugin.json") {
@@ -81769,7 +83029,7 @@ function extractPluginMetadataFromFiles(files) {
       const { meta, body } = parseFrontmatter(content);
       if (!name && meta.name) name = meta.name;
       if (!description && meta.description) description = meta.description;
-      const skillTitle = meta.name || path8.basename(path8.dirname(norm)) || base;
+      const skillTitle = meta.name || path9.basename(path9.dirname(norm)) || base;
       if (body) {
         instructionBlocks.push(`Skill [${skillTitle}]:
 ${body.slice(0, 2200)}`);
@@ -81829,25 +83089,25 @@ function installDroppedPlugin(rawFiles, storage, mcp) {
     throw new Error("Plugin bundle exceeds 2 MB import limit.");
   }
   const meta = extractPluginMetadataFromFiles(rawFiles);
-  const pluginsRoot = path8.resolve(PLUGINS_DIR);
-  fs10.mkdirSync(pluginsRoot, { recursive: true });
-  const pluginDir = path8.resolve(pluginsRoot, meta.suggestedId);
-  if (!pluginDir.startsWith(pluginsRoot + path8.sep)) {
+  const pluginsRoot = path9.resolve(PLUGINS_DIR);
+  fs11.mkdirSync(pluginsRoot, { recursive: true });
+  const pluginDir = path9.resolve(pluginsRoot, meta.suggestedId);
+  if (!pluginDir.startsWith(pluginsRoot + path9.sep)) {
     throw new Error("Invalid plugin directory path.");
   }
-  fs10.mkdirSync(pluginDir, { recursive: true });
+  fs11.mkdirSync(pluginDir, { recursive: true });
   const storedFiles = [];
   for (const file of rawFiles) {
     const cleanRel = String(file.relPath || "").replace(/\\/g, "/").replace(/^\/+/, "").trim();
     if (!cleanRel || cleanRel.includes("..") || cleanRel.includes("\0")) {
       continue;
     }
-    const dest = path8.resolve(pluginDir, cleanRel);
-    if (!dest.startsWith(pluginDir + path8.sep)) {
+    const dest = path9.resolve(pluginDir, cleanRel);
+    if (!dest.startsWith(pluginDir + path9.sep)) {
       continue;
     }
-    fs10.mkdirSync(path8.dirname(dest), { recursive: true });
-    fs10.writeFileSync(dest, String(file.content || ""), "utf8");
+    fs11.mkdirSync(path9.dirname(dest), { recursive: true });
+    fs11.writeFileSync(dest, String(file.content || ""), "utf8");
     storedFiles.push(cleanRel);
   }
   const registeredMcp = [];
@@ -82000,15 +83260,15 @@ function validateModelDownloadUrl(rawUrl) {
 async function startServer() {
   const app = (0, import_express.default)();
   app.use(import_express.default.json({ limit: "16mb" }));
-  const mediapipeNodeWasm = path9.resolve(process.cwd(), "node_modules/@mediapipe/tasks-vision/wasm");
-  const mediapipeDistWasm = path9.resolve(process.cwd(), "dist/wasm/mediapipe");
-  const mediapipePublicWasm = path9.resolve(process.cwd(), "public/wasm/mediapipe");
-  const mediapipeWasmDir = fs11.existsSync(mediapipeNodeWasm) ? mediapipeNodeWasm : fs11.existsSync(mediapipeDistWasm) ? mediapipeDistWasm : mediapipePublicWasm;
-  if (fs11.existsSync(mediapipeWasmDir)) {
+  const mediapipeNodeWasm = path10.resolve(process.cwd(), "node_modules/@mediapipe/tasks-vision/wasm");
+  const mediapipeDistWasm = path10.resolve(process.cwd(), "dist/wasm/mediapipe");
+  const mediapipePublicWasm = path10.resolve(process.cwd(), "public/wasm/mediapipe");
+  const mediapipeWasmDir = fs12.existsSync(mediapipeNodeWasm) ? mediapipeNodeWasm : fs12.existsSync(mediapipeDistWasm) ? mediapipeDistWasm : mediapipePublicWasm;
+  if (fs12.existsSync(mediapipeWasmDir)) {
     app.use("/wasm/mediapipe", import_express.default.static(mediapipeWasmDir));
   }
-  const publicModelsDir = fs11.existsSync(path9.resolve(process.cwd(), "public/models")) ? path9.resolve(process.cwd(), "public/models") : path9.resolve(process.cwd(), "dist/models");
-  if (fs11.existsSync(publicModelsDir)) {
+  const publicModelsDir = fs12.existsSync(path10.resolve(process.cwd(), "public/models")) ? path10.resolve(process.cwd(), "public/models") : path10.resolve(process.cwd(), "dist/models");
+  if (fs12.existsSync(publicModelsDir)) {
     app.use("/models", import_express.default.static(publicModelsDir));
   }
   const storage = new JarvisStorage();
@@ -82323,8 +83583,8 @@ async function startServer() {
           append = false;
         }
       }
-      fs11.mkdirSync(path9.dirname(job.destination), { recursive: true });
-      const outStream = fs11.createWriteStream(job.destination, { flags: append ? "a" : "w" });
+      fs12.mkdirSync(path10.dirname(job.destination), { recursive: true });
+      const outStream = fs12.createWriteStream(job.destination, { flags: append ? "a" : "w" });
       const reader = response.body.getReader();
       while (true) {
         const { done, value } = await reader.read();
@@ -82340,13 +83600,13 @@ async function startServer() {
       await new Promise((resolve) => outStream.end(() => resolve()));
       const hash = crypto8.createHash("sha256");
       await new Promise((resolve, reject) => {
-        const rs = fs11.createReadStream(job.destination);
+        const rs = fs12.createReadStream(job.destination);
         rs.on("data", (chunk) => hash.update(chunk));
         rs.on("end", () => resolve());
         rs.on("error", reject);
       });
       job.sha256 = hash.digest("hex");
-      job.verified = fs11.existsSync(job.destination) && fs11.statSync(job.destination).size > 0;
+      job.verified = fs12.existsSync(job.destination) && fs12.statSync(job.destination).size > 0;
       job.progress_pct = 100;
       job.status = "completed";
       if (job.verified) {
@@ -82424,7 +83684,7 @@ async function startServer() {
     }
     const validUrl = validateModelDownloadUrl(matchedUrl);
     const safeName = matchedFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const dest = path9.join(MODELS_DIR, safeName);
+    const dest = path10.join(MODELS_DIR, safeName);
     const job = {
       id: crypto8.randomUUID(),
       filename: safeName,
@@ -82613,10 +83873,10 @@ async function startServer() {
     const safeId = rawId.replace(/[^a-zA-Z0-9._-]/g, "");
     storage.deletePlugin(rawId);
     if (safeId) {
-      const root = path9.resolve(PLUGINS_DIR);
-      const target = path9.resolve(root, safeId);
-      if (target.startsWith(root + path9.sep) && fs11.existsSync(target)) {
-        fs11.rmSync(target, { recursive: true, force: true });
+      const root = path10.resolve(PLUGINS_DIR);
+      const target = path10.resolve(root, safeId);
+      if (target.startsWith(root + path10.sep) && fs12.existsSync(target)) {
+        fs12.rmSync(target, { recursive: true, force: true });
       }
     }
     res.json({ plugins: storage.listPlugins() });
@@ -82650,8 +83910,8 @@ async function startServer() {
     res.json(out.data);
   });
   app.get("/api/workspace/backups", (_req, res) => {
-    const files = fs11.existsSync(BACKUPS_DIR) ? fs11.readdirSync(BACKUPS_DIR).map((f3) => {
-      const st = fs11.statSync(path9.join(BACKUPS_DIR, f3));
+    const files = fs12.existsSync(BACKUPS_DIR) ? fs12.readdirSync(BACKUPS_DIR).map((f3) => {
+      const st = fs12.statSync(path10.join(BACKUPS_DIR, f3));
       return { filename: f3, size_bytes: st.size, mtime: st.mtime.toISOString() };
     }) : [];
     res.json({ backups: files.sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 30) });
@@ -83001,9 +84261,9 @@ async function startServer() {
     }
   });
   app.get("/api/models/downloads", (_req, res) => {
-    const localFiles = fs11.existsSync(MODELS_DIR) ? fs11.readdirSync(MODELS_DIR).map((f3) => {
-      const st = fs11.statSync(path9.join(MODELS_DIR, f3));
-      return { filename: f3, size_bytes: st.size, path: path9.join(MODELS_DIR, f3) };
+    const localFiles = fs12.existsSync(MODELS_DIR) ? fs12.readdirSync(MODELS_DIR).map((f3) => {
+      const st = fs12.statSync(path10.join(MODELS_DIR, f3));
+      return { filename: f3, size_bytes: st.size, path: path10.join(MODELS_DIR, f3) };
     }) : [];
     res.json({ jobs: Array.from(downloadJobs.values()), local_models: localFiles, models_dir: MODELS_DIR });
   });
@@ -83011,11 +84271,11 @@ async function startServer() {
     const { url = "", filename = "" } = req.body || {};
     try {
       const validUrl = validateModelDownloadUrl(url);
-      const safeName = (filename || path9.basename(validUrl.pathname) || "model.gguf").replace(
+      const safeName = (filename || path10.basename(validUrl.pathname) || "model.gguf").replace(
         /[^a-zA-Z0-9._-]/g,
         "_"
       );
-      const dest = path9.join(MODELS_DIR, safeName);
+      const dest = path10.join(MODELS_DIR, safeName);
       const job = {
         id: crypto8.randomUUID(),
         filename: safeName,
@@ -83115,7 +84375,7 @@ async function startServer() {
         const root = resolveSafeConnectedFolder(cfg.ui.connected_folder);
         full = resolveSafeConnectedFile(root, rel);
       }
-      if (!fs11.existsSync(full) || !fs11.statSync(full).isFile()) {
+      if (!fs12.existsSync(full) || !fs12.statSync(full).isFile()) {
         res.status(404).json({ error: "File not found." });
         return;
       }
@@ -83130,11 +84390,11 @@ async function startServer() {
     try {
       const root = resolveSafeConnectedFolder(cfg.ui.connected_folder);
       const full = resolveSafeConnectedFile(root, rel);
-      const fd = fs11.openSync(full, "r");
-      const size = fs11.statSync(full).size;
+      const fd = fs12.openSync(full, "r");
+      const size = fs12.statSync(full).size;
       const buf = Buffer.alloc(Math.min(size, 131072));
-      fs11.readSync(fd, buf, 0, buf.length, 0);
-      fs11.closeSync(fd);
+      fs12.readSync(fd, buf, 0, buf.length, 0);
+      fs12.closeSync(fd);
       res.json({ info: parseBlendHeaderAndBlocks(new Uint8Array(buf)), path: full, size_bytes: size });
     } catch (err) {
       res.status(400).json({ error: String(err) });
@@ -83297,28 +84557,28 @@ async function startServer() {
       return;
     }
     const wavRms = mimeType.includes("wav") ? computeWavPcmRms(decodedBuf) : null;
-    const minGate = manual ? 6e-6 : 2e-5;
+    const minGate = manual ? 3e-6 : 8e-6;
     if (wavRms !== null && wavRms < minGate) {
       res.json({ text: "", empty: true, model: "vad-silence-gate" });
       return;
     }
     let finalMimeType = mimeType;
     let audioBase64 = rawAudioBase64;
-    if (wavRms !== null && wavRms < 0.15) {
+    if (wavRms !== null && wavRms < 0.18) {
       audioBase64 = normalizeQuietWavBuffer(decodedBuf).toString("base64");
     } else if (!mimeType.includes("wav")) {
       try {
         const tmpIn = `/tmp/jarvis-stt-${crypto8.randomUUID()}.bin`;
         const tmpOut = `/tmp/jarvis-stt-${crypto8.randomUUID()}.wav`;
-        fs11.writeFileSync(tmpIn, decodedBuf);
+        fs12.writeFileSync(tmpIn, decodedBuf);
         execFileSync4(
           "ffmpeg",
           ["-y", "-loglevel", "error", "-i", tmpIn, "-ac", "1", "-ar", "16000", "-f", "wav", tmpOut],
           { timeout: 3500 }
         );
-        const wavBuf = fs11.readFileSync(tmpOut);
-        fs11.rmSync(tmpIn, { force: true });
-        fs11.rmSync(tmpOut, { force: true });
+        const wavBuf = fs12.readFileSync(tmpOut);
+        fs12.rmSync(tmpIn, { force: true });
+        fs12.rmSync(tmpOut, { force: true });
         if (wavBuf.length > 64) {
           audioBase64 = normalizeQuietWavBuffer(wavBuf).toString("base64");
           finalMimeType = "audio/wav";
@@ -83404,6 +84664,9 @@ async function startServer() {
           transcript = "";
         }
         transcript = transcript.replace(/\[(?:silence|inaudible|noise)\]/gi, "").trim();
+        if (!transcript && i2 === 0 && i2 + 1 < attempts.length && (manual || decodedBuf.length > 3500)) {
+          continue;
+        }
         res.json({
           text: transcript,
           empty: transcript.length === 0,
@@ -83452,12 +84715,45 @@ async function startServer() {
       req.body?.voiceId || storage.getConfig().voice.piper_voice_model || "jarvis_british_male"
     ).trim();
     const voiceProfile = resolveVoiceProfile(requestedVoiceId);
-    if (!rawText || /\{\s*"error"\s*:/.test(rawText)) {
+    if (!rawText || /^\s*\{\s*"error"\s*:/.test(rawText)) {
       res.status(400).json({ error: "No speakable text provided." });
       return;
     }
+    const cleanText = rawText.replace(/```[\s\S]*?```/g, " ").replace(/:\s*\{\s*"[^"]+"\s*:[\s\S]*\}$/g, ".").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*•+]\s+/gm, "").replace(/[`*_~|>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 650);
+    if (!cleanText) {
+      res.status(400).json({ error: "No speakable text after sanitization." });
+      return;
+    }
+    const synthesizeEspeakWav = () => {
+      try {
+        const voiceCode = voiceProfile.gender === "female" ? voiceProfile.accent.startsWith("British") ? "en-gb+f3" : "en-us+f3" : voiceProfile.accent.startsWith("British") ? "en-gb+m3" : "en-us+m3";
+        const pitchVal = changer === "deep_jarvis" ? "36" : changer === "high_pitch" ? "66" : voiceProfile.gender === "female" ? "58" : "44";
+        const speedVal = changer === "deep_jarvis" ? "155" : "168";
+        const wavBuf = execFileSync4(
+          "espeak-ng",
+          ["-v", voiceCode, "-p", pitchVal, "-s", speedVal, "--stdout", cleanText],
+          { timeout: 6e3, maxBuffer: 8 * 1024 * 1024 }
+        );
+        if (wavBuf && wavBuf.length > 44 && wavBuf.subarray(0, 4).toString("ascii") === "RIFF") {
+          return wavBuf.toString("base64");
+        }
+      } catch {
+      }
+      return null;
+    };
     const tts = getTtsAi();
     if (!tts) {
+      const localWavB642 = synthesizeEspeakWav();
+      if (localWavB642) {
+        res.json({
+          audioDataUrl: `data:audio/wav;base64,${localWavB642}`,
+          mimeType: "audio/wav",
+          model: "espeak-ng-local",
+          voiceId: voiceProfile.id,
+          gender: voiceProfile.gender
+        });
+        return;
+      }
       res.json({
         fallback: "browser_speech",
         voiceId: voiceProfile.id,
@@ -83466,16 +84762,22 @@ async function startServer() {
       });
       return;
     }
-    const cleanText = rawText.replace(/```[\s\S]*?```/g, " ").replace(/:\s*\{[\s\S]*\}$/g, ".").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*•+]\s+/gm, "").replace(/[`*_~|>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 650);
-    if (!cleanText) {
-      res.status(400).json({ error: "No speakable text after sanitization." });
-      return;
-    }
     const voiceName = changer === "cyber_synth" ? "Fenrir" : changer === "comms_radio" ? "Puck" : changer === "high_pitch" ? "Zephyr" : changer === "deep_jarvis" ? "Orus" : voiceProfile.geminiVoice;
     const nowMs = Date.now();
     const allTtsModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
     const ttsCandidates = allTtsModels.filter((m2) => (ttsModelCooldownUntil.get(m2) ?? 0) <= nowMs);
     if (!ttsCandidates.length) {
+      const localWavB642 = synthesizeEspeakWav();
+      if (localWavB642) {
+        res.json({
+          audioDataUrl: `data:audio/wav;base64,${localWavB642}`,
+          mimeType: "audio/wav",
+          model: "espeak-ng-local",
+          voiceId: voiceProfile.id,
+          gender: voiceProfile.gender
+        });
+        return;
+      }
       res.json({
         fallback: "browser_speech",
         reason: "quota_or_auth",
@@ -83487,22 +84789,16 @@ async function startServer() {
     }
     let ttsReason = "unavailable";
     for (const ttsModel of ttsCandidates) {
-      try {
+      const attemptTtsCall = async (includeMetadata) => {
+        const part = includeMetadata ? {
+          text: cleanText,
+          speechMetadata: { style: voiceProfile.stylePrompt }
+        } : { text: cleanText };
         const response = await tts.models.generateContent({
           model: ttsModel,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: { style: voiceProfile.stylePrompt }
-                }
-              ]
-            }
-          ],
+          contents: [{ role: "user", parts: [part] }],
           config: {
-            abortSignal: AbortSignal.timeout(9e3),
+            abortSignal: AbortSignal.timeout(15e3),
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
@@ -83511,7 +84807,14 @@ async function startServer() {
             }
           }
         });
-        const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        const parts = response.candidates?.[0]?.content?.parts || [];
+        return parts.find((p) => Boolean(p?.inlineData?.data))?.inlineData;
+      };
+      try {
+        let inlinePart = await attemptTtsCall(true);
+        if (!inlinePart?.data) {
+          inlinePart = await attemptTtsCall(false);
+        }
         if (inlinePart?.data) {
           const wavB64 = ensurePlayableWavBase64(inlinePart.data, inlinePart.mimeType);
           res.json({
@@ -83524,9 +84827,27 @@ async function startServer() {
           });
           return;
         }
-        ttsModelCooldownUntil.set(ttsModel, Date.now() + 15e3);
+        ttsModelCooldownUntil.set(ttsModel, Date.now() + 1e4);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (/400|invalid_argument/i.test(msg)) {
+          try {
+            const plainPart = await attemptTtsCall(false);
+            if (plainPart?.data) {
+              const wavB64 = ensurePlayableWavBase64(plainPart.data, plainPart.mimeType);
+              res.json({
+                audioDataUrl: `data:audio/wav;base64,${wavB64}`,
+                mimeType: "audio/wav",
+                model: ttsModel,
+                voiceName,
+                voiceId: voiceProfile.id,
+                gender: voiceProfile.gender
+              });
+              return;
+            }
+          } catch {
+          }
+        }
         if (/(?:permission_denied|api_key_invalid|401|403)/i.test(msg)) {
           for (const m2 of allTtsModels) ttsModelCooldownUntil.set(m2, Date.now() + 18e4);
           ttsReason = "quota_or_auth";
@@ -83537,11 +84858,28 @@ async function startServer() {
           ttsReason = "quota_or_auth";
           continue;
         }
-        ttsModelCooldownUntil.set(ttsModel, Date.now() + 1e4);
+        ttsModelCooldownUntil.set(ttsModel, Date.now() + 8e3);
         ttsReason = "transient_timeout";
       }
     }
-    res.json({ fallback: "browser_speech", reason: ttsReason, model: "browser-speech-synthesis" });
+    const localWavB64 = synthesizeEspeakWav();
+    if (localWavB64) {
+      res.json({
+        audioDataUrl: `data:audio/wav;base64,${localWavB64}`,
+        mimeType: "audio/wav",
+        model: "espeak-ng-local",
+        voiceId: voiceProfile.id,
+        gender: voiceProfile.gender
+      });
+      return;
+    }
+    res.json({
+      fallback: "browser_speech",
+      reason: ttsReason,
+      voiceId: voiceProfile.id,
+      gender: voiceProfile.gender,
+      model: "browser-speech-synthesis"
+    });
   });
   app.post("/api/summarize-text", async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -83645,7 +84983,7 @@ ${rawText.slice(0, 8e3)}`
     res.json(buildLinuxAppImage());
   });
   app.get("/api/packaging/appimage/download", (_req, res) => {
-    const info = fs11.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
+    const info = fs12.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
     res.download(info.path, APPIMAGE_FILENAME);
   });
   app.get("/api/packaging/windows/info", (_req, res) => {
@@ -83655,8 +84993,22 @@ ${rawText.slice(0, 8e3)}`
     res.json(buildWindowsBundle());
   });
   app.get("/api/packaging/windows/download", (_req, res) => {
-    const info = fs11.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
+    const info = fs12.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
     res.download(info.path, WINDOWS_BUNDLE_FILENAME);
+  });
+  app.get("/api/packaging/android/info", (_req, res) => {
+    res.json(getAndroidApkInfo());
+  });
+  app.post("/api/packaging/android/build", (_req, res) => {
+    try {
+      res.json(buildAndroidApk());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+  app.get("/api/packaging/android/download", (_req, res) => {
+    const info = fs12.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+    res.download(info.path, APK_FILENAME);
   });
   const collectSourceZipEntries = () => {
     const root = process.cwd();
@@ -83666,6 +85018,7 @@ ${rawText.slice(0, 8e3)}`
       "dist",
       "dist-linux",
       "dist-windows",
+      "dist-android",
       ".jarvis-data",
       ".playwright-cli",
       ".aistudio",
@@ -83677,15 +85030,18 @@ ${rawText.slice(0, 8e3)}`
     ]);
     const entries = [];
     const walk = (dir, relPrefix) => {
-      if (!fs11.existsSync(dir)) return;
-      for (const ent of fs11.readdirSync(dir, { withFileTypes: true })) {
+      if (!fs12.existsSync(dir)) return;
+      for (const ent of fs12.readdirSync(dir, { withFileTypes: true })) {
         if (skipNames.has(ent.name) || ent.name.endsWith(".pyc")) continue;
-        const full = path9.join(dir, ent.name);
         const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+        if (rel.startsWith("packaging/android/.build") || rel.startsWith("packaging/android/keystore")) {
+          continue;
+        }
+        const full = path10.join(dir, ent.name);
         if (ent.isDirectory()) {
           walk(full, rel);
         } else if (ent.isFile()) {
-          entries.push({ name: rel, content: fs11.readFileSync(full) });
+          entries.push({ name: rel, content: fs12.readFileSync(full) });
         }
       }
     };
@@ -83735,6 +85091,7 @@ ${rawText.slice(0, 8e3)}`
     }
     const winInfo = getWindowsBundleInfo();
     const linuxInfo = getAppImageInfo();
+    const androidInfo = getAndroidApkInfo();
     const configuredUrl = sanitizeHttpsGithubUrl(cfg.ui.github_repo_url || "");
     return {
       license: "MIT",
@@ -83745,15 +85102,17 @@ ${rawText.slice(0, 8e3)}`
       branch,
       windows_size_kb: winInfo.exists ? Math.round(winInfo.size_bytes / 1024) : 0,
       linux_size_kb: linuxInfo.exists ? Math.round(linuxInfo.size_bytes / 1024) : 0,
+      android_exists: androidInfo.exists,
+      android_apk_size_kb: androidInfo.exists ? Math.round(androidInfo.size_bytes / 1024) : 0,
       has_server_token: Boolean(process.env.GITHUB_TOKEN?.trim())
     };
   };
   app.get("/api/source-zip", (_req, res) => {
     const zipBuf = buildZipBuffer(collectSourceZipEntries());
     try {
-      const publicDir = path9.resolve(process.cwd(), "public");
-      fs11.mkdirSync(publicDir, { recursive: true });
-      fs11.writeFileSync(path9.join(publicDir, "jarvis-source-code.zip"), zipBuf);
+      const publicDir = path10.resolve(process.cwd(), "public");
+      fs12.mkdirSync(publicDir, { recursive: true });
+      fs12.writeFileSync(path10.join(publicDir, "jarvis-source-code.zip"), zipBuf);
     } catch {
     }
     res.setHeader("Content-Type", "application/zip");
@@ -83788,7 +85147,7 @@ ${rawText.slice(0, 8e3)}`
       });
     }
     try {
-      const hasGit = fs11.existsSync(path9.join(root, ".git"));
+      const hasGit = fs12.existsSync(path10.join(root, ".git"));
       if (!hasGit) {
         gitRun(root, ["init", "-b", "main"]);
       }
@@ -83947,6 +85306,70 @@ ${rawText.slice(0, 8e3)}`
     { name: "Ouarzazate", lat: 30.9189, lon: -6.8934, region: "Morocco", tier: "village" },
     { name: "Essaouira", lat: 31.5085, lon: -9.7595, region: "Morocco", tier: "village" }
   ];
+  app.get("/api/map/tile/:style/:z/:x/:y", async (req, res) => {
+    const style = sanitizeMapStyle(String(req.params.style || "satellite"));
+    const z = Number.parseInt(String(req.params.z || "0"), 10);
+    const x2 = Number.parseInt(String(req.params.x || "0"), 10);
+    const y = Number.parseInt(String(req.params.y || "0").replace(/\.\w+$/, ""), 10);
+    if (!Number.isFinite(z) || !Number.isFinite(x2) || !Number.isFinite(y) || z < 0 || z > 18) {
+      res.status(400).json({ error: "Invalid tile coordinates." });
+      return;
+    }
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const tile = await getOrRenderMapTile({
+        style,
+        z,
+        x: x2,
+        y,
+        allowOnlineFetch: allowOnline
+      });
+      res.setHeader("Content-Type", tile.mimeType);
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Jarvis-Map-Source", tile.source);
+      res.send(tile.buffer);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+  app.get("/api/map/cache-status", (_req, res) => {
+    res.json(getMapCacheStats());
+  });
+  app.post("/api/map/precache", async (req, res) => {
+    const lat = Number(req.body?.lat ?? 31.8);
+    const lon = Number(req.body?.lon ?? -6.5);
+    const style = sanitizeMapStyle(String(req.body?.style || "satellite"));
+    const minZoom = Number(req.body?.minZoom ?? 3);
+    const maxZoom = Number(req.body?.maxZoom ?? 12);
+    const radiusTiles = Number(req.body?.radiusTiles ?? 2);
+    const includeGlobalBase = req.body?.includeGlobalBase !== false;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      res.status(400).json({ error: "Invalid lat/lon for map precache." });
+      return;
+    }
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const result = await precacheSatelliteArea({
+        lat,
+        lon,
+        style,
+        minZoom,
+        maxZoom,
+        radiusTiles,
+        includeGlobalBase,
+        allowOnlineFetch: allowOnline
+      });
+      res.json({
+        ok: true,
+        ...result,
+        stats: getMapCacheStats()
+      });
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
   app.get("/api/geocode/search", async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 120);
     if (!q) {
@@ -83954,7 +85377,7 @@ ${rawText.slice(0, 8e3)}`
       return;
     }
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline) {
+    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&q=${encodeURIComponent(q)}`;
         const upstream = await fetch(url, {
@@ -83980,14 +85403,20 @@ ${rawText.slice(0, 8e3)}`
               region,
               tier
             };
-          }).filter(Boolean);
+          }).filter((x2) => Boolean(x2));
           if (results.length > 0) {
+            saveCachedGeocodeSearch(q, results);
             res.json({ results, source: "nominatim" });
             return;
           }
         }
       } catch {
       }
+    }
+    const cachedSearch = getCachedGeocodeSearch(q);
+    if (cachedSearch && cachedSearch.length > 0) {
+      res.json({ results: cachedSearch, source: "disk_cache" });
+      return;
     }
     const ql = q.toLowerCase();
     const offline = OFFLINE_GEO_GAZETTEER.filter(
@@ -84011,7 +85440,7 @@ ${rawText.slice(0, 8e3)}`
       return;
     }
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline) {
+    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
       try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&zoom=14&addressdetails=1`;
         const upstream = await fetch(url, {
@@ -84025,23 +85454,27 @@ ${rawText.slice(0, 8e3)}`
             const name = r2.name || addr.village || addr.town || addr.suburb || addr.city || addr.state || addr.country || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
             const region = [addr.state, addr.country].filter(Boolean).join(", ") || r2.display_name || "Earth Surface";
             const tier = addr.village || addr.town || addr.suburb ? "village" : addr.city ? "city" : "country";
-            res.json({
-              place: {
-                id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-                name,
-                displayName: r2.display_name || name,
-                lat,
-                lon,
-                region,
-                tier
-              },
-              source: "nominatim"
-            });
+            const place = {
+              id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+              name,
+              displayName: r2.display_name || name,
+              lat,
+              lon,
+              region,
+              tier
+            };
+            saveCachedGeocodeReverse(lat, lon, place);
+            res.json({ place, source: "nominatim" });
             return;
           }
         }
       } catch {
       }
+    }
+    const cachedRev = getCachedGeocodeReverse(lat, lon);
+    if (cachedRev) {
+      res.json({ place: cachedRev, source: "disk_cache" });
+      return;
     }
     let best = OFFLINE_GEO_GAZETTEER[0];
     let bestDist = Infinity;
@@ -84074,8 +85507,8 @@ ${rawText.slice(0, 8e3)}`
     });
     app.get(["/website", "/website/", "/website.html"], async (req, res, next) => {
       try {
-        const templatePath = path9.resolve(process.cwd(), "website.html");
-        const rawHtml = fs11.readFileSync(templatePath, "utf8");
+        const templatePath = path10.resolve(process.cwd(), "website.html");
+        const rawHtml = fs12.readFileSync(templatePath, "utf8");
         const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
         res.status(200).setHeader("Content-Type", "text/html").end(html);
       } catch (err) {
@@ -84085,9 +85518,9 @@ ${rawText.slice(0, 8e3)}`
     app.use(vite.middlewares);
   } else {
     app.get(["/website", "/website/", "/website.html"], (_req, res) => {
-      res.sendFile(path9.resolve(process.cwd(), "dist", "website.html"));
+      res.sendFile(path10.resolve(process.cwd(), "dist", "website.html"));
     });
-    app.use(import_express.default.static(path9.resolve(process.cwd(), "dist")));
+    app.use(import_express.default.static(path10.resolve(process.cwd(), "dist")));
   }
   app.use((err, _req, res, _next) => {
     const message = err instanceof Error ? err.message : "Internal server error";
@@ -84098,6 +85531,21 @@ ${rawText.slice(0, 8e3)}`
   const listenPort = Number(process.env.PORT) || 3e3;
   app.listen(listenPort, "0.0.0.0", () => {
     console.log(`JARVIS server listening on http://localhost:${listenPort}`);
+    setTimeout(() => {
+      const cfg = storage.getConfig();
+      const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+      void precacheSatelliteArea({
+        lat: 31.8,
+        lon: -6.5,
+        style: "satellite",
+        minZoom: 0,
+        maxZoom: 2,
+        radiusTiles: 0,
+        includeGlobalBase: true,
+        allowOnlineFetch: allowOnline
+      }).catch(() => {
+      });
+    }, 800);
   });
 }
 process.on("unhandledRejection", (reason) => {

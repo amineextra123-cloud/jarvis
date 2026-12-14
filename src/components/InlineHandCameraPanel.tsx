@@ -39,6 +39,8 @@ export function InlineHandCameraPanel({
   const [virtualGesture, setVirtualGesture] = useState<GestureTriggerId>("two_hand_spread");
   const [pos, setPos] = useState({ x: 0.5, y: 0.5 });
   const [localInvertX, setLocalInvertX] = useState(Boolean(config.vision.invert_x));
+  const [camStatusNote, setCamStatusNote] = useState<string>("");
+  const [camAttempt, setCamAttempt] = useState(0);
 
   const filterX = useRef(
     new OneEuroFilter(
@@ -139,6 +141,7 @@ export function InlineHandCameraPanel({
     let webcamReady = false;
     const tracker = new RealtimeWebcamHandTracker();
 
+    setCamStatusNote("Connecting camera...");
     void tracker
       .init(configRef.current.vision.min_detection_confidence ?? 0.55)
       .then((mode) => {
@@ -147,21 +150,40 @@ export function InlineHandCameraPanel({
         }
       });
 
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 480, height: 270, facingMode: "user" }, audio: false })
-      .then((s) => {
+    const acquireCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera API unavailable");
+      }
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" },
+          audio: false,
+        });
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+    };
+
+    acquireCamera()
+      .then(async (s) => {
         if (cancelled) {
           s.getTracks().forEach((tr) => tr.stop());
           return;
         }
         webcamReady = true;
         stream = s;
+        setCamStatusNote("");
         setSourceMode("webcam");
         setEngineBadge(tracker.getEngineMode() === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
 
-        if (videoRef.current) {
-          videoRef.current.srcObject = s;
-          void videoRef.current.play().catch(() => {});
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          videoEl.srcObject = s;
+          try {
+            await videoEl.play();
+          } catch {
+            // Safari/WebKit may require play once metadata loads
+          }
         }
 
         const loop = () => {
@@ -200,8 +222,10 @@ export function InlineHandCameraPanel({
         };
         rafId = requestAnimationFrame(loop);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
+          const msg = err instanceof Error ? err.message : "Camera unavailable";
+          setCamStatusNote(/Permission|NotAllowed|denied/i.test(msg) ? "Camera blocked — Virtual Pad active" : "No webcam — Virtual Pad active");
           setSourceMode("virtual");
           setEngineBadge("VIRTUAL");
         }
@@ -213,7 +237,7 @@ export function InlineHandCameraPanel({
       stream?.getTracks().forEach((t) => t.stop());
       tracker.dispose();
     };
-  }, []);
+  }, [camAttempt]);
 
   // Draw live virtual hand skeleton ONLY when webcam is off/unavailable
   useEffect(() => {
@@ -270,7 +294,13 @@ export function InlineHandCameraPanel({
       </div>
 
       <div className="relative p-2 space-y-2">
-        <video ref={videoRef} autoPlay playsInline muted className="hidden" />
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="absolute w-px h-px opacity-0 pointer-events-none"
+        />
         <canvas
           ref={canvasRef}
           width={248}
@@ -326,8 +356,18 @@ export function InlineHandCameraPanel({
         )}
 
         <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
-          <span className="truncate">{gestureLabel}</span>
+          <span className="truncate">{camStatusNote || gestureLabel}</span>
           <div className="flex items-center gap-1.5 shrink-0">
+            {sourceMode === "virtual" && (
+              <button
+                type="button"
+                onClick={() => setCamAttempt((n) => n + 1)}
+                className="px-1.5 py-0.5 rounded border border-white/20 text-[9px] text-slate-200 hover:text-white"
+                title="Retry webcam permission"
+              >
+                Retry Cam
+              </button>
+            )}
             {sourceMode === "webcam" && (
               <button
                 type="button"

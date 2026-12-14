@@ -40,15 +40,30 @@ import {
 } from "./server/osSuite.ts";
 import { buildChromeExtensionZip, buildUserscriptSource } from "./server/browserCompanion.ts";
 import {
+  APK_FILENAME,
+  APK_PATH,
   APPIMAGE_FILENAME,
   APPIMAGE_PATH,
   WINDOWS_BUNDLE_FILENAME,
   WINDOWS_BUNDLE_PATH,
+  buildAndroidApk,
   buildLinuxAppImage,
   buildWindowsBundle,
+  getAndroidApkInfo,
   getAppImageInfo,
   getWindowsBundleInfo,
 } from "./server/packager.ts";
+import {
+  getCachedGeocodeReverse,
+  getCachedGeocodeSearch,
+  getMapCacheStats,
+  getOrRenderMapTile,
+  precacheSatelliteArea,
+  sanitizeMapStyle,
+  saveCachedGeocodeReverse,
+  saveCachedGeocodeSearch,
+  type OfflinePlaceRecord,
+} from "./server/offlineMap.ts";
 import { installDroppedPlugin, type DroppedPluginFile } from "./server/plugins.ts";
 import { BACKUPS_DIR, MODELS_DIR, PLUGINS_DIR, JarvisStorage } from "./server/storage.ts";
 import { buildZipBuffer, type ZipEntryInput } from "./server/zipBuilder.ts";
@@ -1772,7 +1787,7 @@ async function startServer() {
     }
 
     const wavRms = mimeType.includes("wav") ? computeWavPcmRms(decodedBuf) : null;
-    const minGate = manual ? 0.000006 : 0.00002;
+    const minGate = manual ? 0.000003 : 0.000008;
     if (wavRms !== null && wavRms < minGate) {
       res.json({ text: "", empty: true, model: "vad-silence-gate" });
       return;
@@ -1780,7 +1795,7 @@ async function startServer() {
 
     let finalMimeType = mimeType;
     let audioBase64 = rawAudioBase64;
-    if (wavRms !== null && wavRms < 0.15) {
+    if (wavRms !== null && wavRms < 0.18) {
       audioBase64 = normalizeQuietWavBuffer(decodedBuf).toString("base64");
     } else if (!mimeType.includes("wav")) {
       // Transcode compressed browser MediaRecorder clips (webm/ogg/mp4) to normalized 16kHz mono PCM WAV via ffmpeg
@@ -1920,6 +1935,9 @@ async function startServer() {
           transcript = "";
         }
         transcript = transcript.replace(/\[(?:silence|inaudible|noise)\]/gi, "").trim();
+        if (!transcript && i === 0 && i + 1 < attempts.length && (manual || decodedBuf.length > 3500)) {
+          continue;
+        }
         res.json({
           text: transcript,
           empty: transcript.length === 0,
@@ -1966,7 +1984,7 @@ async function startServer() {
     res.status(204).end();
   });
 
-  // Native JARVIS Voice Output (Human-like Male & Female Voices with Gemini TTS + browser speech fallback)
+  // Native JARVIS Voice Output (Human-like Male & Female Voices with Gemini TTS + espeak-ng WAV + browser speech fallback)
   app.post("/api/audio/tts", async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     const rawText = String(req.body?.text || "").trim();
@@ -1976,25 +1994,14 @@ async function startServer() {
     ).trim();
     const voiceProfile = resolveVoiceProfile(requestedVoiceId);
 
-    if (!rawText || /\{\s*"error"\s*:/.test(rawText)) {
+    if (!rawText || /^\s*\{\s*"error"\s*:/.test(rawText)) {
       res.status(400).json({ error: "No speakable text provided." });
-      return;
-    }
-
-    const tts = getTtsAi();
-    if (!tts) {
-      res.json({
-        fallback: "browser_speech",
-        voiceId: voiceProfile.id,
-        gender: voiceProfile.gender,
-        model: "browser-speech-synthesis",
-      });
       return;
     }
 
     const cleanText = rawText
       .replace(/```[\s\S]*?```/g, " ")
-      .replace(/:\s*\{[\s\S]*\}$/g, ".")
+      .replace(/:\s*\{\s*"[^"]+"\s*:[\s\S]*\}$/g, ".")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/^\s{0,3}#{1,6}\s+/gm, "")
       .replace(/^\s*[-*•+]\s+/gm, "")
@@ -2005,6 +2012,61 @@ async function startServer() {
 
     if (!cleanText) {
       res.status(400).json({ error: "No speakable text after sanitization." });
+      return;
+    }
+
+    const synthesizeEspeakWav = (): string | null => {
+      try {
+        const voiceCode =
+          voiceProfile.gender === "female"
+            ? voiceProfile.accent.startsWith("British")
+              ? "en-gb+f3"
+              : "en-us+f3"
+            : voiceProfile.accent.startsWith("British")
+            ? "en-gb+m3"
+            : "en-us+m3";
+        const pitchVal =
+          changer === "deep_jarvis"
+            ? "36"
+            : changer === "high_pitch"
+            ? "66"
+            : voiceProfile.gender === "female"
+            ? "58"
+            : "44";
+        const speedVal = changer === "deep_jarvis" ? "155" : "168";
+        const wavBuf = execFileSync(
+          "espeak-ng",
+          ["-v", voiceCode, "-p", pitchVal, "-s", speedVal, "--stdout", cleanText],
+          { timeout: 6000, maxBuffer: 8 * 1024 * 1024 }
+        );
+        if (wavBuf && wavBuf.length > 44 && wavBuf.subarray(0, 4).toString("ascii") === "RIFF") {
+          return wavBuf.toString("base64");
+        }
+      } catch {
+        // espeak-ng not installed or failed
+      }
+      return null;
+    };
+
+    const tts = getTtsAi();
+    if (!tts) {
+      const localWavB64 = synthesizeEspeakWav();
+      if (localWavB64) {
+        res.json({
+          audioDataUrl: `data:audio/wav;base64,${localWavB64}`,
+          mimeType: "audio/wav",
+          model: "espeak-ng-local",
+          voiceId: voiceProfile.id,
+          gender: voiceProfile.gender,
+        });
+        return;
+      }
+      res.json({
+        fallback: "browser_speech",
+        voiceId: voiceProfile.id,
+        gender: voiceProfile.gender,
+        model: "browser-speech-synthesis",
+      });
       return;
     }
 
@@ -2023,6 +2085,17 @@ async function startServer() {
     const allTtsModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
     const ttsCandidates = allTtsModels.filter((m) => (ttsModelCooldownUntil.get(m) ?? 0) <= nowMs);
     if (!ttsCandidates.length) {
+      const localWavB64 = synthesizeEspeakWav();
+      if (localWavB64) {
+        res.json({
+          audioDataUrl: `data:audio/wav;base64,${localWavB64}`,
+          mimeType: "audio/wav",
+          model: "espeak-ng-local",
+          voiceId: voiceProfile.id,
+          gender: voiceProfile.gender,
+        });
+        return;
+      }
       res.json({
         fallback: "browser_speech",
         reason: "quota_or_auth",
@@ -2035,22 +2108,18 @@ async function startServer() {
 
     let ttsReason = "unavailable";
     for (const ttsModel of ttsCandidates) {
-      try {
+      const attemptTtsCall = async (includeMetadata: boolean) => {
+        const part = includeMetadata
+          ? ({
+              text: cleanText,
+              speechMetadata: { style: voiceProfile.stylePrompt },
+            } as unknown as { text: string })
+          : { text: cleanText };
         const response = await tts.models.generateContent({
           model: ttsModel,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: { style: voiceProfile.stylePrompt },
-                } as unknown as { text: string },
-              ],
-            },
-          ],
+          contents: [{ role: "user", parts: [part] }],
           config: {
-            abortSignal: AbortSignal.timeout(9000),
+            abortSignal: AbortSignal.timeout(15_000),
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
@@ -2059,8 +2128,15 @@ async function startServer() {
             },
           },
         });
+        const parts = response.candidates?.[0]?.content?.parts || [];
+        return parts.find((p) => Boolean(p?.inlineData?.data))?.inlineData;
+      };
 
-        const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      try {
+        let inlinePart = await attemptTtsCall(true);
+        if (!inlinePart?.data) {
+          inlinePart = await attemptTtsCall(false);
+        }
         if (inlinePart?.data) {
           const wavB64 = ensurePlayableWavBase64(inlinePart.data, inlinePart.mimeType);
           res.json({
@@ -2073,9 +2149,28 @@ async function startServer() {
           });
           return;
         }
-        ttsModelCooldownUntil.set(ttsModel, Date.now() + 15_000);
+        ttsModelCooldownUntil.set(ttsModel, Date.now() + 10_000);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (/400|invalid_argument/i.test(msg)) {
+          try {
+            const plainPart = await attemptTtsCall(false);
+            if (plainPart?.data) {
+              const wavB64 = ensurePlayableWavBase64(plainPart.data, plainPart.mimeType);
+              res.json({
+                audioDataUrl: `data:audio/wav;base64,${wavB64}`,
+                mimeType: "audio/wav",
+                model: ttsModel,
+                voiceName,
+                voiceId: voiceProfile.id,
+                gender: voiceProfile.gender,
+              });
+              return;
+            }
+          } catch {
+            // continue to fallback
+          }
+        }
         if (/(?:permission_denied|api_key_invalid|401|403)/i.test(msg)) {
           for (const m of allTtsModels) ttsModelCooldownUntil.set(m, Date.now() + 180_000);
           ttsReason = "quota_or_auth";
@@ -2086,12 +2181,30 @@ async function startServer() {
           ttsReason = "quota_or_auth";
           continue;
         }
-        ttsModelCooldownUntil.set(ttsModel, Date.now() + 10_000);
+        ttsModelCooldownUntil.set(ttsModel, Date.now() + 8_000);
         ttsReason = "transient_timeout";
       }
     }
 
-    res.json({ fallback: "browser_speech", reason: ttsReason, model: "browser-speech-synthesis" });
+    const localWavB64 = synthesizeEspeakWav();
+    if (localWavB64) {
+      res.json({
+        audioDataUrl: `data:audio/wav;base64,${localWavB64}`,
+        mimeType: "audio/wav",
+        model: "espeak-ng-local",
+        voiceId: voiceProfile.id,
+        gender: voiceProfile.gender,
+      });
+      return;
+    }
+
+    res.json({
+      fallback: "browser_speech",
+      reason: ttsReason,
+      voiceId: voiceProfile.id,
+      gender: voiceProfile.gender,
+      model: "browser-speech-synthesis",
+    });
   });
 
   // Browser Text Summarization Helper (scoped CORS enabled for Browser Companion)
@@ -2226,6 +2339,24 @@ async function startServer() {
     res.download(info.path, WINDOWS_BUNDLE_FILENAME);
   });
 
+  // Android Native Mobile APK Builder & Download
+  app.get("/api/packaging/android/info", (_req, res) => {
+    res.json(getAndroidApkInfo());
+  });
+
+  app.post("/api/packaging/android/build", (_req, res) => {
+    try {
+      res.json(buildAndroidApk());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  app.get("/api/packaging/android/download", (_req, res) => {
+    const info = fs.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+    res.download(info.path, APK_FILENAME);
+  });
+
   const collectSourceZipEntries = (): ZipEntryInput[] => {
     const root = process.cwd();
     const skipNames = new Set([
@@ -2234,6 +2365,7 @@ async function startServer() {
       "dist",
       "dist-linux",
       "dist-windows",
+      "dist-android",
       ".jarvis-data",
       ".playwright-cli",
       ".aistudio",
@@ -2248,8 +2380,11 @@ async function startServer() {
       if (!fs.existsSync(dir)) return;
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
         if (skipNames.has(ent.name) || ent.name.endsWith(".pyc")) continue;
-        const full = path.join(dir, ent.name);
         const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+        if (rel.startsWith("packaging/android/.build") || rel.startsWith("packaging/android/keystore")) {
+          continue;
+        }
+        const full = path.join(dir, ent.name);
         if (ent.isDirectory()) {
           walk(full, rel);
         } else if (ent.isFile()) {
@@ -2308,6 +2443,7 @@ async function startServer() {
 
     const winInfo = getWindowsBundleInfo();
     const linuxInfo = getAppImageInfo();
+    const androidInfo = getAndroidApkInfo();
     const configuredUrl = sanitizeHttpsGithubUrl(cfg.ui.github_repo_url || "");
     return {
       license: "MIT",
@@ -2318,6 +2454,8 @@ async function startServer() {
       branch,
       windows_size_kb: winInfo.exists ? Math.round(winInfo.size_bytes / 1024) : 0,
       linux_size_kb: linuxInfo.exists ? Math.round(linuxInfo.size_bytes / 1024) : 0,
+      android_exists: androidInfo.exists,
+      android_apk_size_kb: androidInfo.exists ? Math.round(androidInfo.size_bytes / 1024) : 0,
       has_server_token: Boolean(process.env.GITHUB_TOKEN?.trim()),
     };
   };
@@ -2549,6 +2687,77 @@ async function startServer() {
     { name: "Essaouira", lat: 31.5085, lon: -9.7595, region: "Morocco", tier: "village" },
   ];
 
+  // Offline Cached Satellite / Tactical Map Tiles & Precache API
+  app.get("/api/map/tile/:style/:z/:x/:y", async (req, res) => {
+    const style = sanitizeMapStyle(String(req.params.style || "satellite"));
+    const z = Number.parseInt(String(req.params.z || "0"), 10);
+    const x = Number.parseInt(String(req.params.x || "0"), 10);
+    const y = Number.parseInt(String(req.params.y || "0").replace(/\.\w+$/, ""), 10);
+    if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 18) {
+      res.status(400).json({ error: "Invalid tile coordinates." });
+      return;
+    }
+
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const tile = await getOrRenderMapTile({
+        style,
+        z,
+        x,
+        y,
+        allowOnlineFetch: allowOnline,
+      });
+      res.setHeader("Content-Type", tile.mimeType);
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Jarvis-Map-Source", tile.source);
+      res.send(tile.buffer);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  app.get("/api/map/cache-status", (_req, res) => {
+    res.json(getMapCacheStats());
+  });
+
+  app.post("/api/map/precache", async (req, res) => {
+    const lat = Number(req.body?.lat ?? 31.8);
+    const lon = Number(req.body?.lon ?? -6.5);
+    const style = sanitizeMapStyle(String(req.body?.style || "satellite"));
+    const minZoom = Number(req.body?.minZoom ?? 3);
+    const maxZoom = Number(req.body?.maxZoom ?? 12);
+    const radiusTiles = Number(req.body?.radiusTiles ?? 2);
+    const includeGlobalBase = req.body?.includeGlobalBase !== false;
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      res.status(400).json({ error: "Invalid lat/lon for map precache." });
+      return;
+    }
+
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const result = await precacheSatelliteArea({
+        lat,
+        lon,
+        style,
+        minZoom,
+        maxZoom,
+        radiusTiles,
+        includeGlobalBase,
+        allowOnlineFetch: allowOnline,
+      });
+      res.json({
+        ok: true,
+        ...result,
+        stats: getMapCacheStats(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
   app.get("/api/geocode/search", async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 120);
     if (!q) {
@@ -2556,7 +2765,7 @@ async function startServer() {
       return;
     }
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline) {
+    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&q=${encodeURIComponent(q)}`;
         const upstream = await fetch(url, {
@@ -2574,7 +2783,7 @@ async function startServer() {
             addresstype?: string;
             address?: Record<string, string>;
           }>;
-          const results = rows
+          const results: OfflinePlaceRecord[] = rows
             .map((r) => {
               const lat = Number(r.lat);
               const lon = Number(r.lon);
@@ -2608,15 +2817,22 @@ async function startServer() {
                 tier,
               };
             })
-            .filter(Boolean);
+            .filter((x): x is NonNullable<typeof x> => Boolean(x));
           if (results.length > 0) {
+            saveCachedGeocodeSearch(q, results);
             res.json({ results, source: "nominatim" });
             return;
           }
         }
       } catch {
-        // Fallback smoothly to built-in offline gazetteer
+        // Fallback smoothly to disk geocode cache & built-in offline gazetteer
       }
+    }
+
+    const cachedSearch = getCachedGeocodeSearch(q);
+    if (cachedSearch && cachedSearch.length > 0) {
+      res.json({ results: cachedSearch, source: "disk_cache" });
+      return;
     }
 
     const ql = q.toLowerCase();
@@ -2643,7 +2859,7 @@ async function startServer() {
     }
 
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline) {
+    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
       try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&zoom=14&addressdetails=1`;
         const upstream = await fetch(url, {
@@ -2670,24 +2886,29 @@ async function startServer() {
             const region = [addr.state, addr.country].filter(Boolean).join(", ") || r.display_name || "Earth Surface";
             const tier: "country" | "city" | "village" =
               addr.village || addr.town || addr.suburb ? "village" : addr.city ? "city" : "country";
-            res.json({
-              place: {
-                id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-                name,
-                displayName: r.display_name || name,
-                lat,
-                lon,
-                region,
-                tier,
-              },
-              source: "nominatim",
-            });
+            const place: OfflinePlaceRecord = {
+              id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+              name,
+              displayName: r.display_name || name,
+              lat,
+              lon,
+              region,
+              tier,
+            };
+            saveCachedGeocodeReverse(lat, lon, place);
+            res.json({ place, source: "nominatim" });
             return;
           }
         }
       } catch {
         // Offline reverse lookup below
       }
+    }
+
+    const cachedRev = getCachedGeocodeReverse(lat, lon);
+    if (cachedRev) {
+      res.json({ place: cachedRev, source: "disk_cache" });
+      return;
     }
 
     let best = OFFLINE_GEO_GAZETTEER[0];
@@ -2754,6 +2975,21 @@ async function startServer() {
   const listenPort = Number(process.env.PORT) || 3000;
   app.listen(listenPort, "0.0.0.0", () => {
     console.log(`JARVIS server listening on http://localhost:${listenPort}`);
+    // Pre-warm offline global base map tiles (z=0..2) asynchronously so offline satellite zoom works immediately
+    setTimeout(() => {
+      const cfg = storage.getConfig();
+      const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+      void precacheSatelliteArea({
+        lat: 31.8,
+        lon: -6.5,
+        style: "satellite",
+        minZoom: 0,
+        maxZoom: 2,
+        radiusTiles: 0,
+        includeGlobalBase: true,
+        allowOnlineFetch: allowOnline,
+      }).catch(() => {});
+    }, 800);
   });
 }
 
