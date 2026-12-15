@@ -37,6 +37,7 @@ import type { DeviceEdition, DevicePreference } from "../lib/deviceMode";
 import { SUPPORTED_LANGUAGES } from "../lib/i18n";
 import { HUD_THEMES, type HudTheme } from "../lib/themes";
 import type { HandTrackingFrame } from "../lib/handTracking";
+import { searchSettingsIndex, type SettingsSearchItem } from "../lib/settingsSearch";
 import { VOICE_PROFILES, resolveVoiceProfile } from "../lib/voices";
 import type {
   AppLanguage,
@@ -172,11 +173,14 @@ export function SettingsModal({
   onRestartMicDevice,
 }: SettingsModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedSettingId, setHighlightedSettingId] = useState<string | null>(null);
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const [backups, setBackups] = useState<Array<{ filename: string; size_bytes: number; mtime: string }>>([]);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [memSearch, setMemSearch] = useState("");
-  const [memCategory, setMemCategory] = useState("preferences");
+  const [memFilterCat, setMemFilterCat] = useState<string>("all");
+  const [liveMemAuto, setLiveMemAuto] = useState(true);
+  const [memCategory, setMemCategory] = useState("live_memory");
   const [memKey, setMemKey] = useState("");
   const [memVal, setMemVal] = useState("");
   const [micDevices, setMicDevices] = useState<AudioInputDeviceInfo[]>([]);
@@ -197,6 +201,21 @@ export function SettingsModal({
   useEffect(() => {
     setGithubInput(config.ui.github_repo_url || "");
   }, [config.ui.github_repo_url]);
+
+  useEffect(() => {
+    if (!highlightedSettingId) return;
+    const timer = window.setTimeout(() => {
+      const target = document.querySelector(`[data-setting-id="${highlightedSettingId}"]`) as HTMLElement | null;
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 80);
+    const clearTimer = window.setTimeout(() => setHighlightedSettingId(null), 2600);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(clearTimer);
+    };
+  }, [highlightedSettingId, activeTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -220,20 +239,39 @@ export function SettingsModal({
         .catch(() => {});
     }
     if (activeTab === "memory") {
-      fetch(`/api/memories?q=${encodeURIComponent(memSearch)}`)
-        .then((r) => r.json())
-        .then((d) => setMemories(d.memories || []))
-        .catch(() => {});
+      const fetchMemories = () => {
+        fetch(`/api/memories?q=${encodeURIComponent(memSearch)}`)
+          .then((r) => r.json())
+          .then((d) => setMemories(d.memories || []))
+          .catch(() => {});
+      };
+      fetchMemories();
+      if (liveMemAuto) {
+        const poll = setInterval(fetchMemories, 2500);
+        return () => clearInterval(poll);
+      }
     }
-  }, [open, activeTab, memSearch, sampleAudio]);
+  }, [open, activeTab, memSearch, liveMemAuto, sampleAudio]);
 
   if (!open) return null;
 
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const granularMatches = trimmedQuery ? searchSettingsIndex(searchQuery) : [];
+  const matchedTabsSet = new Set(granularMatches.map((m) => m.tab));
+
   const filteredNav = SETTINGS_NAV.filter((item) => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return item.label.toLowerCase().includes(q) || item.keywords.includes(q);
+    if (!trimmedQuery) return true;
+    return (
+      item.label.toLowerCase().includes(trimmedQuery) ||
+      item.keywords.includes(trimmedQuery) ||
+      matchedTabsSet.has(item.id)
+    );
   });
+
+  const handleJumpToSetting = (match: SettingsSearchItem) => {
+    onSelectTab(match.tab);
+    setHighlightedSettingId(match.id);
+  };
 
   const updateVoice = (patch: Partial<JarvisConfig["voice"]>) =>
     onUpdateConfig({ voice: { ...config.voice, ...patch } });
@@ -352,8 +390,9 @@ export function SettingsModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search settings"
+              placeholder="Search any setting (e.g. Auto-start, WhatsApp, F4)..."
               aria-label="Search settings"
+              data-testid="settings-search-input"
               className="w-full pl-8 pr-3 py-2 rounded-lg border text-xs placeholder:text-slate-500 focus:outline-none"
               style={{
                 backgroundColor: theme.bgBase,
@@ -362,6 +401,40 @@ export function SettingsModal({
               }}
             />
           </div>
+
+          {trimmedQuery && (
+            <div
+              data-testid="settings-search-results"
+              className="rounded-lg border p-1.5 space-y-1 max-h-52 overflow-y-auto"
+              style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgBase }}
+            >
+              <div className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider" style={{ color: theme.accent }}>
+                Matching Settings ({granularMatches.length})
+              </div>
+              {granularMatches.length > 0 ? (
+                granularMatches.slice(0, 10).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`search-result-${m.id}`}
+                    onClick={() => handleJumpToSetting(m)}
+                    className="w-full text-left px-2 py-1.5 rounded hover:bg-white/5 transition-colors"
+                  >
+                    <div className="text-[11px] font-semibold truncate" style={{ color: theme.textPrimary }}>
+                      {m.label}
+                    </div>
+                    <div className="text-[9px] font-mono truncate" style={{ color: theme.accent }}>
+                      {m.tabLabel} &gt; {m.section}
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <div className="px-2 py-1.5 text-[11px]" style={{ color: theme.textMuted }}>
+                  No individual controls match &ldquo;{searchQuery}&rdquo;.
+                </div>
+              )}
+            </div>
+          )}
 
           <nav className="flex md:flex-col overflow-x-auto md:overflow-x-visible gap-1.5 md:gap-1 pb-1 md:pb-0">
             {filteredNav.map((item) => {
@@ -406,7 +479,12 @@ export function SettingsModal({
                   className="rounded-xl border divide-y"
                   style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
                 >
-                  <div className="p-4 flex items-center justify-between gap-4">
+                  <div
+                    data-setting-id="general-auto-start"
+                    className={`p-4 flex items-center justify-between gap-4 transition-all ${
+                      highlightedSettingId === "general-auto-start" ? "ring-2 ring-cyan-400 bg-white/5" : ""
+                    }`}
+                  >
                     <div>
                       <div className="text-sm font-semibold text-slate-100">Auto-start</div>
                       <div className="text-xs mt-0.5" style={{ color: theme.textMuted }}>
@@ -422,7 +500,12 @@ export function SettingsModal({
                     />
                   </div>
 
-                  <div className="p-4 flex items-center justify-between gap-4">
+                  <div
+                    data-setting-id="general-morning-brief"
+                    className={`p-4 flex items-center justify-between gap-4 transition-all ${
+                      highlightedSettingId === "general-morning-brief" ? "ring-2 ring-cyan-400 bg-white/5" : ""
+                    }`}
+                  >
                     <div>
                       <div className="text-sm font-semibold text-slate-100">Morning brief</div>
                       <div className="text-xs mt-0.5" style={{ color: theme.textMuted }}>
@@ -759,15 +842,20 @@ export function SettingsModal({
                       />
                     </label>
 
-                    <label className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/30 p-3 cursor-pointer">
+                    <label
+                      data-setting-id="voice-mic-mute"
+                      className={`flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/30 p-3 cursor-pointer ${
+                        highlightedSettingId === "voice-mic-mute" ? "ring-2 ring-cyan-400" : ""
+                      }`}
+                    >
                       <div>
                         <div className="text-xs font-semibold text-slate-100">
-                          Mute Microphone [F4]
+                          Mute Microphone Only [F4]
                         </div>
                         <div className="text-[11px] text-slate-400">
                           {config.voice.mic_muted
-                            ? "MUTED — Sphere turns Crimson Red and audio reactivity pauses."
-                            : "LIVE — Sphere reacts smoothly to detected speech above noise gate."}
+                            ? "MIC MUTED — Sphere turns Crimson Red; JARVIS continues speaking responses aloud."
+                            : "LIVE — Press F4 to mute your microphone only (never mutes JARVIS voice output)."}
                         </div>
                       </div>
                       <input
@@ -1638,14 +1726,59 @@ export function SettingsModal({
             )}
 
             {activeTab === "memory" && (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="text-2xl font-semibold" style={{ color: theme.accent }}>
-                    Long-Term Memory
-                  </h2>
-                  <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-                    Persistent user facts and context indexed in local SQLite.
-                  </p>
+              <div data-setting-id="live-memory-system" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-2xl font-semibold flex items-center gap-2" style={{ color: theme.accent }}>
+                      Live Memory System
+                      <span className="px-2 py-0.5 rounded-full border text-[11px] font-mono" style={{ borderColor: theme.border }}>
+                        {memories.length} Saved
+                      </span>
+                    </h2>
+                    <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
+                      JARVIS automatically recalls and updates live conversation facts, locations, preferences, and social contacts in SQLite.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer border border-white/15 rounded-lg px-2.5 py-1.5">
+                      <input
+                        type="checkbox"
+                        checked={liveMemAuto}
+                        onChange={(e) => setLiveMemAuto(e.target.checked)}
+                        style={{ accentColor: theme.accent }}
+                      />
+                      Live Auto-Sync
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void fetch(`/api/memories?q=${encodeURIComponent(memSearch)}`)
+                          .then((r) => r.json())
+                          .then((d) => setMemories(d.memories || []))
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-200 hover:bg-white/5"
+                    >
+                      Refresh Now
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", "live_memory", "social_contacts", "preferences", "profile"].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setMemFilterCat(cat)}
+                      className="px-2.5 py-1 rounded-md border text-[11px] font-mono uppercase"
+                      style={{
+                        borderColor: memFilterCat === cat ? theme.accent : theme.border,
+                        backgroundColor: memFilterCat === cat ? theme.accentSoft : theme.bgCard,
+                        color: memFilterCat === cat ? theme.accent : theme.textMuted,
+                      }}
+                    >
+                      {cat.replace("_", " ")}
+                    </button>
+                  ))}
                 </div>
 
                 <form onSubmit={addMemory} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -1684,33 +1817,35 @@ export function SettingsModal({
                   type="search"
                   value={memSearch}
                   onChange={(e) => setMemSearch(e.target.value)}
-                  placeholder="Filter saved memories..."
+                  placeholder="Filter saved live memories..."
                   className="w-full bg-black/50 border border-white/15 rounded-lg px-3 py-2 text-xs text-slate-100"
                 />
 
                 <div className="space-y-2">
-                  {memories.map((mem) => (
-                    <div
-                      key={mem.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/35 px-3 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-mono text-slate-400 text-[10px]">
-                          {mem.category} · {mem.key} · {mem.source === "auto_memory" ? "auto-learned" : mem.source || "manual"}
-                        </div>
-                        <div className="text-slate-100 mt-0.5">{mem.value}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void deleteMemory(mem.id)}
-                        aria-label={`Delete memory ${mem.key}`}
-                        className="p-1 text-slate-500 hover:text-red-400"
+                  {memories
+                    .filter((m) => memFilterCat === "all" || m.category === memFilterCat)
+                    .map((mem) => (
+                      <div
+                        key={mem.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/35 px-3 py-2.5 text-xs"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  {memories.length === 0 && (
+                        <div className="min-w-0">
+                          <div className="font-mono text-slate-400 text-[10px]">
+                            {mem.category} · {mem.key} · {mem.source === "auto_memory" ? "auto-learned" : mem.source || "manual"}
+                          </div>
+                          <div className="text-slate-100 mt-0.5">{mem.value}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void deleteMemory(mem.id)}
+                          aria-label={`Delete memory ${mem.key}`}
+                          className="p-1 text-slate-500 hover:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  {memories.filter((m) => memFilterCat === "all" || m.category === memFilterCat).length === 0 && (
                     <div className="text-xs text-slate-400 flex items-center gap-2 py-4">
                       <Sparkles className="w-4 h-4" /> No stored memories match your filter.
                     </div>

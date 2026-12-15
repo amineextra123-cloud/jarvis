@@ -1191,9 +1191,199 @@ test("offline satellite map synthesizes valid Natural Earth PNG tiles and caches
 test("local MediaPipe hand tracking WASM and model assets are present on disk", () => {
   const root = process.cwd();
   assert.equal(fs.existsSync(path.join(root, "public/models/hand_landmarker.task")), true);
+  assert.equal(fs.existsSync(path.join(root, "public/models/pose_landmarker_lite.task")), true);
   assert.equal(fs.existsSync(path.join(root, "public/wasm/mediapipe/vision_wasm_internal.wasm")), true);
   assert.equal(fs.existsSync(path.join(root, "public/wasm/mediapipe/vision_wasm_internal.js")), true);
 });
+
+import { parseCoordinatesQuery } from "./geoMath.ts";
+import { precacheSatelliteArea } from "../../server/offlineMap.ts";
+import {
+  POSE_SKELETON_CONNECTIONS,
+  buildSyntheticBodyLandmarks,
+  classifyPoseLandmarksGesture,
+} from "./handTracking.ts";
+import {
+  renderModelMonogramSvg,
+  resolveModelAvatarUrl,
+  resolveOfficialModelAvatarFile,
+} from "./modelAvatars.ts";
+
+test("parseCoordinatesQuery handles decimal, cardinal, tagged, and DMS coordinates cleanly", () => {
+  const dec = parseCoordinatesQuery("33.5731, -7.5898");
+  assert.ok(dec);
+  assert.equal(dec.lat, 33.5731);
+  assert.equal(dec.lon, -7.5898);
+
+  const card = parseCoordinatesQuery("40.7128 N 74.0060 W");
+  assert.ok(card);
+  assert.equal(card.lat, 40.7128);
+  assert.equal(card.lon, -74.006);
+
+  const tagged = parseCoordinatesQuery("lat: 35.6762, lon: 139.6503");
+  assert.ok(tagged);
+  assert.equal(tagged.lat, 35.6762);
+  assert.equal(tagged.lon, 139.6503);
+
+  const dms = parseCoordinatesQuery(`33°34'23.1"N 7°35'23.2"W`);
+  assert.ok(dms);
+  assert.ok(Math.abs(dms.lat - 33.573) < 0.01);
+  assert.ok(Math.abs(dms.lon - -7.589) < 0.01);
+
+  assert.equal(parseCoordinatesQuery("Tokyo, Japan"), null);
+  assert.equal(parseCoordinatesQuery("99.5, -200"), null);
+});
+
+test("offline map labels layer renders transparent PNG tiles and precaches alongside satellite imagery", async () => {
+  const labelPng = synthesizeOfflineMapTilePng("labels", 2, 1, 1);
+  assert.deepEqual([...labelPng.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const precacheRes = await precacheSatelliteArea({
+    lat: 33.5731,
+    lon: -7.5898,
+    style: "satellite",
+    minZoom: 2,
+    maxZoom: 2,
+    radiusTiles: 0,
+    includeGlobalBase: false,
+    includeLabels: true,
+    allowOnlineFetch: false,
+  });
+  assert.equal(precacheRes.totalTiles, 2);
+
+  const stats = getMapCacheStats();
+  assert.ok(stats.satelliteTiles >= 1);
+  assert.ok(stats.labelTiles >= 1);
+});
+
+test("full-body PoseLandmarker classifier & synthetic skeleton map poses accurately", () => {
+  assert.ok(POSE_SKELETON_CONNECTIONS.length >= 20);
+
+  const spreadBody = buildSyntheticBodyLandmarks("two_hand_spread", 0.5, 0.4, 0.8);
+  assert.equal(spreadBody.length, 33);
+  assert.equal(classifyPoseLandmarksGesture(spreadBody).gesture, "two_hand_spread");
+
+  const collapsedBody = buildSyntheticBodyLandmarks("fist", 0.5, 0.4, 0.2);
+  assert.equal(classifyPoseLandmarksGesture(collapsedBody).gesture, "fist");
+
+  const tPoseBody = buildSyntheticBodyLandmarks("open_palm", 0.5, 0.4, 0.7);
+  assert.equal(classifyPoseLandmarksGesture(tPoseBody).gesture, "open_palm");
+});
+
+test("pre-cached official AI model logos resolve accurately without random user selfies", () => {
+  const root = process.cwd();
+  assert.equal(resolveOfficialModelAvatarFile("bartowski", "bartowski/Llama-3.2-3B-Instruct-GGUF")?.file, "llama.png");
+  assert.equal(resolveOfficialModelAvatarFile("Qwen", "Qwen/Qwen2.5-7B-Instruct-GGUF")?.file, "qwen.jpg");
+  assert.equal(resolveOfficialModelAvatarFile("unsloth", "unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF")?.file, "deepseek.png");
+  assert.equal(resolveModelAvatarUrl("bartowski", "bartowski/Llama-3.2-3B-Instruct-GGUF"), "/assets/models/llama.png");
+
+  for (const fname of ["llama.png", "qwen.jpg", "deepseek.png", "gemma.png", "mistral.png", "phi.png"]) {
+    assert.equal(fs.existsSync(path.join(root, "public/assets/models", fname)), true);
+  }
+  const svg = renderModelMonogramSvg("CustomLab", "CustomModel-7B");
+  assert.match(svg, /<svg/);
+  assert.match(svg, /CU/);
+});
+
+import {
+  computeHandTrackingDetails,
+  computePoseTrackingDetails,
+} from "./handTracking.ts";
+import { searchSettingsIndex } from "./settingsSearch.ts";
+import { clearStudioScene, modifyStudioScene } from "../../server/models3d.ts";
+import { deepMergeConfig } from "../../server/storage.ts";
+
+test("hand and full-body kinematics compute detailed finger extension, wrist roll, elbow angle, and torso lean", () => {
+  const handPts = buildFakeOpenHand(0, 0, false);
+  const handDetails = computeHandTrackingDetails(handPts);
+  assert.ok(handDetails);
+  assert.ok((handDetails.fingerCount ?? 0) >= 4);
+  assert.equal(handDetails.extendedFingers?.[1], true);
+  assert.equal(handDetails.extendedFingers?.length, 5);
+  assert.ok(Number.isFinite(handDetails.wristRollDeg));
+
+  const bodyPts = buildSyntheticBodyLandmarks("open_palm", 0.5, 0.45, 0.7);
+  const bodyDetails = computePoseTrackingDetails(bodyPts);
+  assert.ok(bodyDetails);
+  assert.ok((bodyDetails.leftElbowDeg ?? 0) > 40);
+  assert.ok((bodyDetails.rightElbowDeg ?? 0) > 40);
+  assert.ok(Number.isFinite(bodyDetails.torsoLeanDeg));
+});
+
+test("granular settings search finds individual controls across tabs", () => {
+  const autoStart = searchSettingsIndex("auto start");
+  assert.ok(autoStart.length > 0);
+  assert.equal(autoStart[0].id, "general-auto-start");
+  assert.equal(autoStart[0].tab, "general");
+
+  const whatsapp = searchSettingsIndex("whatsapp");
+  assert.ok(whatsapp.some((x) => x.id === "os-social-responder" && x.tab === "os_assistant"));
+
+  const f4 = searchSettingsIndex("f4");
+  assert.ok(f4.some((x) => x.id === "voice-mic-mute" && x.tab === "voice_audio"));
+
+  const studio = searchSettingsIndex("3d studio");
+  assert.ok(studio.some((x) => x.id === "studio-3d-modeler" && x.tab === "studio_3d"));
+
+  const body = searchSettingsIndex("full body");
+  assert.ok(body.some((x) => x.id === "vision-tracking-mode" && x.tab === "hand_tracking"));
+});
+
+test("3D studio scene service supports full clear, add, modify, and delete down to zero parts", () => {
+  const cleared = clearStudioScene("unit_test_empty");
+  assert.equal(cleared.title, "unit_test_empty");
+  assert.equal(cleared.parts.length, 0);
+
+  const added = modifyStudioScene({
+    action: "add_part",
+    part_name: "BlueCube",
+    shape: "box",
+    color: "#38bdf8",
+  });
+  assert.equal(added.scene.parts.length, 1);
+  assert.equal(added.scene.parts[0].name, "BlueCube");
+
+  const modified = modifyStudioScene({
+    action: "modify_part",
+    part_name: "BlueCube",
+    wireframe_only: true,
+    scale: 1.5,
+  });
+  assert.equal(modified.scene.parts[0].scale, 1.5);
+
+  const removed = modifyStudioScene({ action: "remove_part", part_name: "BlueCube" });
+  assert.equal(removed.scene.parts.length, 0);
+});
+
+test("social_responder defaults and deepMergeConfig preserve multi-platform channels and new fast-path commands", () => {
+  assert.equal(DEFAULT_CONFIG.social_responder?.channels.whatsapp.enabled, true);
+  assert.equal(DEFAULT_CONFIG.social_responder?.channels.discord.enabled, true);
+  assert.ok(Object.keys(DEFAULT_CONFIG.social_responder?.channels || {}).length >= 8);
+
+  const merged = deepMergeConfig(DEFAULT_CONFIG, {
+    social_responder: {
+      global_enabled: true,
+      ai_smart_reply: true,
+      use_live_memory: true,
+      auto_learn_from_messages: true,
+      signature: "",
+      channels: {
+        whatsapp: { enabled: true, auto_reply: true, rule: "Custom WhatsApp rule", tone_override: "default" },
+      },
+    },
+  });
+  assert.equal(merged.social_responder?.global_enabled, true);
+  assert.equal(merged.social_responder?.channels.whatsapp.rule, "Custom WhatsApp rule");
+  assert.equal(merged.social_responder?.channels.discord.enabled, true);
+
+  assert.equal(matchFastPath("enable whatsapp auto reply")?.tool_name, "social_auto_responder");
+  assert.equal(matchFastPath("enable auto start")?.tool_name, "update_jarvis_settings");
+  assert.equal(matchFastPath("switch to full body tracking")?.tool_name, "update_jarvis_settings");
+  assert.equal(matchFastPath("clear everything in 3d studio")?.tool_name, "manage_3d_studio");
+  assert.equal(matchFastPath("add a blue cube to 3d studio")?.tool_name, "manage_3d_studio");
+});
+
+
 
 
 

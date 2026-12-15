@@ -188,6 +188,275 @@ export function scanConnectedFolder(folderPath?: string): {
   };
 }
 
+import type { HologramPart, HologramShape, Studio3DSceneState } from "../src/types/jarvis.ts";
+
+export const STUDIO_SCENE_PATH = path.join(MODELS_3D_DIR, "studio_scene.json");
+
+const DEFAULT_STUDIO_PARTS: HologramPart[] = [
+  {
+    id: "st-chassis",
+    name: "Main Core Housing",
+    subsystem: "chassis",
+    description: "Primary structural assembly",
+    shape: "cylinder",
+    dimensions: [1.1, 0.7, 1.1],
+    basePosition: [0, 0, 0],
+    baseRotation: [0, 0, 0],
+    explodeVector: [0, -0.8, 0],
+    color: "#38bdf8",
+    wireframeColor: "#bae6fd",
+    metalness: 0.75,
+    roughness: 0.25,
+    opacity: 0.9,
+    telemetryLabel: "VOLUME",
+    telemetryValue: "100%",
+    visible: true,
+    scale: 1,
+  },
+  {
+    id: "st-ring",
+    name: "Accelerator Ring",
+    subsystem: "propulsion",
+    description: "Harmonic containment torus",
+    shape: "torus",
+    dimensions: [1.45, 0.16, 1.45],
+    basePosition: [0, 0.6, 0],
+    baseRotation: [Math.PI / 2, 0, 0],
+    explodeVector: [0, 1.4, 0],
+    color: "#00e5ff",
+    wireframeColor: "#a5f3fc",
+    metalness: 0.85,
+    roughness: 0.18,
+    opacity: 0.92,
+    telemetryLabel: "COIL",
+    telemetryValue: "84kG",
+    visible: true,
+    scale: 1,
+  },
+];
+
+export function getStudioScene(): Studio3DSceneState {
+  fs.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  if (fs.existsSync(STUDIO_SCENE_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(STUDIO_SCENE_PATH, "utf8")) as Studio3DSceneState;
+      if (parsed && Array.isArray(parsed.parts)) {
+        return {
+          id: parsed.id || "studio-default",
+          title: parsed.title || "jarvis_parametric_model",
+          wireframe_only: Boolean(parsed.wireframe_only),
+          parts: parsed.parts,
+          updated_at: parsed.updated_at || new Date().toISOString(),
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+  const initial: Studio3DSceneState = {
+    id: "studio-default",
+    title: "jarvis_parametric_model",
+    wireframe_only: false,
+    parts: structuredClone(DEFAULT_STUDIO_PARTS),
+    updated_at: new Date().toISOString(),
+  };
+  fs.writeFileSync(STUDIO_SCENE_PATH, JSON.stringify(initial, null, 2), "utf8");
+  return initial;
+}
+
+export function saveStudioScene(next: Partial<Studio3DSceneState>): Studio3DSceneState {
+  const prev = getStudioScene();
+  const updated: Studio3DSceneState = {
+    id: next.id || prev.id || "studio-default",
+    title: typeof next.title === "string" && next.title.trim() ? next.title.trim() : prev.title,
+    wireframe_only: typeof next.wireframe_only === "boolean" ? next.wireframe_only : prev.wireframe_only,
+    parts: Array.isArray(next.parts) ? next.parts : prev.parts,
+    updated_at: new Date().toISOString(),
+  };
+  fs.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  fs.writeFileSync(STUDIO_SCENE_PATH, JSON.stringify(updated, null, 2), "utf8");
+  return updated;
+}
+
+export function clearStudioScene(title = "empty_studio_scene"): Studio3DSceneState {
+  return saveStudioScene({ title, parts: [], wireframe_only: false });
+}
+
+function normalizeColorHex(raw?: string): string {
+  const val = String(raw || "").trim().toLowerCase();
+  const map: Record<string, string> = {
+    cyan: "#00e5ff",
+    blue: "#38bdf8",
+    red: "#ef4444",
+    crimson: "#f43f5e",
+    gold: "#f59e0b",
+    amber: "#f59e0b",
+    yellow: "#eab308",
+    green: "#10b981",
+    emerald: "#10b981",
+    purple: "#a855f7",
+    violet: "#8b5cf6",
+    white: "#ffffff",
+    silver: "#cbd5e1",
+    black: "#18181b",
+  };
+  if (/^#[0-9a-f]{3,8}$/i.test(val)) return val;
+  return map[val] || "#38bdf8";
+}
+
+export function modifyStudioScene(args: {
+  action: "clear_all" | "add_part" | "modify_part" | "remove_part" | "set_wireframe" | "rename_scene";
+  title?: string;
+  wireframe_only?: boolean;
+  part_id?: string;
+  part_name?: string;
+  shape?: HologramShape;
+  color?: string;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  dimensions?: [number, number, number];
+  scale?: number;
+  opacity?: number;
+  visible?: boolean;
+}): { scene: Studio3DSceneState; message: string } {
+  const cur = getStudioScene();
+
+  if (args.action === "clear_all") {
+    const cleared = clearStudioScene(args.title || cur.title);
+    return {
+      scene: cleared,
+      message: "Cleared every object from the 3D & Blender Studio scene.",
+    };
+  }
+
+  if (args.action === "set_wireframe") {
+    const next = saveStudioScene({ wireframe_only: Boolean(args.wireframe_only) });
+    return {
+      scene: next,
+      message: `3D Studio wireframe mode ${next.wireframe_only ? "enabled" : "disabled"}.`,
+    };
+  }
+
+  if (args.action === "rename_scene" && args.title) {
+    const next = saveStudioScene({ title: args.title.trim() });
+    return { scene: next, message: `Renamed 3D Studio model to ${next.title}.` };
+  }
+
+  if (args.action === "add_part") {
+    const shape: HologramShape = args.shape || "box";
+    const name = (args.part_name || `${shape.toUpperCase()} ${cur.parts.length + 1}`).trim();
+    const color = normalizeColorHex(args.color);
+    const dims: [number, number, number] =
+      Array.isArray(args.dimensions) && args.dimensions.length === 3
+        ? [Number(args.dimensions[0]) || 1, Number(args.dimensions[1]) || 1, Number(args.dimensions[2]) || 1]
+        : shape === "torus"
+        ? [1.25, 0.16, 1.25]
+        : [1.0, 1.0, 1.0];
+    const pos: [number, number, number] =
+      Array.isArray(args.position) && args.position.length === 3
+        ? [Number(args.position[0]) || 0, Number(args.position[1]) || 0, Number(args.position[2]) || 0]
+        : [0, cur.parts.length === 0 ? 0 : Number((cur.parts.length * 0.45).toFixed(2)), 0];
+    const rot: [number, number, number] =
+      Array.isArray(args.rotation) && args.rotation.length === 3
+        ? [Number(args.rotation[0]) || 0, Number(args.rotation[1]) || 0, Number(args.rotation[2]) || 0]
+        : [0, 0, 0];
+
+    const newPart: HologramPart = {
+      id: `st-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`,
+      name,
+      subsystem: "jarvis_studio",
+      description: `Added by JARVIS (${shape})`,
+      shape,
+      dimensions: dims,
+      basePosition: pos,
+      baseRotation: rot,
+      explodeVector: [0, 0.85, 0],
+      color,
+      wireframeColor: "#ffffff",
+      metalness: 0.72,
+      roughness: 0.26,
+      opacity: typeof args.opacity === "number" ? Math.max(0.1, Math.min(1, args.opacity)) : 0.92,
+      telemetryLabel: shape.toUpperCase(),
+      telemetryValue: "LIVE",
+      visible: args.visible !== false,
+      scale: typeof args.scale === "number" ? Math.max(0.2, Math.min(4, args.scale)) : 1,
+    };
+    const next = saveStudioScene({
+      ...(args.title ? { title: args.title } : {}),
+      parts: [...cur.parts, newPart],
+    });
+    return {
+      scene: next,
+      message: `Added ${newPart.name} (${newPart.shape}, ${newPart.color}) to 3D Studio (${next.parts.length} parts total).`,
+    };
+  }
+
+  const targetMatch = (p: HologramPart) => {
+    if (args.part_id && p.id === args.part_id) return true;
+    if (args.part_name && p.name.toLowerCase().includes(args.part_name.toLowerCase())) return true;
+    return false;
+  };
+
+  if (args.action === "remove_part") {
+    const filtered = cur.parts.filter((p) => !targetMatch(p));
+    if (filtered.length === cur.parts.length && cur.parts.length > 0 && !args.part_id && !args.part_name) {
+      filtered.pop();
+    }
+    const next = saveStudioScene({ parts: filtered });
+    return {
+      scene: next,
+      message: `Removed object from 3D Studio (${next.parts.length} remaining).`,
+    };
+  }
+
+  // modify_part
+  let modifiedCount = 0;
+  const updatedParts = cur.parts.map((p, idx) => {
+    const matches =
+      args.part_id || args.part_name ? targetMatch(p) : idx === 0 || idx === cur.parts.length - 1;
+    if (!matches) return p;
+    modifiedCount += 1;
+    return {
+      ...p,
+      ...(args.shape ? { shape: args.shape } : {}),
+      ...(args.color ? { color: normalizeColorHex(args.color) } : {}),
+      ...(Array.isArray(args.position) && args.position.length === 3
+        ? { basePosition: [Number(args.position[0]) || 0, Number(args.position[1]) || 0, Number(args.position[2]) || 0] as [number, number, number] }
+        : {}),
+      ...(Array.isArray(args.rotation) && args.rotation.length === 3
+        ? { baseRotation: [Number(args.rotation[0]) || 0, Number(args.rotation[1]) || 0, Number(args.rotation[2]) || 0] as [number, number, number] }
+        : {}),
+      ...(Array.isArray(args.dimensions) && args.dimensions.length === 3
+        ? { dimensions: [Number(args.dimensions[0]) || 1, Number(args.dimensions[1]) || 1, Number(args.dimensions[2]) || 1] as [number, number, number] }
+        : {}),
+      ...(typeof args.scale === "number" ? { scale: Math.max(0.2, Math.min(4, args.scale)) } : {}),
+      ...(typeof args.opacity === "number" ? { opacity: Math.max(0.1, Math.min(1, args.opacity)) } : {}),
+      ...(typeof args.visible === "boolean" ? { visible: args.visible } : {}),
+    };
+  });
+  const next = saveStudioScene({ parts: updatedParts });
+  return {
+    scene: next,
+    message:
+      modifiedCount > 0
+        ? `Modified ${modifiedCount} object(s) in 3D Studio.`
+        : "No matching part found in 3D Studio.",
+  };
+}
+
+export function deleteStudioAssetFile(relOrName: string): { deleted: boolean; name: string } {
+  const safeBase = path.basename(String(relOrName || "").trim());
+  if (!safeBase || safeBase === "studio_scene.json") {
+    return { deleted: false, name: safeBase };
+  }
+  const target = path.join(MODELS_3D_DIR, safeBase);
+  if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+    fs.unlinkSync(target);
+    return { deleted: true, name: safeBase };
+  }
+  return { deleted: false, name: safeBase };
+}
+
 export async function generateBlenderAssetOnDisk(opts: {
   name: string;
   parts: Array<{

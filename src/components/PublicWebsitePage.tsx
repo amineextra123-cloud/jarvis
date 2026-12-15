@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import {
   ArrowUpRight,
+  CheckCircle2,
   Cpu,
   Download,
   ExternalLink,
@@ -20,6 +21,23 @@ import {
 } from "lucide-react";
 import { getHudTheme } from "../lib/themes";
 import type { JarvisConfig } from "../types/jarvis";
+import heroRenderImg from "../assets/images/jarvis_monochrome_hero_1796898293024.jpg";
+import archNodesImg from "../assets/images/jarvis_architecture_nodes_1796898296211.jpg";
+
+const MIRROR_ORIGIN = "https://ais-pre-vfbrbexnyg6wywymj2fs2x-835865545199.europe-west2.run.app";
+
+async function probeHealthOrigin(baseOrigin: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${baseOrigin}/api/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(2500),
+      cache: "no-store",
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 interface RepoInfo {
   license: string;
@@ -45,6 +63,9 @@ export function PublicWebsitePage() {
   const [config, setConfig] = useState<JarvisConfig | null>(null);
   const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
   const [buildingTarget, setBuildingTarget] = useState<"linux" | "windows" | "android" | null>(null);
+  const [downloadBase, setDownloadBase] = useState<string>("");
+  const [mirrorStatus, setMirrorStatus] = useState<"checking" | "primary" | "mirror" | "offline">("checking");
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
   const theme = getHudTheme(lightMode ? "minimal_light_paper" : "pure_black_and_white");
   const primaryBtnText = lightMode ? "#FFFFFF" : "#000000";
@@ -61,11 +82,31 @@ export function PublicWebsitePage() {
     }
   }, [lightMode, theme.bgBase, theme.textPrimary]);
 
+  const resolveActiveBase = useCallback(async (): Promise<string | null> => {
+    if (await probeHealthOrigin("")) {
+      setDownloadBase("");
+      setMirrorStatus("primary");
+      return "";
+    }
+    if (await probeHealthOrigin(MIRROR_ORIGIN)) {
+      setDownloadBase(MIRROR_ORIGIN);
+      setMirrorStatus("mirror");
+      return MIRROR_ORIGIN;
+    }
+    setMirrorStatus("offline");
+    return null;
+  }, []);
+
   useEffect(() => {
     let alive = true;
     void (async () => {
       try {
-        const [cfgR, repoR] = await Promise.all([fetch("/api/config"), fetch("/api/repo/info")]);
+        const activeBase = await resolveActiveBase();
+        const prefix = activeBase ?? "";
+        const [cfgR, repoR] = await Promise.all([
+          fetch(`${prefix}/api/config`),
+          fetch(`${prefix}/api/repo/info`),
+        ]);
         if (!alive) return;
         if (cfgR.ok) setConfig((await cfgR.json()) as JarvisConfig);
         if (repoR.ok) setRepoInfo((await repoR.json()) as RepoInfo);
@@ -76,11 +117,12 @@ export function PublicWebsitePage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [resolveActiveBase]);
 
-  const refreshRepoInfo = async () => {
+  const refreshRepoInfo = async (prefixOverride?: string) => {
     try {
-      const r = await fetch("/api/repo/info");
+      const prefix = prefixOverride ?? downloadBase;
+      const r = await fetch(`${prefix}/api/repo/info`);
       if (r.ok) setRepoInfo((await r.json()) as RepoInfo);
     } catch {
       // ignore
@@ -89,18 +131,47 @@ export function PublicWebsitePage() {
 
   const handleBuildPackage = async (target: "linux" | "windows" | "android") => {
     setBuildingTarget(target);
+    setDownloadNotice(null);
     try {
+      const activeBase = await resolveActiveBase();
+      if (activeBase === null) {
+        setDownloadNotice("Both primary and 24/7 mirror servers are temporarily restarting. Retrying automatically...");
+        return;
+      }
       const endpoint =
         target === "linux"
           ? "/api/packaging/appimage/build"
           : target === "windows"
           ? "/api/packaging/windows/build"
           : "/api/packaging/android/build";
-      await fetch(endpoint, { method: "POST" });
-      await refreshRepoInfo();
+      await fetch(`${activeBase}${endpoint}`, { method: "POST" });
+      await refreshRepoInfo(activeBase);
     } finally {
       setBuildingTarget(null);
     }
+  };
+
+  const handleVerifiedDownload = async (
+    event: MouseEvent<HTMLAnchorElement>,
+    apiPath: string,
+    filename: string
+  ) => {
+    event.preventDefault();
+    setDownloadNotice(null);
+    const activeBase = await resolveActiveBase();
+    if (activeBase === null) {
+      setDownloadNotice(
+        "Download server is waking up. Please retry in a few seconds or launch from the live published URL."
+      );
+      return;
+    }
+    const resolvedUrl = `${activeBase}${apiPath}`;
+    const link = document.createElement("a");
+    link.href = resolvedUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   const githubUrl =
@@ -217,7 +288,7 @@ export function PublicWebsitePage() {
               style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgPanel }}
             >
               <img
-                src="/src/assets/images/jarvis_monochrome_hero_1796898293024.jpg"
+                src={heroRenderImg}
                 alt="JARVIS MARK LVI Geodesic Acoustic Core Monochrome Render"
                 className="w-full h-[320px] sm:h-[380px] object-cover block"
               />
@@ -262,7 +333,7 @@ export function PublicWebsitePage() {
             style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
           >
             <img
-              src="/src/assets/images/jarvis_architecture_nodes_1796898296211.jpg"
+              src={archNodesImg}
               alt="JARVIS Three-Tier Cognitive Router and Security Matrix Architecture"
               className="w-full h-60 object-cover border-b block"
               style={{ borderColor: theme.border }}
@@ -344,14 +415,41 @@ export function PublicWebsitePage() {
         className="max-w-7xl mx-auto px-6 py-20 border-b space-y-10"
         style={{ borderColor: theme.border }}
       >
-        <div className="space-y-2 max-w-2xl">
-          <div className="text-xs font-mono uppercase tracking-[0.2em]" style={{ color: theme.textMuted }}>
-            Installers & Distribution
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2 max-w-2xl">
+            <div className="text-xs font-mono uppercase tracking-[0.2em]" style={{ color: theme.textMuted }}>
+              Installers & Distribution
+            </div>
+            <h2 className="font-display text-3xl font-bold tracking-tight" style={{ color: theme.textPrimary }}>
+              Desktop builds for Windows, Linux, Android, and browser overlay.
+            </h2>
           </div>
-          <h2 className="font-display text-3xl font-bold tracking-tight" style={{ color: theme.textPrimary }}>
-            Desktop builds for Windows, Linux, and browser overlay.
-          </h2>
+          <div
+            data-testid="download-mirror-status"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-mono"
+            style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>
+              {mirrorStatus === "primary"
+                ? "24/7 Primary & Mirror Online"
+                : mirrorStatus === "mirror"
+                ? "24/7 Cloud Mirror Active"
+                : mirrorStatus === "offline"
+                ? "Download Servers Reconnecting..."
+                : "Verifying 24/7 Download Mirror..."}
+            </span>
+          </div>
         </div>
+
+        {downloadNotice && (
+          <div
+            className="rounded-lg border px-4 py-3 text-xs font-mono"
+            style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+          >
+            {downloadNotice}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div
@@ -374,8 +472,10 @@ export function PublicWebsitePage() {
             </div>
             <div className="flex flex-wrap gap-2.5">
               <a
-                href="/api/packaging/windows/download"
+                href={`${downloadBase}/api/packaging/windows/download`}
                 download="JARVIS-MARK-LVI-Windows-Bundle.zip"
+                data-testid="download-windows-btn"
+                onClick={(e) => void handleVerifiedDownload(e, "/api/packaging/windows/download", "JARVIS-MARK-LVI-Windows-Bundle.zip")}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
                 style={{ backgroundColor: theme.accent, color: primaryBtnText }}
               >
@@ -414,8 +514,10 @@ export function PublicWebsitePage() {
             </div>
             <div className="flex flex-wrap gap-2.5">
               <a
-                href="/api/packaging/appimage/download"
+                href={`${downloadBase}/api/packaging/appimage/download`}
                 download="JARVIS-MARK-LVI-x86_64.AppImage"
+                data-testid="download-appimage-btn"
+                onClick={(e) => void handleVerifiedDownload(e, "/api/packaging/appimage/download", "JARVIS-MARK-LVI-x86_64.AppImage")}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
                 style={{ backgroundColor: theme.accent, color: primaryBtnText }}
               >
@@ -454,8 +556,10 @@ export function PublicWebsitePage() {
             </div>
             <div className="flex flex-wrap gap-2.5">
               <a
-                href="/api/packaging/android/download"
+                href={`${downloadBase}/api/packaging/android/download`}
                 download="JARVIS-MARK-LVI.apk"
+                data-testid="download-apk-btn"
+                onClick={(e) => void handleVerifiedDownload(e, "/api/packaging/android/download", "JARVIS-MARK-LVI.apk")}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
                 style={{ backgroundColor: theme.accent, color: primaryBtnText }}
               >
@@ -490,8 +594,9 @@ export function PublicWebsitePage() {
               </div>
               <div className="flex flex-wrap gap-2.5">
                 <a
-                  href="/api/browser-companion/chrome-extension.zip"
+                  href={`${downloadBase}/api/browser-companion/chrome-extension.zip`}
                   download="jarvis-chrome-companion.zip"
+                  onClick={(e) => void handleVerifiedDownload(e, "/api/browser-companion/chrome-extension.zip", "jarvis-chrome-companion.zip")}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
                   style={{ backgroundColor: theme.accent, color: primaryBtnText }}
                 >
@@ -499,8 +604,9 @@ export function PublicWebsitePage() {
                   Chrome / Edge (.zip)
                 </a>
                 <a
-                  href="/api/browser-companion/userscript"
+                  href={`${downloadBase}/api/browser-companion/userscript`}
                   download="jarvis-browser-companion.user.js"
+                  onClick={(e) => void handleVerifiedDownload(e, "/api/browser-companion/userscript", "jarvis-browser-companion.user.js")}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
                   style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
                 >
@@ -544,8 +650,10 @@ export function PublicWebsitePage() {
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
-                href="/api/source-zip"
+                href={`${downloadBase}/api/source-zip`}
                 download="jarvis-source-code.zip"
+                data-testid="download-source-zip-btn"
+                onClick={(e) => void handleVerifiedDownload(e, "/api/source-zip", "jarvis-source-code.zip")}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border text-xs font-semibold"
                 style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
               >

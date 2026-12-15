@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { GoogleGenAI } from "@google/genai";
 import { offlineTranslateFallback } from "../src/lib/i18n.ts";
 import type {
   AppLanguage,
@@ -12,7 +13,10 @@ import type {
   GameOptimizationProfile,
   HardwareFitProfile,
   OsNotificationItem,
+  SocialMessageRecord,
+  SocialPlatformId,
 } from "../src/types/jarvis.ts";
+import type { JarvisStorage } from "./storage.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -250,6 +254,149 @@ export function pushIncomingNotification(input: {
   notificationsQueue.unshift(item);
   if (notificationsQueue.length > 40) notificationsQueue.length = 40;
   return item;
+}
+
+const VALID_SOCIAL_PLATFORMS = new Set<SocialPlatformId>([
+  "whatsapp",
+  "discord",
+  "telegram",
+  "instagram",
+  "messenger",
+  "x",
+  "slack",
+  "sms",
+]);
+
+export function normalizeSocialPlatform(raw?: string): SocialPlatformId {
+  const clean = String(raw || "whatsapp").trim().toLowerCase();
+  if (clean === "twitter") return "x";
+  if (clean === "fb" || clean === "facebook") return "messenger";
+  if (VALID_SOCIAL_PLATFORMS.has(clean as SocialPlatformId)) return clean as SocialPlatformId;
+  return "whatsapp";
+}
+
+export async function processIncomingSocialMessage(
+  storage: JarvisStorage,
+  input: {
+    platform?: string;
+    sender?: string;
+    sender_handle?: string;
+    conversation_hint?: string;
+    message?: string;
+    incoming_text?: string;
+  }
+): Promise<SocialMessageRecord> {
+  const platform = normalizeSocialPlatform(input.platform);
+  const sender = String(input.sender || "Contact").trim() || "Contact";
+  const senderHandle = String(input.sender_handle || "").trim();
+  const hint = String(input.conversation_hint || "").trim();
+  const incomingText = String(input.incoming_text ?? input.message ?? "").trim() || "(empty ping)";
+
+  const socialCfg = storage.getSocialResponderConfig();
+  const chan = socialCfg.channels[platform] || {
+    enabled: true,
+    auto_reply: true,
+    rule: "Reply politely and concisely.",
+    tone_override: "default" as const,
+  };
+
+  let memoryLearned = "";
+  if (socialCfg.auto_learn_from_messages && incomingText.length >= 8) {
+    const safeKey = `social_${platform}_${sender.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 24)}`;
+    storage.remember(
+      "social_contacts",
+      safeKey,
+      `[${platform.toUpperCase()}] ${sender}${senderHandle ? ` (${senderHandle})` : ""}: "${incomingText.slice(0, 180)}"`,
+      6,
+      `social_${platform}`
+    );
+    memoryLearned = `${sender} (${platform})`;
+  }
+
+  const shouldReply = socialCfg.global_enabled && chan.enabled && chan.auto_reply;
+  let replyText = "";
+  let modelUsed = "auto-reply-disabled";
+
+  if (shouldReply) {
+    const memories = socialCfg.use_live_memory
+      ? storage.recallMemories(`${sender} ${incomingText}`, 5)
+      : [];
+    const memContext = memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join("\n");
+    const appCfg = storage.getConfig();
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const canCloud =
+      socialCfg.use_ai_smart_reply &&
+      !appCfg.providers.simulate_offline &&
+      appCfg.providers.routing_mode !== "offline_only" &&
+      apiKey.length >= 24;
+
+    if (canCloud) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+        });
+        const resp = await ai.models.generateContent({
+          model: "gemini-3.5-flash-lite",
+          contents: [
+            `Platform: ${platform.toUpperCase()}`,
+            `Sender: ${sender}${senderHandle ? ` (${senderHandle})` : ""}`,
+            `Channel Rule: ${chan.rule}`,
+            `Tone: ${chan.tone_override === "default" ? appCfg.voice.tone_mode : chan.tone_override}`,
+            memContext ? `Live Memory Context:\n${memContext}` : "",
+            `Incoming Message: "${incomingText}"`,
+            "Write a natural, human, helpful direct auto-reply (1-2 short sentences, no markdown headers, ready to send directly).",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        });
+        const generated = (resp.text || "").trim();
+        if (generated) {
+          replyText = socialCfg.signature ? `${generated} ${socialCfg.signature}`.trim() : generated;
+          modelUsed = "gemini-3.5-flash-lite";
+        }
+      } catch {
+        // Fall through to deterministic contextual reply below
+      }
+    }
+
+    if (!replyText) {
+      const lowerMsg = incomingText.toLowerCase();
+      if (/\b(where|status|busy|free|call|meet|time|available|when)\b/.test(lowerMsg)) {
+        replyText = `Hi ${sender}, I'm currently working on an active task — JARVIS logged your ${platform} note and I'll follow up shortly.`;
+      } else if (/\b(urgent|asap|important|help|error|issue)\b/.test(lowerMsg)) {
+        replyText = `Hi ${sender}, received your urgent ${platform} message and flagged it immediately on the JARVIS HUD.`;
+      } else {
+        replyText = `Hey ${sender}, got your ${platform} message! ${chan.rule.split(".")[0]}.`;
+      }
+      if (socialCfg.signature) {
+        replyText = `${replyText} ${socialCfg.signature}`.trim();
+      }
+      modelUsed = "jarvis-contextual-template";
+    }
+  }
+
+  const record = storage.addSocialMessage({
+    platform,
+    sender,
+    sender_handle: senderHandle,
+    conversation_hint: hint,
+    incoming_text: incomingText,
+    reply_text: replyText,
+    status: shouldReply ? "auto_replied" : "skipped",
+    memory_learned: memoryLearned,
+    model_used: modelUsed,
+  });
+
+  // Mirror into live notifications feed as well
+  pushIncomingNotification({
+    app: platform.toUpperCase(),
+    sender,
+    summary: shouldReply ? `Auto-replied on ${platform.toUpperCase()}` : `Logged ${platform.toUpperCase()} message`,
+    body: `${incomingText}${replyText ? ` -> Reply: ${replyText}` : ""}`,
+  });
+
+  return record;
 }
 
 // Dependency Installer & Checker

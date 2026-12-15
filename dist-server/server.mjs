@@ -74762,6 +74762,117 @@ function buildProjectHologramBlueprint(options) {
   };
 }
 
+// src/lib/geoMath.ts
+function dmsToDecimal(deg, min, sec, hemi) {
+  const abs = Math.abs(deg) + Math.abs(min) / 60 + Math.abs(sec) / 3600;
+  const sign = /[SW]/i.test(hemi) || deg < 0 ? -1 : 1;
+  return sign * abs;
+}
+function parseCoordinatesQuery(raw) {
+  const q = String(raw || "").trim();
+  if (!q || q.length > 96) return null;
+  const normalizePair = (lat, lon) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    const rLat = Number(lat.toFixed(6));
+    const rLon = Number(lon.toFixed(6));
+    return {
+      lat: rLat,
+      lon: rLon,
+      label: `${rLat.toFixed(4)}\xB0, ${rLon.toFixed(4)}\xB0`
+    };
+  };
+  const dmsRegex = /(-?\d{1,3})\s*[°d]\s*(\d{1,2})\s*(?:['′m]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″s])?)?\s*([NS])[\s,;]+(-?\d{1,3})\s*[°d]\s*(\d{1,2})\s*(?:['′m]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″s])?)?\s*([EW])/i;
+  const dms = q.match(dmsRegex);
+  if (dms) {
+    const lat = dmsToDecimal(Number(dms[1]), Number(dms[2]), Number(dms[3] || 0), dms[4]);
+    const lon = dmsToDecimal(Number(dms[5]), Number(dms[6]), Number(dms[7] || 0), dms[8]);
+    return normalizePair(lat, lon);
+  }
+  const cardRegex = /^\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s]+\s*(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])\s*$/i;
+  const card = q.match(cardRegex);
+  if (card) {
+    const lat = Number(card[1]) * (/S/i.test(card[2]) ? -1 : 1);
+    const lon = Number(card[3]) * (/W/i.test(card[4]) ? -1 : 1);
+    return normalizePair(lat, lon);
+  }
+  const taggedRegex = /^\s*(?:lat(?:itude)?)\s*[:=]\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?[\s,;]+(?:lon(?:gitude)?|lng)\s*[:=]\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*$/i;
+  const tagged = q.match(taggedRegex);
+  if (tagged) {
+    return normalizePair(Number(tagged[1]), Number(tagged[2]));
+  }
+  const plainRegex = /^\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s]\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*$/;
+  const plain = q.match(plainRegex);
+  if (plain) {
+    return normalizePair(Number(plain[1]), Number(plain[2]));
+  }
+  return null;
+}
+
+// src/lib/modelAvatars.ts
+var OFFICIAL_MODEL_AVATAR_MAP = [
+  { pattern: /\bqwen\b|qwen2|qwen3/i, file: "qwen.jpg", family: "Qwen" },
+  { pattern: /deepseek/i, file: "deepseek.png", family: "DeepSeek" },
+  { pattern: /gemma|google\/gemma/i, file: "gemma.png", family: "Gemma" },
+  { pattern: /llama|meta-llama|codellama/i, file: "llama.png", family: "Llama" },
+  { pattern: /mistral|mixtral|codestral|ministral|devstral/i, file: "mistral.png", family: "Mistral" },
+  { pattern: /\bphi[-_.\s]?[1-9]|microsoft\/phi/i, file: "phi.png", family: "Phi" },
+  { pattern: /smollm|smolvlm|huggingface/i, file: "smollm.png", family: "SmolLM" },
+  { pattern: /nvidia|nemotron/i, file: "nvidia.png", family: "NVIDIA" },
+  { pattern: /cohere|aya-|c4ai|command-r/i, file: "cohere.png", family: "Cohere" },
+  { pattern: /\byi[-_.\s]?\d|01-ai/i, file: "yi.png", family: "Yi" },
+  { pattern: /allenai|olmo|tulu/i, file: "allenai.png", family: "AllenAI" },
+  { pattern: /bigcode|starcoder/i, file: "bigcode.png", family: "BigCode" }
+];
+function resolveOfficialModelAvatarFile(author, modelId, tags) {
+  const pickEarliest = (text) => {
+    let best = null;
+    for (const entry of OFFICIAL_MODEL_AVATAR_MAP) {
+      const m2 = entry.pattern.exec(text);
+      if (m2 && (best === null || m2.index < best.idx)) {
+        best = { file: entry.file, family: entry.family, idx: m2.index };
+      }
+    }
+    return best ? { file: best.file, family: best.family } : null;
+  };
+  const repoSlug = (modelId || "").split("/").pop() || modelId || "";
+  const repoMatch = pickEarliest(repoSlug);
+  if (repoMatch) return repoMatch;
+  const fullHaystack = `${author || ""} ${modelId || ""} ${(tags || []).join(" ")}`.trim();
+  return pickEarliest(fullHaystack);
+}
+function resolveModelAvatarUrl(author, modelId, tags) {
+  const official = resolveOfficialModelAvatarFile(author, modelId, tags);
+  if (official) {
+    return `/assets/models/${official.file}`;
+  }
+  if (!author && !modelId) return void 0;
+  return `/api/models/avatar?author=${encodeURIComponent(author || "")}&model=${encodeURIComponent(modelId || "")}`;
+}
+function renderModelMonogramSvg(author, title) {
+  const label = (author || title || "AI").trim();
+  const clean = label.replace(/[^a-zA-Z0-9]/g, "");
+  const initials = (clean.slice(0, 2) || "AI").toUpperCase();
+  let hash = 0;
+  for (let i2 = 0; i2 < label.length; i2++) {
+    hash = hash * 31 + label.charCodeAt(i2) >>> 0;
+  }
+  const palettes = [
+    ["#0f172a", "#38bdf8", "#e0f2fe"],
+    ["#18181b", "#a78bfa", "#f3e8ff"],
+    ["#09090b", "#2dd4bf", "#ccfbf1"],
+    ["#111827", "#fbbf24", "#fef3c7"],
+    ["#171717", "#60a5fa", "#dbeafe"]
+  ];
+  const [bg, ring, fg] = palettes[hash % palettes.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="${bg}"/>
+  <rect x="6" y="6" width="116" height="116" rx="22" fill="none" stroke="${ring}" stroke-opacity="0.55" stroke-width="3"/>
+  <circle cx="64" cy="64" r="42" fill="${ring}" fill-opacity="0.1"/>
+  <text x="64" y="75" text-anchor="middle" fill="${fg}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="38" font-weight="700" letter-spacing="2">${initials}</text>
+</svg>`;
+}
+
 // src/lib/voices.ts
 var VOICE_PROFILES = [
   {
@@ -75163,6 +75274,94 @@ function matchFastPath(prompt) {
       tool_name: "download_artifact",
       arguments: { target: "android_apk" },
       summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:clear|remove|delete|wipe|empty|reset)\s+(?:everything|all|all\s+objects?|all\s+parts?|scene)?\s*(?:in|from)?\s*(?:the\s+)?(?:3d\s*(?:&|and)?\s*blender\s*studio|3d\s*studio|blender\s*studio)(?:\s+scene)?$/i.test(
+    text
+  )) {
+    return {
+      intent: "studio_3d_clear",
+      tool_name: "manage_3d_studio",
+      arguments: { action: "clear_all" },
+      summary_template: "{result}"
+    };
+  }
+  const studioAddMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?add\s+(?:a\s+|an\s+)?(?:(cyan|blue|red|crimson|gold|amber|yellow|green|emerald|purple|violet|white|silver|black)\s+)?(box|cube|cylinder|sphere|ball|torus|ring|cone|octahedron|icosahedron|capsule)(?:\s+named\s+([a-z0-9 _-]{2,24}))?\s+(?:to|in)\s+(?:the\s+)?(?:3d\s*(?:&|and)?\s*blender\s*studio|3d\s*studio|blender\s*studio|scene)$/i
+  );
+  if (studioAddMatch) {
+    const rawShape = studioAddMatch[2].toLowerCase();
+    const shape = rawShape === "cube" ? "box" : rawShape === "ball" ? "sphere" : rawShape;
+    return {
+      intent: "studio_3d_add_part",
+      tool_name: "manage_3d_studio",
+      arguments: {
+        action: "add_part",
+        shape,
+        ...studioAddMatch[1] ? { color: studioAddMatch[1].toLowerCase() } : {},
+        ...studioAddMatch[3] ? { part_name: studioAddMatch[3].trim() } : {}
+      },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|activate)\s+(?:auto\s*-?\s*start|start\s+on\s+boot)$/i.test(text)) {
+    return {
+      intent: "enable_auto_start",
+      tool_name: "update_jarvis_settings",
+      arguments: { auto_start: true },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|deactivate)\s+(?:auto\s*-?\s*start|start\s+on\s+boot)$/i.test(text)) {
+    return {
+      intent: "disable_auto_start",
+      tool_name: "update_jarvis_settings",
+      arguments: { auto_start: false },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:switch\s+to|enable|activate)\s+(?:full[\s-]*body(?:\s+motion)?(?:\s+tracking)?|pose\s+tracking)$/i.test(
+    text
+  )) {
+    return {
+      intent: "tracking_full_body",
+      tool_name: "update_jarvis_settings",
+      arguments: { tracking_mode: "full_body" },
+      summary_template: "{result}",
+      ui_action: "switch_to_hand_tracking"
+    };
+  }
+  const socialToggleMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?(enable|turn\s+on|activate|disable|turn\s+off|pause)\s+(whatsapp|discord|telegram|instagram|messenger|facebook|slack|twitter|x|sms|social\s*(?:media)?)(?:\s+auto[\s-]*(?:reply|replies|responder))?$/i
+  );
+  if (socialToggleMatch) {
+    const isEnable = /^(enable|turn\s+on|activate)/i.test(socialToggleMatch[1]);
+    const target = socialToggleMatch[2].toLowerCase();
+    if (/social/.test(target)) {
+      return {
+        intent: isEnable ? "social_enable_all" : "social_disable_all",
+        tool_name: "social_auto_responder",
+        arguments: { action: isEnable ? "enable_all" : "disable_all" },
+        summary_template: "{result}"
+      };
+    }
+    const platform = target === "facebook" ? "messenger" : target === "twitter" ? "x" : target;
+    return {
+      intent: isEnable ? "social_enable_platform" : "social_disable_platform",
+      tool_name: "social_auto_responder",
+      arguments: { action: isEnable ? "enable_platform" : "disable_platform", platform },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:open|show)\s+(?:social\s+(?:media\s+)?(?:auto[\s-]*responder|messages|hub)|auto[\s-]*responder)$/i.test(
+    text
+  )) {
+    return {
+      intent: "open_os_assistant",
+      tool_name: "ui_mode_switch",
+      arguments: { target: "os_assistant", tab: "os_assistant" },
+      summary_template: "Opening Social Auto-Responder & OS Assistant Suite.",
+      ui_action: "open_os_assistant"
     };
   }
   if (/^(?:jarvis\s+)?mute\s+(?:my\s+)?(?:mic|microphone)$/i.test(text)) {
@@ -75842,6 +76041,7 @@ var DEFAULT_CONFIG = {
   },
   vision: {
     enabled: false,
+    tracking_mode: "hands",
     camera_index: 0,
     target_fps: 30,
     min_detection_confidence: 0.65,
@@ -76046,6 +76246,71 @@ var DEFAULT_CONFIG = {
     github_repo_url: "",
     license: "MIT",
     device_edition: "auto"
+  },
+  social_responder: {
+    global_enabled: true,
+    use_ai_smart_reply: true,
+    use_live_memory: true,
+    auto_learn_from_messages: true,
+    signature: "\u2014 Sent via JARVIS Auto-Responder",
+    channels: {
+      whatsapp: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Reply naturally using JARVIS live memory and mention availability clearly.",
+        tone_override: "friendly",
+        connected_handle: "+1 (WhatsApp Cloud / Desktop Bridge)"
+      },
+      discord: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Respond concisely to DMs & mentions with technical accuracy.",
+        tone_override: "default",
+        connected_handle: "JARVIS#5600"
+      },
+      telegram: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Acknowledge fast and summarize urgent items.",
+        tone_override: "brief",
+        connected_handle: "@jarvis_mark56_bot"
+      },
+      instagram: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Warm casual reply; defer scheduling questions politely.",
+        tone_override: "friendly",
+        connected_handle: "@jarvis.hud"
+      },
+      messenger: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Reply helpfully and remember contact details.",
+        tone_override: "friendly",
+        connected_handle: "Facebook Messenger"
+      },
+      x: {
+        enabled: false,
+        auto_reply: false,
+        rule: "Professional concise DM acknowledgement.",
+        tone_override: "professional",
+        connected_handle: "@jarvis_copilot"
+      },
+      slack: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Workspace status update & blocker triage.",
+        tone_override: "professional",
+        connected_handle: "#jarvis-ops"
+      },
+      sms: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Short direct SMS auto-reply.",
+        tone_override: "brief",
+        connected_handle: "Android SMS Bridge"
+      }
+    }
   }
 };
 function ensureDirectories() {
@@ -76093,7 +76358,25 @@ function deepMergeConfig(base, patch) {
   const clone2 = structuredClone(base);
   for (const [section, value] of Object.entries(patch)) {
     if (section in clone2 && value && typeof value === "object" && !Array.isArray(value)) {
-      clone2[section] = { ...clone2[section], ...value };
+      if (section === "social_responder") {
+        const prevSocial = clone2.social_responder || {};
+        const nextSocial = value;
+        const prevChannels = prevSocial.channels || {};
+        const nextChannels = nextSocial.channels || {};
+        const mergedChannels = { ...prevChannels };
+        for (const [plat, chVal] of Object.entries(nextChannels)) {
+          if (chVal && typeof chVal === "object") {
+            mergedChannels[plat] = { ...prevChannels[plat] || {}, ...chVal };
+          }
+        }
+        clone2.social_responder = {
+          ...prevSocial,
+          ...nextSocial,
+          channels: mergedChannels
+        };
+      } else {
+        clone2[section] = { ...clone2[section], ...value };
+      }
     }
   }
   return clone2;
@@ -76193,6 +76476,20 @@ var JarvisStorage = class {
         prompt_instructions TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS social_messages (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        sender_handle TEXT NOT NULL DEFAULT '',
+        conversation_hint TEXT NOT NULL DEFAULT '',
+        incoming_text TEXT NOT NULL,
+        reply_text TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'auto_replied',
+        memory_learned TEXT NOT NULL DEFAULT '',
+        model_used TEXT NOT NULL DEFAULT '',
+        timestamp TEXT NOT NULL
       );
     `);
   }
@@ -76441,12 +76738,67 @@ var JarvisStorage = class {
       const cleanProj = projectMatch[1].replace(/[.?!]+$/, "").trim();
       saved.push(this.remember("project", "active_focus", cleanProj, 8, "auto_memory"));
     }
-    if (prompt.length >= 24 && assistantReply.trim().length >= 24) {
-      const snippetKey = `session_topic_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 13)}`;
+    const locationMatch = prompt.match(/\b(?:i live in|my city is|my location is|i am in|home is)\s+([A-Za-z0-9 ,.-]{2,60})/i);
+    if (locationMatch?.[1]) {
+      saved.push(this.remember("profile", "user_location", locationMatch[1].replace(/[.?!]+$/, "").trim(), 8, "auto_memory"));
+    }
+    const contactMatch = prompt.match(/\b(?:my friend|my boss|my brother|my sister|my wife|my husband|contact)\s+([A-Z][a-zA-Z0-9 _-]{1,36})\s+(?:is|at|on|prefers)\s+(.{3,90})/i);
+    if (contactMatch?.[1] && contactMatch?.[2]) {
+      const contactKey = `contact_${contactMatch[1].toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+      saved.push(this.remember("contacts", contactKey, `${contactMatch[1]}: ${contactMatch[2].trim()}`, 7, "auto_memory"));
+    }
+    if (prompt.length >= 18 && assistantReply.trim().length >= 18) {
+      const topicHash = crypto2.createHash("sha1").update(prompt.toLowerCase().slice(0, 80)).digest("hex").slice(0, 6);
+      const snippetKey = `live_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16).replace(/[:T]/g, "_")}_${topicHash}`;
       const summaryLine = `${prompt.slice(0, 120)} -> ${assistantReply.replace(/\s+/g, " ").slice(0, 160)} (${modelUsed || "jarvis"})`;
-      saved.push(this.remember("session_history", snippetKey, summaryLine, 5, "auto_memory"));
+      saved.push(this.remember("live_memory", snippetKey, summaryLine, 6, "auto_memory"));
     }
     return saved;
+  }
+  listSocialMessages(platform = "", limit = 60) {
+    const cleanPlat = platform.trim().toLowerCase();
+    const rows = cleanPlat ? this.db.prepare("SELECT * FROM social_messages WHERE platform = ? ORDER BY timestamp DESC LIMIT ?").all(cleanPlat, limit) : this.db.prepare("SELECT * FROM social_messages ORDER BY timestamp DESC LIMIT ?").all(limit);
+    return rows.map((r2) => ({
+      id: String(r2.id),
+      platform: String(r2.platform || "whatsapp"),
+      sender: String(r2.sender || "Contact"),
+      sender_handle: String(r2.sender_handle || ""),
+      conversation_hint: String(r2.conversation_hint || ""),
+      incoming_text: String(r2.incoming_text || ""),
+      reply_text: String(r2.reply_text || ""),
+      status: String(r2.status || "auto_replied"),
+      memory_learned: String(r2.memory_learned || ""),
+      model_used: String(r2.model_used || ""),
+      timestamp: String(r2.timestamp)
+    }));
+  }
+  addSocialMessage(entry) {
+    const id = `soc-${crypto2.randomUUID().slice(0, 10)}`;
+    const timestamp = (/* @__PURE__ */ new Date()).toISOString();
+    this.db.prepare(
+      `INSERT INTO social_messages (id, platform, sender, sender_handle, conversation_hint, incoming_text, reply_text, status, memory_learned, model_used, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      entry.platform,
+      entry.sender,
+      entry.sender_handle || "",
+      entry.conversation_hint || "",
+      entry.incoming_text,
+      entry.reply_text || "",
+      entry.status,
+      entry.memory_learned || "",
+      entry.model_used || "",
+      timestamp
+    );
+    return { id, timestamp, ...entry };
+  }
+  clearSocialMessages() {
+    this.db.prepare("DELETE FROM social_messages").run();
+  }
+  getSocialResponderConfig() {
+    const cfg = this.getConfig();
+    return cfg.social_responder || DEFAULT_CONFIG.social_responder;
   }
   listPlugins() {
     const rows = this.db.prepare("SELECT * FROM plugins ORDER BY updated_at DESC").all();
@@ -77421,6 +77773,220 @@ function scanConnectedFolder(folderPath) {
     models3d: files.filter((f3) => f3.is_3d)
   };
 }
+var STUDIO_SCENE_PATH = path4.join(MODELS_3D_DIR, "studio_scene.json");
+var DEFAULT_STUDIO_PARTS = [
+  {
+    id: "st-chassis",
+    name: "Main Core Housing",
+    subsystem: "chassis",
+    description: "Primary structural assembly",
+    shape: "cylinder",
+    dimensions: [1.1, 0.7, 1.1],
+    basePosition: [0, 0, 0],
+    baseRotation: [0, 0, 0],
+    explodeVector: [0, -0.8, 0],
+    color: "#38bdf8",
+    wireframeColor: "#bae6fd",
+    metalness: 0.75,
+    roughness: 0.25,
+    opacity: 0.9,
+    telemetryLabel: "VOLUME",
+    telemetryValue: "100%",
+    visible: true,
+    scale: 1
+  },
+  {
+    id: "st-ring",
+    name: "Accelerator Ring",
+    subsystem: "propulsion",
+    description: "Harmonic containment torus",
+    shape: "torus",
+    dimensions: [1.45, 0.16, 1.45],
+    basePosition: [0, 0.6, 0],
+    baseRotation: [Math.PI / 2, 0, 0],
+    explodeVector: [0, 1.4, 0],
+    color: "#00e5ff",
+    wireframeColor: "#a5f3fc",
+    metalness: 0.85,
+    roughness: 0.18,
+    opacity: 0.92,
+    telemetryLabel: "COIL",
+    telemetryValue: "84kG",
+    visible: true,
+    scale: 1
+  }
+];
+function getStudioScene() {
+  fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  if (fs5.existsSync(STUDIO_SCENE_PATH)) {
+    try {
+      const parsed = JSON.parse(fs5.readFileSync(STUDIO_SCENE_PATH, "utf8"));
+      if (parsed && Array.isArray(parsed.parts)) {
+        return {
+          id: parsed.id || "studio-default",
+          title: parsed.title || "jarvis_parametric_model",
+          wireframe_only: Boolean(parsed.wireframe_only),
+          parts: parsed.parts,
+          updated_at: parsed.updated_at || (/* @__PURE__ */ new Date()).toISOString()
+        };
+      }
+    } catch {
+    }
+  }
+  const initial = {
+    id: "studio-default",
+    title: "jarvis_parametric_model",
+    wireframe_only: false,
+    parts: structuredClone(DEFAULT_STUDIO_PARTS),
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  fs5.writeFileSync(STUDIO_SCENE_PATH, JSON.stringify(initial, null, 2), "utf8");
+  return initial;
+}
+function saveStudioScene(next) {
+  const prev = getStudioScene();
+  const updated = {
+    id: next.id || prev.id || "studio-default",
+    title: typeof next.title === "string" && next.title.trim() ? next.title.trim() : prev.title,
+    wireframe_only: typeof next.wireframe_only === "boolean" ? next.wireframe_only : prev.wireframe_only,
+    parts: Array.isArray(next.parts) ? next.parts : prev.parts,
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  fs5.writeFileSync(STUDIO_SCENE_PATH, JSON.stringify(updated, null, 2), "utf8");
+  return updated;
+}
+function clearStudioScene(title = "empty_studio_scene") {
+  return saveStudioScene({ title, parts: [], wireframe_only: false });
+}
+function normalizeColorHex(raw) {
+  const val = String(raw || "").trim().toLowerCase();
+  const map = {
+    cyan: "#00e5ff",
+    blue: "#38bdf8",
+    red: "#ef4444",
+    crimson: "#f43f5e",
+    gold: "#f59e0b",
+    amber: "#f59e0b",
+    yellow: "#eab308",
+    green: "#10b981",
+    emerald: "#10b981",
+    purple: "#a855f7",
+    violet: "#8b5cf6",
+    white: "#ffffff",
+    silver: "#cbd5e1",
+    black: "#18181b"
+  };
+  if (/^#[0-9a-f]{3,8}$/i.test(val)) return val;
+  return map[val] || "#38bdf8";
+}
+function modifyStudioScene(args) {
+  const cur = getStudioScene();
+  if (args.action === "clear_all") {
+    const cleared = clearStudioScene(args.title || cur.title);
+    return {
+      scene: cleared,
+      message: "Cleared every object from the 3D & Blender Studio scene."
+    };
+  }
+  if (args.action === "set_wireframe") {
+    const next2 = saveStudioScene({ wireframe_only: Boolean(args.wireframe_only) });
+    return {
+      scene: next2,
+      message: `3D Studio wireframe mode ${next2.wireframe_only ? "enabled" : "disabled"}.`
+    };
+  }
+  if (args.action === "rename_scene" && args.title) {
+    const next2 = saveStudioScene({ title: args.title.trim() });
+    return { scene: next2, message: `Renamed 3D Studio model to ${next2.title}.` };
+  }
+  if (args.action === "add_part") {
+    const shape = args.shape || "box";
+    const name = (args.part_name || `${shape.toUpperCase()} ${cur.parts.length + 1}`).trim();
+    const color = normalizeColorHex(args.color);
+    const dims = Array.isArray(args.dimensions) && args.dimensions.length === 3 ? [Number(args.dimensions[0]) || 1, Number(args.dimensions[1]) || 1, Number(args.dimensions[2]) || 1] : shape === "torus" ? [1.25, 0.16, 1.25] : [1, 1, 1];
+    const pos = Array.isArray(args.position) && args.position.length === 3 ? [Number(args.position[0]) || 0, Number(args.position[1]) || 0, Number(args.position[2]) || 0] : [0, cur.parts.length === 0 ? 0 : Number((cur.parts.length * 0.45).toFixed(2)), 0];
+    const rot = Array.isArray(args.rotation) && args.rotation.length === 3 ? [Number(args.rotation[0]) || 0, Number(args.rotation[1]) || 0, Number(args.rotation[2]) || 0] : [0, 0, 0];
+    const newPart = {
+      id: `st-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`,
+      name,
+      subsystem: "jarvis_studio",
+      description: `Added by JARVIS (${shape})`,
+      shape,
+      dimensions: dims,
+      basePosition: pos,
+      baseRotation: rot,
+      explodeVector: [0, 0.85, 0],
+      color,
+      wireframeColor: "#ffffff",
+      metalness: 0.72,
+      roughness: 0.26,
+      opacity: typeof args.opacity === "number" ? Math.max(0.1, Math.min(1, args.opacity)) : 0.92,
+      telemetryLabel: shape.toUpperCase(),
+      telemetryValue: "LIVE",
+      visible: args.visible !== false,
+      scale: typeof args.scale === "number" ? Math.max(0.2, Math.min(4, args.scale)) : 1
+    };
+    const next2 = saveStudioScene({
+      ...args.title ? { title: args.title } : {},
+      parts: [...cur.parts, newPart]
+    });
+    return {
+      scene: next2,
+      message: `Added ${newPart.name} (${newPart.shape}, ${newPart.color}) to 3D Studio (${next2.parts.length} parts total).`
+    };
+  }
+  const targetMatch = (p) => {
+    if (args.part_id && p.id === args.part_id) return true;
+    if (args.part_name && p.name.toLowerCase().includes(args.part_name.toLowerCase())) return true;
+    return false;
+  };
+  if (args.action === "remove_part") {
+    const filtered = cur.parts.filter((p) => !targetMatch(p));
+    if (filtered.length === cur.parts.length && cur.parts.length > 0 && !args.part_id && !args.part_name) {
+      filtered.pop();
+    }
+    const next2 = saveStudioScene({ parts: filtered });
+    return {
+      scene: next2,
+      message: `Removed object from 3D Studio (${next2.parts.length} remaining).`
+    };
+  }
+  let modifiedCount = 0;
+  const updatedParts = cur.parts.map((p, idx) => {
+    const matches = args.part_id || args.part_name ? targetMatch(p) : idx === 0 || idx === cur.parts.length - 1;
+    if (!matches) return p;
+    modifiedCount += 1;
+    return {
+      ...p,
+      ...args.shape ? { shape: args.shape } : {},
+      ...args.color ? { color: normalizeColorHex(args.color) } : {},
+      ...Array.isArray(args.position) && args.position.length === 3 ? { basePosition: [Number(args.position[0]) || 0, Number(args.position[1]) || 0, Number(args.position[2]) || 0] } : {},
+      ...Array.isArray(args.rotation) && args.rotation.length === 3 ? { baseRotation: [Number(args.rotation[0]) || 0, Number(args.rotation[1]) || 0, Number(args.rotation[2]) || 0] } : {},
+      ...Array.isArray(args.dimensions) && args.dimensions.length === 3 ? { dimensions: [Number(args.dimensions[0]) || 1, Number(args.dimensions[1]) || 1, Number(args.dimensions[2]) || 1] } : {},
+      ...typeof args.scale === "number" ? { scale: Math.max(0.2, Math.min(4, args.scale)) } : {},
+      ...typeof args.opacity === "number" ? { opacity: Math.max(0.1, Math.min(1, args.opacity)) } : {},
+      ...typeof args.visible === "boolean" ? { visible: args.visible } : {}
+    };
+  });
+  const next = saveStudioScene({ parts: updatedParts });
+  return {
+    scene: next,
+    message: modifiedCount > 0 ? `Modified ${modifiedCount} object(s) in 3D Studio.` : "No matching part found in 3D Studio."
+  };
+}
+function deleteStudioAssetFile(relOrName) {
+  const safeBase = path4.basename(String(relOrName || "").trim());
+  if (!safeBase || safeBase === "studio_scene.json") {
+    return { deleted: false, name: safeBase };
+  }
+  const target = path4.join(MODELS_3D_DIR, safeBase);
+  if (fs5.existsSync(target) && fs5.statSync(target).isFile()) {
+    fs5.unlinkSync(target);
+    return { deleted: true, name: safeBase };
+  }
+  return { deleted: false, name: safeBase };
+}
 async function generateBlenderAssetOnDisk(opts) {
   fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
   const safeName = opts.name.replace(/[^a-zA-Z0-9_-]/g, "_") || "jarvis_model";
@@ -78330,10 +78896,18 @@ function buildAndroidApk() {
   fs6.mkdirSync(DIST_ANDROID_DIR, { recursive: true });
   const script = path5.join(WORKSPACE_ROOT, "packaging", "android", "build_apk.sh");
   if (!fs6.existsSync(script)) {
+    if (fs6.existsSync(APK_PATH)) return getAndroidApkInfo();
     throw new Error("Missing packaging/android/build_apk.sh script.");
   }
   fs6.chmodSync(script, 493);
-  execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
+  try {
+    execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
+  } catch (err) {
+    if (fs6.existsSync(APK_PATH) && fs6.statSync(APK_PATH).size > 4e4) {
+      return getAndroidApkInfo();
+    }
+    throw err;
+  }
   return getAndroidApkInfo();
 }
 
@@ -78539,6 +79113,118 @@ function pushIncomingNotification(input) {
   notificationsQueue.unshift(item);
   if (notificationsQueue.length > 40) notificationsQueue.length = 40;
   return item;
+}
+var VALID_SOCIAL_PLATFORMS = /* @__PURE__ */ new Set([
+  "whatsapp",
+  "discord",
+  "telegram",
+  "instagram",
+  "messenger",
+  "x",
+  "slack",
+  "sms"
+]);
+function normalizeSocialPlatform(raw) {
+  const clean = String(raw || "whatsapp").trim().toLowerCase();
+  if (clean === "twitter") return "x";
+  if (clean === "fb" || clean === "facebook") return "messenger";
+  if (VALID_SOCIAL_PLATFORMS.has(clean)) return clean;
+  return "whatsapp";
+}
+async function processIncomingSocialMessage(storage, input) {
+  const platform = normalizeSocialPlatform(input.platform);
+  const sender = String(input.sender || "Contact").trim() || "Contact";
+  const senderHandle = String(input.sender_handle || "").trim();
+  const hint = String(input.conversation_hint || "").trim();
+  const incomingText = String(input.incoming_text ?? input.message ?? "").trim() || "(empty ping)";
+  const socialCfg = storage.getSocialResponderConfig();
+  const chan = socialCfg.channels[platform] || {
+    enabled: true,
+    auto_reply: true,
+    rule: "Reply politely and concisely.",
+    tone_override: "default"
+  };
+  let memoryLearned = "";
+  if (socialCfg.auto_learn_from_messages && incomingText.length >= 8) {
+    const safeKey = `social_${platform}_${sender.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 24)}`;
+    storage.remember(
+      "social_contacts",
+      safeKey,
+      `[${platform.toUpperCase()}] ${sender}${senderHandle ? ` (${senderHandle})` : ""}: "${incomingText.slice(0, 180)}"`,
+      6,
+      `social_${platform}`
+    );
+    memoryLearned = `${sender} (${platform})`;
+  }
+  const shouldReply = socialCfg.global_enabled && chan.enabled && chan.auto_reply;
+  let replyText = "";
+  let modelUsed = "auto-reply-disabled";
+  if (shouldReply) {
+    const memories = socialCfg.use_live_memory ? storage.recallMemories(`${sender} ${incomingText}`, 5) : [];
+    const memContext = memories.map((m2) => `- [${m2.category}] ${m2.key}: ${m2.value}`).join("\n");
+    const appCfg = storage.getConfig();
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const canCloud = socialCfg.use_ai_smart_reply && !appCfg.providers.simulate_offline && appCfg.providers.routing_mode !== "offline_only" && apiKey.length >= 24;
+    if (canCloud) {
+      try {
+        const ai = new GoogleGenAI2({
+          apiKey,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+        });
+        const resp = await ai.models.generateContent({
+          model: "gemini-3.5-flash-lite",
+          contents: [
+            `Platform: ${platform.toUpperCase()}`,
+            `Sender: ${sender}${senderHandle ? ` (${senderHandle})` : ""}`,
+            `Channel Rule: ${chan.rule}`,
+            `Tone: ${chan.tone_override === "default" ? appCfg.voice.tone_mode : chan.tone_override}`,
+            memContext ? `Live Memory Context:
+${memContext}` : "",
+            `Incoming Message: "${incomingText}"`,
+            "Write a natural, human, helpful direct auto-reply (1-2 short sentences, no markdown headers, ready to send directly)."
+          ].filter(Boolean).join("\n")
+        });
+        const generated = (resp.text || "").trim();
+        if (generated) {
+          replyText = socialCfg.signature ? `${generated} ${socialCfg.signature}`.trim() : generated;
+          modelUsed = "gemini-3.5-flash-lite";
+        }
+      } catch {
+      }
+    }
+    if (!replyText) {
+      const lowerMsg = incomingText.toLowerCase();
+      if (/\b(where|status|busy|free|call|meet|time|available|when)\b/.test(lowerMsg)) {
+        replyText = `Hi ${sender}, I'm currently working on an active task \u2014 JARVIS logged your ${platform} note and I'll follow up shortly.`;
+      } else if (/\b(urgent|asap|important|help|error|issue)\b/.test(lowerMsg)) {
+        replyText = `Hi ${sender}, received your urgent ${platform} message and flagged it immediately on the JARVIS HUD.`;
+      } else {
+        replyText = `Hey ${sender}, got your ${platform} message! ${chan.rule.split(".")[0]}.`;
+      }
+      if (socialCfg.signature) {
+        replyText = `${replyText} ${socialCfg.signature}`.trim();
+      }
+      modelUsed = "jarvis-contextual-template";
+    }
+  }
+  const record = storage.addSocialMessage({
+    platform,
+    sender,
+    sender_handle: senderHandle,
+    conversation_hint: hint,
+    incoming_text: incomingText,
+    reply_text: replyText,
+    status: shouldReply ? "auto_replied" : "skipped",
+    memory_learned: memoryLearned,
+    model_used: modelUsed
+  });
+  pushIncomingNotification({
+    app: platform.toUpperCase(),
+    sender,
+    summary: shouldReply ? `Auto-replied on ${platform.toUpperCase()}` : `Logged ${platform.toUpperCase()} message`,
+    body: `${incomingText}${replyText ? ` -> Reply: ${replyText}` : ""}`
+  });
+  return record;
 }
 var DEPENDENCY_CATALOG = [
   {
@@ -78955,6 +79641,7 @@ async function executeAdvancedOsAction(action) {
 }
 
 // server/tools.ts
+var toolImageQuotaBlockedUntil = 0;
 var execFileAsync4 = promisify5(execFile4);
 var SAFE_SHELL_ALLOWLIST = /* @__PURE__ */ new Set([
   "ls",
@@ -79317,13 +80004,78 @@ var BUILTIN_TOOLS = [
   },
   {
     name: "create_blender_3d_model",
-    description: "Generate a parametric multi-part 3D model via the built-in Blender engine (.bpy script + 3D preview).",
+    description: "Generate a multi-part 3D model via the built-in Blender engine (.bpy script + 3D preview).",
     category: "filesystem_write",
     risk_tier: "T1",
     parameters: {
       type: "object",
       properties: { subject: { type: "string", description: "3D object to build in Blender engine" } },
       required: ["subject"]
+    },
+    source: "builtin"
+  },
+  {
+    name: "manage_3d_studio",
+    description: "Full control of 3D & Blender Studio: get scene, clear/remove everything, add/modify/remove 3D parts, toggle wireframe, rename, or delete saved files.",
+    category: "filesystem_write",
+    risk_tier: "T1",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "get_scene",
+            "clear_all",
+            "add_part",
+            "modify_part",
+            "remove_part",
+            "set_wireframe",
+            "rename_scene",
+            "delete_file",
+            "generate_scene"
+          ]
+        },
+        title: { type: "string" },
+        part_id: { type: "string" },
+        part_name: { type: "string" },
+        shape: {
+          type: "string",
+          enum: ["box", "cylinder", "sphere", "torus", "cone", "octahedron", "icosahedron", "capsule", "ring"]
+        },
+        color: { type: "string", description: "Hex or color name (e.g. gold, cyan, red, #ffffff)" },
+        scale: { type: "number" },
+        opacity: { type: "number" },
+        wireframe_only: { type: "boolean" },
+        visible: { type: "boolean" },
+        filename: { type: "string", description: "Saved 3D studio file to delete when action=delete_file" },
+        subject: { type: "string", description: "Subject to generate when action=generate_scene" }
+      },
+      required: ["action"]
+    },
+    source: "builtin"
+  },
+  {
+    name: "social_auto_responder",
+    description: "Configure or test automatic replies across WhatsApp, Discord, Telegram, Instagram, Messenger, Slack, X, and SMS, or view social logs.",
+    category: "apps_shortcuts",
+    risk_tier: "T1",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["status", "enable_platform", "disable_platform", "enable_all", "disable_all", "set_rule", "simulate_message"]
+        },
+        platform: {
+          type: "string",
+          enum: ["whatsapp", "discord", "telegram", "instagram", "messenger", "x", "slack", "sms"]
+        },
+        rule: { type: "string" },
+        sender: { type: "string" },
+        message: { type: "string" }
+      },
+      required: ["action"]
     },
     source: "builtin"
   },
@@ -79447,13 +80199,13 @@ var BUILTIN_TOOLS = [
   },
   {
     name: "update_jarvis_settings",
-    description: "Modify JARVIS settings on the user's request: switch HUD theme by name (e.g. 'Pure Black & White', 'Mark LVI Cyan', 'Arc Reactor Gold'), switch voice profile or gender ('jarvis', 'male', 'female', 'arthur', 'marcus', 'orion', 'elena', 'nova', 'clara', 'sophia'), adjust language, device edition ('auto', 'pc', 'tablet', 'phone'), tone_mode, verbosity, mic_muted, tts_output_enabled, show_matrix_rain, core_only_fullscreen, or orb_style.",
+    description: "Modify any JARVIS setting: theme, voice/gender, language, device_edition, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
     category: "telemetry",
     risk_tier: "T0",
     parameters: {
       type: "object",
       properties: {
-        theme: { type: "string", description: "Theme name or ID from available HUD_THEMES" },
+        theme: { type: "string", description: "Theme name or ID from HUD_THEMES" },
         voice: { type: "string", description: "Voice persona name/ID or 'male'/'female'" },
         voice_gender: { type: "string", enum: ["male", "female"] },
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
@@ -79462,6 +80214,7 @@ var BUILTIN_TOOLS = [
         mic_muted: { type: "boolean" },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
+        barge_in_enabled: { type: "boolean" },
         fast_whispering_enabled: { type: "boolean" },
         tts_speed: { type: "number" },
         tts_pitch: { type: "number" },
@@ -79470,7 +80223,20 @@ var BUILTIN_TOOLS = [
         core_only_fullscreen: { type: "boolean" },
         show_left_panel: { type: "boolean" },
         show_right_panel: { type: "boolean" },
-        orb_style: { type: "string", enum: ["green", "classic", "serious", "modern"] }
+        orb_style: { type: "string", enum: ["green", "classic", "serious", "modern"] },
+        tracking_mode: { type: "string", enum: ["hands", "full_body"] },
+        hologram_control_enabled: { type: "boolean" },
+        auto_start: { type: "boolean" },
+        morning_brief: { type: "boolean" },
+        minimize_to_tray_on_close: { type: "boolean" },
+        floating_orb_enabled: { type: "boolean" },
+        window_opacity: { type: "number" },
+        sphere_density: { type: "number" },
+        glow_intensity: { type: "number" },
+        routing_mode: { type: "string", enum: ["offline_only", "online_only", "hybrid_auto"] },
+        simulate_offline: { type: "boolean" },
+        connected_folder: { type: "string" },
+        social_auto_reply: { type: "boolean" }
       }
     },
     source: "builtin"
@@ -80061,6 +80827,9 @@ Terminal=false
           const cur = this.storage.getConfig();
           const uiPatch = {};
           const voicePatch = {};
+          const visionPatch = {};
+          const providersPatch = {};
+          const socialPatch = {};
           const changes = [];
           if (typeof args.theme === "string" && args.theme.trim()) {
             const matchedTheme = resolveHudThemeQuery(args.theme);
@@ -80098,7 +80867,7 @@ Terminal=false
           }
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;
-            changes.push(args.mic_muted ? "Microphone muted" : "Microphone unmuted");
+            changes.push(args.mic_muted ? "Microphone muted (voice output remains active)" : "Microphone unmuted");
           }
           if (typeof args.tts_output_enabled === "boolean") {
             voicePatch.tts_output_enabled = args.tts_output_enabled;
@@ -80107,6 +80876,10 @@ Terminal=false
           if (typeof args.always_on_mic === "boolean") {
             voicePatch.always_on_mic = args.always_on_mic;
             changes.push(`Always-on mic ${args.always_on_mic ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.barge_in_enabled === "boolean") {
+            voicePatch.barge_in_enabled = args.barge_in_enabled;
+            changes.push(`Barge-in interrupt ${args.barge_in_enabled ? "enabled" : "disabled"}`);
           }
           if (typeof args.fast_whispering_enabled === "boolean") {
             voicePatch.fast_whispering_enabled = args.fast_whispering_enabled;
@@ -80144,6 +80917,58 @@ Terminal=false
             uiPatch.orb_style = args.orb_style;
             changes.push(`Core orb style set to ${args.orb_style}`);
           }
+          if (args.tracking_mode === "hands" || args.tracking_mode === "full_body") {
+            visionPatch.tracking_mode = args.tracking_mode;
+            changes.push(`Camera tracking mode switched to ${args.tracking_mode === "full_body" ? "Full-Body Pose" : "Hands"}`);
+          }
+          if (typeof args.hologram_control_enabled === "boolean") {
+            visionPatch.hologram_control_enabled = args.hologram_control_enabled;
+            changes.push(`Air hologram control ${args.hologram_control_enabled ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.auto_start === "boolean") {
+            uiPatch.auto_start = args.auto_start;
+            changes.push(`Auto-start on boot ${args.auto_start ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.morning_brief === "boolean") {
+            uiPatch.morning_brief = args.morning_brief;
+            changes.push(`Morning brief ${args.morning_brief ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.minimize_to_tray_on_close === "boolean") {
+            uiPatch.minimize_to_tray_on_close = args.minimize_to_tray_on_close;
+            changes.push(`Minimize to tray ${args.minimize_to_tray_on_close ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.floating_orb_enabled === "boolean") {
+            uiPatch.floating_orb_enabled = args.floating_orb_enabled;
+            changes.push(`Floating mini-orb ${args.floating_orb_enabled ? "shown" : "hidden"}`);
+          }
+          if (typeof args.window_opacity === "number" && Number.isFinite(args.window_opacity)) {
+            uiPatch.window_opacity = Math.max(0.4, Math.min(1, args.window_opacity));
+            changes.push(`HUD opacity set to ${Math.round(Number(uiPatch.window_opacity) * 100)}%`);
+          }
+          if (typeof args.sphere_density === "number" && Number.isFinite(args.sphere_density)) {
+            uiPatch.sphere_density = Math.max(1, Math.min(3, Math.round(args.sphere_density)));
+            changes.push(`Sphere mesh density set to ${uiPatch.sphere_density}`);
+          }
+          if (typeof args.glow_intensity === "number" && Number.isFinite(args.glow_intensity)) {
+            uiPatch.glow_intensity = Math.max(0.2, Math.min(1.5, args.glow_intensity));
+            changes.push(`Glow intensity set to ${uiPatch.glow_intensity}`);
+          }
+          if (args.routing_mode === "offline_only" || args.routing_mode === "online_only" || args.routing_mode === "hybrid_auto") {
+            providersPatch.routing_mode = args.routing_mode;
+            changes.push(`Inference routing set to ${args.routing_mode}`);
+          }
+          if (typeof args.simulate_offline === "boolean") {
+            providersPatch.simulate_offline = args.simulate_offline;
+            changes.push(`Simulate offline mode ${args.simulate_offline ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.connected_folder === "string" && args.connected_folder.trim()) {
+            uiPatch.connected_folder = args.connected_folder.trim();
+            changes.push(`Connected folder set to ${uiPatch.connected_folder}`);
+          }
+          if (typeof args.social_auto_reply === "boolean") {
+            socialPatch.global_enabled = args.social_auto_reply;
+            changes.push(`Social media auto-responder ${args.social_auto_reply ? "armed" : "paused"}`);
+          }
           if (changes.length === 0) {
             return {
               status: "ok",
@@ -80157,7 +80982,10 @@ Terminal=false
           }
           const updatedConfig = this.storage.updateConfig({
             ...Object.keys(uiPatch).length > 0 ? { ui: uiPatch } : {},
-            ...Object.keys(voicePatch).length > 0 ? { voice: voicePatch } : {}
+            ...Object.keys(voicePatch).length > 0 ? { voice: voicePatch } : {},
+            ...Object.keys(visionPatch).length > 0 ? { vision: visionPatch } : {},
+            ...Object.keys(providersPatch).length > 0 ? { providers: providersPatch } : {},
+            ...Object.keys(socialPatch).length > 0 ? { social_responder: socialPatch } : {}
           });
           const summary = `${changes.join(". ")}.`;
           return {
@@ -80366,6 +81194,188 @@ Terminal=false
             data: { blueprint: bp, blender_asset: asset }
           };
         }
+        case "manage_3d_studio": {
+          const action = String(args.action || "get_scene").toLowerCase();
+          if (action === "get_scene") {
+            const scene = getStudioScene();
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                scene,
+                message: `3D Studio "${scene.title}" has ${scene.parts.length} part(s).`
+              }
+            };
+          }
+          if (action === "delete_file") {
+            const delRes = deleteStudioAssetFile(String(args.filename || ""));
+            return {
+              status: delRes.deleted ? "ok" : "error",
+              risk_tier: "T1",
+              data: {
+                ...delRes,
+                message: delRes.deleted ? `Deleted 3D asset "${delRes.name}" from Studio storage.` : `Could not delete file "${delRes.name}".`
+              }
+            };
+          }
+          if (action === "generate_scene") {
+            const subject = String(args.subject || args.title || "Custom Studio Assembly").trim();
+            const cfg = this.storage.getConfig();
+            const bp = buildProjectHologramBlueprint({
+              subject,
+              projectSummary: this.storage.getProjectSummary(),
+              workspaceFiles: listWorkspaceFiles(3),
+              accentColor: cfg.ui.accent_color
+            });
+            const scene = modifyStudioScene({ action: "clear_all", title: bp.title.replace(/\s+/g, "_").toLowerCase() }).scene;
+            let current = scene;
+            for (const part of bp.parts) {
+              current = modifyStudioScene({
+                action: "add_part",
+                part_name: part.name,
+                shape: part.shape,
+                color: part.color,
+                position: part.basePosition,
+                rotation: part.baseRotation,
+                dimensions: part.dimensions,
+                opacity: part.opacity
+              }).scene;
+            }
+            const asset = await generateBlenderAssetOnDisk({
+              name: current.title,
+              parts: current.parts.map((p) => ({
+                name: p.name,
+                shape: p.shape,
+                dimensions: p.dimensions,
+                position: p.basePosition,
+                rotation: p.baseRotation,
+                color: p.color
+              }))
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                scene: current,
+                blender_asset: asset,
+                message: `Generated 3D Studio scene "${current.title}" with ${current.parts.length} part(s).`
+              }
+            };
+          }
+          if (action === "clear_all" || action === "add_part" || action === "modify_part" || action === "remove_part" || action === "set_wireframe" || action === "rename_scene") {
+            const out = modifyStudioScene({
+              action,
+              title: typeof args.title === "string" ? args.title : void 0,
+              wireframe_only: typeof args.wireframe_only === "boolean" ? args.wireframe_only : void 0,
+              part_id: typeof args.part_id === "string" ? args.part_id : void 0,
+              part_name: typeof args.part_name === "string" ? args.part_name : void 0,
+              shape: typeof args.shape === "string" ? args.shape : void 0,
+              color: typeof args.color === "string" ? args.color : void 0,
+              scale: typeof args.scale === "number" ? args.scale : void 0,
+              opacity: typeof args.opacity === "number" ? args.opacity : void 0,
+              visible: typeof args.visible === "boolean" ? args.visible : void 0
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                scene: out.scene,
+                message: out.message
+              }
+            };
+          }
+          return { status: "error", risk_tier: "T0", data: { error: `Unsupported studio action: ${action}` } };
+        }
+        case "social_auto_responder": {
+          const action = String(args.action || "status").toLowerCase();
+          const platform = normalizeSocialPlatform(typeof args.platform === "string" ? args.platform : "whatsapp");
+          if (action === "status") {
+            const socialCfg = this.storage.getSocialResponderConfig();
+            const recent = this.storage.listSocialMessages("", 12);
+            const enabledPlatforms = Object.entries(socialCfg.channels).filter(([, c]) => c.enabled && c.auto_reply).map(([k]) => k);
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                config: socialCfg,
+                recent_messages: recent,
+                message: `Social Auto-Responder is ${socialCfg.global_enabled ? "ARMED" : "PAUSED"}. Active platforms: ${enabledPlatforms.join(", ") || "none"}. ${recent.length} recent social logs stored.`
+              }
+            };
+          }
+          if (action === "enable_all" || action === "disable_all") {
+            const enabled = action === "enable_all";
+            const updated = this.storage.updateConfig({
+              social_responder: { global_enabled: enabled }
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                message: `Social Media Auto-Responder ${enabled ? "enabled across all active platforms" : "paused globally"}.`
+              }
+            };
+          }
+          if (action === "enable_platform" || action === "disable_platform") {
+            const enabled = action === "enable_platform";
+            const updated = this.storage.updateConfig({
+              social_responder: {
+                global_enabled: enabled ? true : this.storage.getSocialResponderConfig().global_enabled,
+                channels: {
+                  [platform]: { enabled, auto_reply: enabled }
+                }
+              }
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                platform,
+                message: `${platform.toUpperCase()} automatic message replies ${enabled ? "enabled" : "disabled"}.`
+              }
+            };
+          }
+          if (action === "set_rule") {
+            const rule = String(args.rule || "").trim();
+            if (!rule) {
+              return { status: "error", risk_tier: "T0", data: { error: "Provide a non-empty auto-reply rule." } };
+            }
+            const updated = this.storage.updateConfig({
+              social_responder: {
+                channels: {
+                  [platform]: { enabled: true, auto_reply: true, rule }
+                }
+              }
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                platform,
+                message: `Updated ${platform.toUpperCase()} auto-reply rule: "${rule}".`
+              }
+            };
+          }
+          if (action === "simulate_message") {
+            const record = await processIncomingSocialMessage(this.storage, {
+              platform,
+              sender: typeof args.sender === "string" ? args.sender : "Alex",
+              incoming_text: typeof args.message === "string" ? args.message : "Hey, are you available right now?"
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                record,
+                message: record.status === "auto_replied" ? `Auto-replied to ${record.sender} on ${record.platform.toUpperCase()}: "${record.reply_text}"` : `Logged ${record.platform.toUpperCase()} message from ${record.sender} (auto-reply paused).`
+              }
+            };
+          }
+          return { status: "error", risk_tier: "T0", data: { error: `Unknown social action: ${action}` } };
+        }
         case "translate_text": {
           const text = String(args.text || "");
           const target = String(args.target || "ary");
@@ -80387,7 +81397,7 @@ Terminal=false
           const prompt = String(args.prompt || "holographic quantum reactor").trim();
           const aspectRatio = String(args.aspect_ratio || "1:1");
           const apiKey = process.env.GEMINI_API_KEY;
-          if (apiKey) {
+          if (apiKey && Date.now() >= toolImageQuotaBlockedUntil) {
             try {
               const ai = new GoogleGenAI2({
                 apiKey,
@@ -80421,7 +81431,13 @@ Terminal=false
                 };
               }
             } catch (err) {
-              console.warn("Gemini image generation warning:", err);
+              const msg = err instanceof Error ? err.message : String(err);
+              if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+                toolImageQuotaBlockedUntil = Date.now() + 30 * 6e4;
+                console.warn("[MediaStudio] Image generation quota unavailable \u2014 using procedural renderer for 30m.");
+              } else {
+                console.warn("Gemini image generation fallback:", msg.slice(0, 140));
+              }
             }
           }
           const svgData = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#00E5FF" stop-opacity="0.85"/><stop offset="50%" stop-color="#3B82F6" stop-opacity="0.45"/><stop offset="100%" stop-color="#02070D" stop-opacity="1"/></radialGradient></defs><rect width="800" height="600" fill="#040B14"/><circle cx="400" cy="300" r="220" fill="url(#g)"/><circle cx="400" cy="300" r="180" fill="none" stroke="#00E5FF" stroke-width="2" stroke-dasharray="6,6"/><circle cx="400" cy="300" r="120" fill="none" stroke="#38BDF8" stroke-width="1.5"/><circle cx="400" cy="300" r="60" fill="#00E5FF" fill-opacity="0.25"/><text x="400" y="550" fill="#E2F1FF" font-family="monospace" font-size="16" text-anchor="middle" letter-spacing="2">${prompt.slice(0, 48).replace(/</g, "")}</text></svg>`;
@@ -80433,7 +81449,7 @@ Terminal=false
               image_url: fallbackDataUrl,
               prompt,
               aspect_ratio: aspectRatio,
-              model: apiKey ? "gemini-3.1-flash-lite-image" : "procedural-synth"
+              model: "procedural-synth"
             }
           };
         }
@@ -80868,11 +81884,11 @@ var CognitiveRouterService = class {
       await Promise.any([
         fetch("https://generativelanguage.googleapis.com", {
           method: "HEAD",
-          signal: AbortSignal.timeout(2200)
+          signal: AbortSignal.timeout(1100)
         }),
         fetch("https://www.google.com/generate_204", {
           method: "HEAD",
-          signal: AbortSignal.timeout(2200)
+          signal: AbortSignal.timeout(1100)
         })
       ]);
       return true;
@@ -81104,6 +82120,12 @@ ${modelList ? `3D Models: ${modelList}
         if (fp.tool_name === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
         }
+        if (fp.tool_name === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene });
+        }
+        if (fp.tool_name === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        }
         if (fp.tool_name === "download_artifact" && execRes.status === "ok" && execRes.data.kind === "browser_download" && execRes.data.download_url) {
           emit({
             type: "download_action",
@@ -81232,12 +82254,9 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
         );
       } else if (tier === "tier_2_cloud" && isValidCloudApiKey(process.env.GEMINI_API_KEY)) {
         const turnTools = allTools;
-        const isComplexDeepPrompt = /\b(github|repo|repository|code|debug|fix|architect|refactor|read file|inspect|analyze)\b/i.test(
-          userPrompt
-        ) || /github\.com\//i.test(userPrompt);
         const rawPreferred = cfg.providers.gemini_model || "gemini-3.5-flash-lite";
-        const defaultFastFirst = isComplexDeepPrompt ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
-        const preferredCloudModel = rawPreferred === "gemini-3.1-flash-lite" || rawPreferred === "gemini-4-hydrogen" ? defaultFastFirst : rawPreferred;
+        const defaultFastFirst = "gemini-3.5-flash-lite";
+        const preferredCloudModel = rawPreferred === "gemini-3.1-flash-lite" ? defaultFastFirst : rawPreferred;
         const secondaryCloudModel = preferredCloudModel === "gemini-3.5-flash-lite" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
         const orderedBase = [preferredCloudModel, secondaryCloudModel];
         const nowMs = Date.now();
@@ -81393,8 +82412,13 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
     }
     const cleanedFinal = stripReasoningBlocks(fullText) || fullText.trim();
     this.storage.addMessage(conversationId, "assistant", cleanedFinal, activeModel, tier, recordedTools);
-    this.storage.autoExtractAndRemember(userPrompt, cleanedFinal, activeModel);
     emit({ type: "done", tier_used: tier, model_used: activeModel, routing_reason: decision.reason });
+    setImmediate(() => {
+      try {
+        this.storage.autoExtractAndRemember(userPrompt, cleanedFinal, activeModel);
+      } catch {
+      }
+    });
   }
   async runLocalTurn(conversationId, endpoint, model, systemPrompt, history, tools, emit, recordedTools, confirmed) {
     const messages = [
@@ -81671,6 +82695,10 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
             });
           }
         } else if (callName === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        } else if (callName === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene });
+        } else if (callName === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
         } else if (callName === "download_artifact" && execRes.status === "ok" && execRes.data.kind === "browser_download" && execRes.data.download_url) {
           emit({
@@ -82263,7 +83291,7 @@ var countries50m = require2("world-atlas/countries-50m.json");
 var MAP_CACHE_ROOT = path8.resolve(process.cwd(), ".jarvis-data", "map-cache");
 var GEOCODE_CACHE_PATH = path8.join(MAP_CACHE_ROOT, "geocode-cache.json");
 var TILE_SIZE = 256;
-var VALID_STYLES = /* @__PURE__ */ new Set(["satellite", "tactical", "street", "terrain"]);
+var VALID_STYLES = /* @__PURE__ */ new Set(["satellite", "labels", "tactical", "street", "terrain"]);
 function sanitizeMapStyle(raw) {
   const s2 = String(raw || "").trim().toLowerCase();
   return VALID_STYLES.has(s2) ? s2 : "satellite";
@@ -82505,6 +83533,7 @@ function drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, alpha) {
       rgba[idx] = Math.round(rgba[idx] * (1 - alpha) + r2 * alpha);
       rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - alpha) + g * alpha);
       rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - alpha) + b * alpha);
+      rgba[idx + 3] = Math.max(rgba[idx + 3], Math.round(Math.min(1, alpha) * 255));
     }
     if (ix0 === ix1 && iy0 === iy1) break;
     const e2 = 2 * err;
@@ -82528,6 +83557,26 @@ function synthesizeOfflineMapTilePng(style, z, x2, y) {
   const latMax = tileYToLat(clampY, n);
   const latMin = tileYToLat(clampY + 1, n);
   const vec = getVectorIndex();
+  if (style === "labels") {
+    const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+    const toPxOverlay = (lon, lat) => [
+      (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
+      (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
+    ];
+    const padO = Math.max(1.5, (lonMax - lonMin) * 0.15);
+    const drawOverlaySegs = (segs, r2, g, b, a) => {
+      for (const [lo0, la0, lo1, la1] of segs) {
+        if (Math.max(lo0, lo1) < lonMin - padO || Math.min(lo0, lo1) > lonMax + padO) continue;
+        if (Math.max(la0, la1) < latMin - padO || Math.min(la0, la1) > latMax + padO) continue;
+        const [x0, y0] = toPxOverlay(lo0, la0);
+        const [x1, y1] = toPxOverlay(lo1, la1);
+        drawTileLine(overlay, x0, y0, x1, y1, r2, g, b, a);
+      }
+    };
+    drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
+    drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
+  }
   const tilePolys = vec.polygons.filter((p) => {
     if (p.maxLat < latMin || p.minLat > latMax) return false;
     if (p.maxLon >= lonMin && p.minLon <= lonMax) return true;
@@ -82713,6 +83762,8 @@ function synthesizeOfflineMapTilePng(style, z, x2, y) {
 }
 function getUpstreamTileUrl(style, z, x2, y) {
   switch (style) {
+    case "labels":
+      return `https://a.basemaps.cartocdn.com/rastertiles/dark_only_labels/${z}/${x2}/${y}.png`;
     case "tactical":
       return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x2}`;
     case "street":
@@ -82781,8 +83832,9 @@ async function getOrRenderMapTile(opts) {
 async function precacheSatelliteArea(opts) {
   const style = sanitizeMapStyle(opts.style || "satellite");
   const minZoom = Math.max(0, Math.min(16, opts.minZoom ?? 3));
-  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 11));
+  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 12));
   const radius = Math.max(0, Math.min(4, opts.radiusTiles ?? 2));
+  const includeLabels = opts.includeLabels ?? style !== "street";
   const coords = [];
   const seen = /* @__PURE__ */ new Set();
   const addCoord = (z, x2, y) => {
@@ -82814,16 +83866,23 @@ async function precacheSatelliteArea(opts) {
       }
     }
   }
+  const tasks = [];
+  for (const c of coords) {
+    tasks.push({ style, ...c });
+    if (includeLabels && style !== "labels") {
+      tasks.push({ style: "labels", ...c });
+    }
+  }
   let upstreamCached = 0;
   let diskHits = 0;
   let offlineSynthesized = 0;
   const CONCURRENCY = opts.allowOnlineFetch ? 6 : 2;
   let cursor = 0;
   const worker = async () => {
-    while (cursor < coords.length) {
-      const item = coords[cursor++];
+    while (cursor < tasks.length) {
+      const item = tasks[cursor++];
       const res = await getOrRenderMapTile({
-        style,
+        style: item.style,
         z: item.z,
         x: item.x,
         y: item.y,
@@ -82835,9 +83894,9 @@ async function precacheSatelliteArea(opts) {
       else offlineSynthesized += 1;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, coords.length)) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, tasks.length)) }, () => worker()));
   return {
-    totalTiles: coords.length,
+    totalTiles: tasks.length,
     upstreamCached,
     diskHits,
     offlineSynthesized
@@ -82846,16 +83905,19 @@ async function precacheSatelliteArea(opts) {
 function getMapCacheStats() {
   let cachedTiles = 0;
   let satelliteTiles = 0;
+  let labelTiles = 0;
   let totalBytes = 0;
-  const walk = (dir, isSat) => {
+  const walk = (dir, rootStyle) => {
     if (!fs10.existsSync(dir)) return;
     for (const ent of fs10.readdirSync(dir, { withFileTypes: true })) {
       const full = path8.join(dir, ent.name);
       if (ent.isDirectory()) {
-        walk(full, isSat || ent.name === "satellite");
+        const nextStyle = rootStyle || ent.name;
+        walk(full, nextStyle);
       } else if (ent.isFile() && ent.name.endsWith(".png")) {
         cachedTiles += 1;
-        if (isSat) satelliteTiles += 1;
+        if (rootStyle === "satellite") satelliteTiles += 1;
+        else if (rootStyle === "labels") labelTiles += 1;
         try {
           totalBytes += fs10.statSync(full).size;
         } catch {
@@ -82863,12 +83925,13 @@ function getMapCacheStats() {
       }
     }
   };
-  walk(MAP_CACHE_ROOT, false);
+  walk(MAP_CACHE_ROOT, "");
   const globalBaseReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
   return {
     cacheDir: MAP_CACHE_ROOT,
     cachedTiles,
     satelliteTiles,
+    labelTiles,
     totalBytes,
     globalBaseReady
   };
@@ -83271,6 +84334,10 @@ async function startServer() {
   if (fs12.existsSync(publicModelsDir)) {
     app.use("/models", import_express.default.static(publicModelsDir));
   }
+  const publicModelAvatarsDir = fs12.existsSync(path10.resolve(process.cwd(), "public/assets/models")) ? path10.resolve(process.cwd(), "public/assets/models") : path10.resolve(process.cwd(), "dist/assets/models");
+  if (fs12.existsSync(publicModelAvatarsDir)) {
+    app.use("/assets/models", import_express.default.static(publicModelAvatarsDir));
+  }
   const storage = new JarvisStorage();
   const mcp = new McpManager();
   const toolExecutor = new ToolExecutor(storage);
@@ -83283,6 +84350,7 @@ async function startServer() {
   const downloadAborts = /* @__PURE__ */ new Map();
   const hfAvatarCache = /* @__PURE__ */ new Map();
   const hfAvatarBinaryCache = /* @__PURE__ */ new Map();
+  const AVATAR_DISK_CACHE_DIR = path10.resolve(process.cwd(), ".jarvis-data", "model-avatars");
   function normalizeHfImageUrl(rawUrl) {
     const trimmed = String(rawUrl || "").trim();
     if (!trimmed) return void 0;
@@ -83296,22 +84364,20 @@ async function startServer() {
     if (key) {
       const cached = hfAvatarCache.get(cacheKey);
       if (cached !== void 0 && cached !== "") return cached;
-      for (const kind of ["organizations", "users"]) {
-        try {
-          const resp = await fetch(`https://huggingface.co/api/${kind}/${encodeURIComponent(key)}/overview`, {
-            headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
-            signal: AbortSignal.timeout(3500)
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            const normalized = normalizeHfImageUrl(data?.avatarUrl);
-            if (normalized) {
-              hfAvatarCache.set(cacheKey, normalized);
-              return normalized;
-            }
+      try {
+        const resp = await fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(key)}/overview`, {
+          headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
+          signal: AbortSignal.timeout(3500)
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          const normalized = normalizeHfImageUrl(data?.avatarUrl);
+          if (normalized) {
+            hfAvatarCache.set(cacheKey, normalized);
+            return normalized;
           }
-        } catch {
         }
+      } catch {
       }
     }
     if (modelId && modelId.includes("/")) {
@@ -84041,7 +85107,7 @@ async function startServer() {
           id,
           title: m2.title || seedMatch?.title || short.replace(/-GGUF$/i, "").replace(/-/g, " "),
           author,
-          avatar_url: author ? `/api/models/avatar?author=${encodeURIComponent(author)}&model=${encodeURIComponent(id)}` : void 0,
+          avatar_url: resolveModelAvatarUrl(author, id, tags),
           downloads: Number(m2.downloads || 0),
           likes: Number(m2.likes || 0),
           tags,
@@ -84186,7 +85252,7 @@ async function startServer() {
         online: true,
         id: detail.id || id,
         author: detail.author || author,
-        avatar_url: author ? `/api/models/avatar?author=${encodeURIComponent(detail.author || author)}&model=${encodeURIComponent(detail.id || id)}` : void 0,
+        avatar_url: resolveModelAvatarUrl(detail.author || author, detail.id || id, detail.tags || []),
         downloads: detail.downloads,
         likes: detail.likes,
         updated_ago: formatRelativeAgo(detail.lastModified),
@@ -84209,9 +85275,26 @@ async function startServer() {
   app.get("/api/models/avatar", async (req, res) => {
     const author = String(req.query.author || "").trim();
     const modelId = String(req.query.model || "").trim();
+    const sendMonogram = () => {
+      const svg = renderModelMonogramSvg(author, modelId);
+      res.setHeader("Content-Type", "image/svg+xml");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(svg);
+    };
     if (!author && !modelId) {
-      res.status(404).end();
+      sendMonogram();
       return;
+    }
+    const official = resolveOfficialModelAvatarFile(author, modelId);
+    if (official) {
+      const localPath = path10.join(publicModelAvatarsDir, official.file);
+      if (fs12.existsSync(localPath)) {
+        const ext = path10.extname(official.file).toLowerCase();
+        res.setHeader("Content-Type", ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png");
+        res.setHeader("Cache-Control", "public, max-age=604800");
+        res.sendFile(localPath);
+        return;
+      }
     }
     const cacheKey = `${author.toLowerCase()}::${modelId.toLowerCase()}`;
     const cached = hfAvatarBinaryCache.get(cacheKey);
@@ -84221,15 +85304,30 @@ async function startServer() {
       res.send(cached.buf);
       return;
     }
+    const safeDiskSlug = (author || modelId).replace(/[^a-zA-Z0-9._-]/g, "_").toLowerCase().slice(0, 64);
+    if (safeDiskSlug) {
+      for (const ext of [".png", ".jpg", ".webp"]) {
+        const diskFile = path10.join(AVATAR_DISK_CACHE_DIR, `${safeDiskSlug}${ext}`);
+        if (fs12.existsSync(diskFile)) {
+          const ct = ext === ".jpg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+          const diskBuf = fs12.readFileSync(diskFile);
+          hfAvatarBinaryCache.set(cacheKey, { buf: diskBuf, contentType: ct, ts: Date.now() });
+          res.setHeader("Content-Type", ct);
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.send(diskBuf);
+          return;
+        }
+      }
+    }
     try {
       const targetUrl = await resolveHfAvatarUrl(author, modelId);
       if (!targetUrl) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const parsed = new URL(targetUrl);
       if (parsed.protocol !== "https:") {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const imgResp = await fetch(parsed.toString(), {
@@ -84238,26 +85336,34 @@ async function startServer() {
         signal: AbortSignal.timeout(4500)
       });
       if (!imgResp.ok) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const contentType = String(imgResp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!contentType.startsWith("image/")) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const arrBuf = await imgResp.arrayBuffer();
       if (arrBuf.byteLength === 0 || arrBuf.byteLength > 2 * 1024 * 1024) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const buf = Buffer.from(arrBuf);
       hfAvatarBinaryCache.set(cacheKey, { buf, contentType, ts: Date.now() });
+      if (safeDiskSlug) {
+        try {
+          fs12.mkdirSync(AVATAR_DISK_CACHE_DIR, { recursive: true });
+          const ext = contentType.includes("jpeg") ? ".jpg" : contentType.includes("webp") ? ".webp" : ".png";
+          fs12.writeFileSync(path10.join(AVATAR_DISK_CACHE_DIR, `${safeDiskSlug}${ext}`), buf);
+        } catch {
+        }
+      }
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "public, max-age=86400");
       res.send(buf);
     } catch {
-      res.status(404).end();
+      sendMonogram();
     }
   });
   app.get("/api/models/downloads", (_req, res) => {
@@ -84405,6 +85511,33 @@ async function startServer() {
     const out = await generateBlenderAssetOnDisk({ name, parts });
     res.json(out);
   });
+  app.get("/api/models3d/studio", (_req, res) => {
+    res.json({ scene: getStudioScene() });
+  });
+  app.put("/api/models3d/studio", (req, res) => {
+    const scene = saveStudioScene(req.body || {});
+    res.json({ scene });
+  });
+  app.post("/api/models3d/studio/modify", (req, res) => {
+    const out = modifyStudioScene(req.body || { action: "clear_all" });
+    res.json(out);
+  });
+  app.delete("/api/models3d/studio", (_req, res) => {
+    res.json({ scene: clearStudioScene(), cleared: true });
+  });
+  app.delete("/api/models3d/files/:name", (req, res) => {
+    const out = deleteStudioAssetFile(req.params.name || "");
+    res.json(out);
+  });
+  app.get("/api/health", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.json({
+      status: "ok",
+      service: "jarvis-mark-lvi",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      uptime_sec: Math.round(process.uptime())
+    });
+  });
   app.get("/api/apps/events", (_req, res) => {
     res.json(pollAppLifecycle());
   });
@@ -84417,6 +85550,46 @@ async function startServer() {
   app.post("/api/notifications/push", (req, res) => {
     const item = pushIncomingNotification(req.body || {});
     res.json({ notification: item, state: getNotificationsState() });
+  });
+  app.get("/api/social/config", (_req, res) => {
+    res.json({ config: storage.getSocialResponderConfig() });
+  });
+  app.put("/api/social/config", (req, res) => {
+    const patch = req.body || {};
+    const updated = storage.updateConfig({ social_responder: patch });
+    res.json({ config: updated.social_responder });
+  });
+  app.get("/api/social/messages", (req, res) => {
+    const platform = String(req.query.platform || "");
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 60)));
+    res.json({
+      config: storage.getSocialResponderConfig(),
+      messages: storage.listSocialMessages(platform, limit)
+    });
+  });
+  app.delete("/api/social/messages", (_req, res) => {
+    storage.clearSocialMessages();
+    res.json({ cleared: true });
+  });
+  app.post("/api/social/incoming", async (req, res) => {
+    const record = await processIncomingSocialMessage(storage, req.body || {});
+    res.json({
+      record,
+      messages: storage.listSocialMessages("", 40)
+    });
+  });
+  app.post("/api/social/webhook/:platform", async (req, res) => {
+    const record = await processIncomingSocialMessage(storage, {
+      ...req.body || {},
+      platform: req.params.platform
+    });
+    res.json({
+      ok: true,
+      platform: record.platform,
+      reply_text: record.reply_text,
+      status: record.status,
+      record
+    });
   });
   app.get("/api/dependencies/status", async (_req, res) => {
     res.json({ dependencies: await probeHostDependencies() });
@@ -84435,11 +85608,12 @@ async function startServer() {
     const { text = "", target = "ary", source = "auto" } = req.body || {};
     res.json(await translateWithGoogleOrFallback({ text, target, source }));
   });
+  let imageGenQuotaBlockedUntil = 0;
   app.post("/api/media/generate-image", async (req, res) => {
     const prompt = String(req.body?.prompt || "Futuristic hologram core schematic").trim();
     const aspectRatio = String(req.body?.aspectRatio || "16:9");
     const ai = getCloudAi();
-    if (ai) {
+    if (ai && Date.now() >= imageGenQuotaBlockedUntil) {
       try {
         const response = await ai.models.generateContent({
           model: "gemini-3.1-flash-lite-image",
@@ -84462,7 +85636,13 @@ async function startServer() {
           }
         }
       } catch (err) {
-        console.warn("[MediaStudio] Gemini image fallback:", err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+          imageGenQuotaBlockedUntil = Date.now() + 30 * 6e4;
+          console.warn("[MediaStudio] Cloud image quota unavailable \u2014 using local procedural renderer for 30m.");
+        } else {
+          console.warn("[MediaStudio] Gemini image fallback:", msg.slice(0, 140));
+        }
       }
     }
     const safeLabel = prompt.replace(/[<>&"']/g, "").slice(0, 64);
@@ -84538,8 +85718,8 @@ async function startServer() {
       message: "Gemini Omni video unavailable or offline; synthesize & export real WebM animation directly via built-in HTML5 Canvas recorder."
     });
   });
-  let sttCloudCooldownUntil = 0;
-  let sttTranscribeCooldownUntil = 0;
+  let sttAuthBlockedUntil = 0;
+  const sttModelCooldownUntil = /* @__PURE__ */ new Map();
   const ttsModelCooldownUntil = /* @__PURE__ */ new Map();
   app.post("/api/audio/transcribe", async (req, res) => {
     const rawInput = String(req.body?.audioBase64 || "").trim();
@@ -84588,7 +85768,13 @@ async function startServer() {
     }
     const ai = getCloudAi();
     const betaAi = getTtsAi();
-    const cloudReady = Boolean((ai || betaAi) && Date.now() >= sttCloudCooldownUntil);
+    const nowMs = Date.now();
+    const attempts = [
+      ...ai && (sttModelCooldownUntil.get("gemini-3.5-flash-lite") ?? 0) <= nowMs ? [{ client: ai, model: "gemini-3.5-flash-lite" }] : [],
+      ...betaAi && (sttModelCooldownUntil.get("gemini-3.5-transcribe") ?? 0) <= nowMs ? [{ client: betaAi, model: "gemini-3.5-transcribe" }] : [],
+      ...ai && (sttModelCooldownUntil.get("gemini-4-hydrogen") ?? 0) <= nowMs ? [{ client: ai, model: "gemini-4-hydrogen" }] : []
+    ];
+    const cloudReady = Boolean(attempts.length > 0 && nowMs >= sttAuthBlockedUntil);
     if (!cloudReady) {
       const cfg = storage.getConfig();
       const rawLocalUrl = ((cfg.providers.active_local_backend === "lm_studio" ? cfg.providers.lm_studio_base_url : cfg.providers.bionic_base_url) || "http://127.0.0.1:8080").trim().replace(/\/+$/, "");
@@ -84626,14 +85812,8 @@ async function startServer() {
       return;
     }
     const langHint = language === "ary" ? "Moroccan Darija (or French/English mix if spoken)" : language === "ar" ? "Arabic" : language === "fr" ? "French" : language === "es" ? "Spanish" : "English";
-    const attempts = [
-      ...betaAi && Date.now() >= sttTranscribeCooldownUntil ? [{ client: betaAi, model: "gemini-3.5-transcribe" }] : [],
-      ...ai ? [
-        { client: ai, model: "gemini-3.5-flash-lite" },
-        { client: ai, model: "gemini-4-hydrogen" }
-      ] : []
-    ];
     let lastError = "";
+    let anySucceededModel = "";
     for (let i2 = 0; i2 < attempts.length; i2++) {
       const { client, model } = attempts[i2];
       try {
@@ -84657,39 +85837,40 @@ async function startServer() {
             ...model === "gemini-3.5-flash-lite" ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } : model.startsWith("gemini-4-") ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}
           }
         });
+        anySucceededModel = model;
         const parts = response.candidates?.[0]?.content?.parts;
         const partText = (parts || []).map((p) => p?.audioTranscription?.text || p?.text || "").filter(Boolean).join(" ").trim();
         let transcript = partText || (!parts?.length ? String(response.text ?? "").trim() : "");
-        if (/^\[?(?:silence|inaudible|blank_audio|no speech|noise)\]?\.?$/i.test(transcript)) {
+        transcript = transcript.replace(/[[<]\s*(?:silence|inaudible|blank_audio|no speech|noise|music|applause|laughter)\s*[\]>]/gi, "").trim();
+        if (/^(?:\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?|silence|inaudible|blank_audio|no speech|noise|music)\.?$/i.test(transcript)) {
           transcript = "";
         }
-        transcript = transcript.replace(/\[(?:silence|inaudible|noise)\]/gi, "").trim();
-        if (!transcript && i2 === 0 && i2 + 1 < attempts.length && (manual || decodedBuf.length > 3500)) {
+        if (!transcript && i2 + 1 < attempts.length) {
           continue;
         }
         res.json({
           text: transcript,
           empty: transcript.length === 0,
-          ...transcript.length === 0 && (manual || decodedBuf.length > 4e3) ? { fallback: "browser_speech" } : {},
+          ...transcript.length === 0 ? { fallback: "browser_speech" } : {},
           model
         });
         return;
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
         if (/(?:permission_denied|api_key_invalid|401|403)/i.test(lastError)) {
-          sttCloudCooldownUntil = Date.now() + 18e4;
+          sttAuthBlockedUntil = Date.now() + 18e4;
           break;
         }
-        if (/(?:429|resource_exhausted|quota|404|not found)/i.test(lastError)) {
-          if (model === "gemini-3.5-transcribe") {
-            sttTranscribeCooldownUntil = Date.now() + 18e4;
-            continue;
-          }
-          if (i2 + 1 < attempts.length) {
-            continue;
-          }
-          sttCloudCooldownUntil = Date.now() + 18e4;
-          break;
+        if (/(?:404|not found)/i.test(lastError)) {
+          sttModelCooldownUntil.set(model, Date.now() + 36e5);
+          continue;
+        }
+        if (/(?:429|resource_exhausted|quota)/i.test(lastError)) {
+          sttModelCooldownUntil.set(model, Date.now() + 18e4);
+          continue;
+        }
+        if (i2 + 1 < attempts.length) {
+          continue;
         }
       }
     }
@@ -84697,8 +85878,10 @@ async function startServer() {
       text: "",
       empty: true,
       fallback: "browser_speech",
-      notice: lastError ? "cloud_stt_busy" : "cloud_stt_unavailable",
-      model: "browser-speech-required"
+      ...anySucceededModel ? { model: anySucceededModel } : {
+        notice: lastError ? "cloud_stt_busy" : "cloud_stt_unavailable",
+        model: "browser-speech-required"
+      }
     });
   });
   app.options(["/api/summarize-text", "/api/audio/tts"], (_req, res) => {
@@ -84954,12 +86137,14 @@ ${rawText.slice(0, 8e3)}`
 </body></html>`);
   });
   app.get("/api/browser-companion/userscript", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-browser-companion.user.js"');
     res.send(buildUserscriptSource());
   });
   app.get("/api/browser-companion/chrome-extension.zip", (_req, res) => {
     const zipBuf = buildChromeExtensionZip();
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-chrome-companion.zip"');
     res.send(zipBuf);
@@ -84976,27 +86161,36 @@ ${rawText.slice(0, 8e3)}`
     router.invalidateStatusCache();
     res.json({ cleared: true, mode: "offline_only" });
   });
+  const sendArtifactDownload = (res, filePath, downloadName, contentType) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Content-Type", contentType);
+    res.download(filePath, downloadName);
+  };
   app.get("/api/packaging/appimage/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getAppImageInfo());
   });
   app.post("/api/packaging/appimage/build", (_req, res) => {
     res.json(buildLinuxAppImage());
   });
-  app.get("/api/packaging/appimage/download", (_req, res) => {
+  app.get(["/api/packaging/appimage/download", `/downloads/${APPIMAGE_FILENAME}`], (_req, res) => {
     const info = fs12.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
-    res.download(info.path, APPIMAGE_FILENAME);
+    sendArtifactDownload(res, info.path, APPIMAGE_FILENAME, "application/x-executable");
   });
   app.get("/api/packaging/windows/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getWindowsBundleInfo());
   });
   app.post("/api/packaging/windows/build", (_req, res) => {
     res.json(buildWindowsBundle());
   });
-  app.get("/api/packaging/windows/download", (_req, res) => {
+  app.get(["/api/packaging/windows/download", `/downloads/${WINDOWS_BUNDLE_FILENAME}`], (_req, res) => {
     const info = fs12.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
-    res.download(info.path, WINDOWS_BUNDLE_FILENAME);
+    sendArtifactDownload(res, info.path, WINDOWS_BUNDLE_FILENAME, "application/zip");
   });
   app.get("/api/packaging/android/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getAndroidApkInfo());
   });
   app.post("/api/packaging/android/build", (_req, res) => {
@@ -85006,9 +86200,9 @@ ${rawText.slice(0, 8e3)}`
       res.status(500).json({ error: String(err) });
     }
   });
-  app.get("/api/packaging/android/download", (_req, res) => {
+  app.get(["/api/packaging/android/download", `/downloads/${APK_FILENAME}`], (_req, res) => {
     const info = fs12.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
-    res.download(info.path, APK_FILENAME);
+    sendArtifactDownload(res, info.path, APK_FILENAME, "application/vnd.android.package-archive");
   });
   const collectSourceZipEntries = () => {
     const root = process.cwd();
@@ -85115,11 +86309,13 @@ ${rawText.slice(0, 8e3)}`
       fs12.writeFileSync(path10.join(publicDir, "jarvis-source-code.zip"), zipBuf);
     } catch {
     }
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-source-code.zip"');
     res.send(zipBuf);
   });
   app.get("/api/repo/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(readGitRepoStatus());
   });
   app.post("/api/github/register-private", async (req, res) => {
@@ -85344,6 +86540,7 @@ ${rawText.slice(0, 8e3)}`
     const maxZoom = Number(req.body?.maxZoom ?? 12);
     const radiusTiles = Number(req.body?.radiusTiles ?? 2);
     const includeGlobalBase = req.body?.includeGlobalBase !== false;
+    const includeLabels = req.body?.includeLabels !== false;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
       res.status(400).json({ error: "Invalid lat/lon for map precache." });
       return;
@@ -85359,6 +86556,7 @@ ${rawText.slice(0, 8e3)}`
         maxZoom,
         radiusTiles,
         includeGlobalBase,
+        includeLabels,
         allowOnlineFetch: allowOnline
       });
       res.json({
@@ -85377,7 +86575,80 @@ ${rawText.slice(0, 8e3)}`
       return;
     }
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    const parsedCoords = parseCoordinatesQuery(q);
+    if (parsedCoords) {
+      let placeName = parsedCoords.label;
+      let displayName = `Coordinates ${parsedCoords.label}`;
+      let region = "GPS Coordinates";
+      let tier = "city";
+      const cachedRev = getCachedGeocodeReverse(parsedCoords.lat, parsedCoords.lon);
+      if (cachedRev) {
+        placeName = `${cachedRev.name} (${parsedCoords.label})`;
+        displayName = cachedRev.displayName || displayName;
+        region = cachedRev.region;
+        tier = cachedRev.tier;
+      } else if (allowOnline) {
+        try {
+          const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${parsedCoords.lat.toFixed(5)}&lon=${parsedCoords.lon.toFixed(5)}&zoom=14&addressdetails=1`;
+          const upstream = await fetch(url, {
+            headers: { "User-Agent": "JARVIS-MARK-LVI/1.0", Accept: "application/json" },
+            signal: AbortSignal.timeout(2200)
+          });
+          if (upstream.ok) {
+            const r2 = await upstream.json();
+            const addr = r2.address || {};
+            const resolved = r2.name || addr.road || addr.village || addr.town || addr.suburb || addr.city || addr.country;
+            if (resolved) {
+              placeName = `${resolved} (${parsedCoords.label})`;
+              displayName = r2.display_name || placeName;
+              region = [addr.state, addr.country].filter(Boolean).join(", ") || region;
+              saveCachedGeocodeReverse(parsedCoords.lat, parsedCoords.lon, {
+                id: `rev-${parsedCoords.lat.toFixed(3)}-${parsedCoords.lon.toFixed(3)}`,
+                name: resolved,
+                displayName,
+                lat: parsedCoords.lat,
+                lon: parsedCoords.lon,
+                region,
+                tier
+              });
+            }
+          }
+        } catch {
+        }
+      }
+      if (placeName === parsedCoords.label) {
+        let nearest = OFFLINE_GEO_GAZETTEER[0];
+        let bestDist = Infinity;
+        for (const p of OFFLINE_GEO_GAZETTEER) {
+          const d = Math.hypot(p.lat - parsedCoords.lat, p.lon - parsedCoords.lon);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = p;
+          }
+        }
+        if (bestDist < 4.5) {
+          placeName = `Near ${nearest.name} (${parsedCoords.label})`;
+          region = nearest.region;
+        }
+      }
+      res.json({
+        results: [
+          {
+            id: `coord-${parsedCoords.lat.toFixed(5)}-${parsedCoords.lon.toFixed(5)}`,
+            name: placeName,
+            displayName,
+            lat: parsedCoords.lat,
+            lon: parsedCoords.lon,
+            region,
+            tier
+          }
+        ],
+        source: "coordinates"
+      });
+      return;
+    }
+    if (allowOnline) {
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&q=${encodeURIComponent(q)}`;
         const upstream = await fetch(url, {
@@ -85542,6 +86813,7 @@ ${rawText.slice(0, 8e3)}`
         maxZoom: 2,
         radiusTiles: 0,
         includeGlobalBase: true,
+        includeLabels: true,
         allowOnlineFetch: allowOnline
       }).catch(() => {
       });

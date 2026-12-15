@@ -5,10 +5,16 @@ import { promisify } from "node:util";
 import { GoogleGenAI } from "@google/genai";
 import { buildProjectHologramBlueprint } from "../src/lib/hologramBlueprints.ts";
 import { parseGithubRepoRef } from "../src/lib/routerLogic.ts";
-import type { AppLanguage, PermissionPolicy, RiskTier, ToolDescriptor } from "../src/types/jarvis.ts";
+import type { AppLanguage, HologramShape, PermissionPolicy, RiskTier, ToolDescriptor } from "../src/types/jarvis.ts";
 import { HUD_THEMES, resolveHudThemeQuery } from "../src/lib/themes.ts";
 import { VOICE_PROFILES, resolveVoiceProfile } from "../src/lib/voices.ts";
-import { generateBlenderAssetOnDisk, scanConnectedFolder } from "./models3d.ts";
+import {
+  deleteStudioAssetFile,
+  generateBlenderAssetOnDisk,
+  getStudioScene,
+  modifyStudioScene,
+  scanConnectedFolder,
+} from "./models3d.ts";
 import {
   APK_FILENAME,
   APK_PATH,
@@ -26,6 +32,8 @@ import {
 import {
   buildGameOptimizationProfiles,
   executeAdvancedOsAction,
+  normalizeSocialPlatform,
+  processIncomingSocialMessage,
   readHardwareFitProfile,
   translateWithGoogleOrFallback,
 } from "./osSuite.ts";
@@ -39,6 +47,8 @@ import {
   scanLocalAiModels,
   setActivePowerProfile,
 } from "./telemetry.ts";
+
+let toolImageQuotaBlockedUntil = 0;
 
 const execFileAsync = promisify(execFile);
 
@@ -429,13 +439,80 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
   {
     name: "create_blender_3d_model",
     description:
-      "Generate a parametric multi-part 3D model via the built-in Blender engine (.bpy script + 3D preview).",
+      "Generate a multi-part 3D model via the built-in Blender engine (.bpy script + 3D preview).",
     category: "filesystem_write",
     risk_tier: "T1",
     parameters: {
       type: "object",
       properties: { subject: { type: "string", description: "3D object to build in Blender engine" } },
       required: ["subject"],
+    },
+    source: "builtin",
+  },
+  {
+    name: "manage_3d_studio",
+    description:
+      "Full control of 3D & Blender Studio: get scene, clear/remove everything, add/modify/remove 3D parts, toggle wireframe, rename, or delete saved files.",
+    category: "filesystem_write",
+    risk_tier: "T1",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: [
+            "get_scene",
+            "clear_all",
+            "add_part",
+            "modify_part",
+            "remove_part",
+            "set_wireframe",
+            "rename_scene",
+            "delete_file",
+            "generate_scene",
+          ],
+        },
+        title: { type: "string" },
+        part_id: { type: "string" },
+        part_name: { type: "string" },
+        shape: {
+          type: "string",
+          enum: ["box", "cylinder", "sphere", "torus", "cone", "octahedron", "icosahedron", "capsule", "ring"],
+        },
+        color: { type: "string", description: "Hex or color name (e.g. gold, cyan, red, #ffffff)" },
+        scale: { type: "number" },
+        opacity: { type: "number" },
+        wireframe_only: { type: "boolean" },
+        visible: { type: "boolean" },
+        filename: { type: "string", description: "Saved 3D studio file to delete when action=delete_file" },
+        subject: { type: "string", description: "Subject to generate when action=generate_scene" },
+      },
+      required: ["action"],
+    },
+    source: "builtin",
+  },
+  {
+    name: "social_auto_responder",
+    description:
+      "Configure or test automatic replies across WhatsApp, Discord, Telegram, Instagram, Messenger, Slack, X, and SMS, or view social logs.",
+    category: "apps_shortcuts",
+    risk_tier: "T1",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["status", "enable_platform", "disable_platform", "enable_all", "disable_all", "set_rule", "simulate_message"],
+        },
+        platform: {
+          type: "string",
+          enum: ["whatsapp", "discord", "telegram", "instagram", "messenger", "x", "slack", "sms"],
+        },
+        rule: { type: "string" },
+        sender: { type: "string" },
+        message: { type: "string" },
+      },
+      required: ["action"],
     },
     source: "builtin",
   },
@@ -563,13 +640,13 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
   {
     name: "update_jarvis_settings",
     description:
-      "Modify JARVIS settings on the user's request: switch HUD theme by name (e.g. 'Pure Black & White', 'Mark LVI Cyan', 'Arc Reactor Gold'), switch voice profile or gender ('jarvis', 'male', 'female', 'arthur', 'marcus', 'orion', 'elena', 'nova', 'clara', 'sophia'), adjust language, device edition ('auto', 'pc', 'tablet', 'phone'), tone_mode, verbosity, mic_muted, tts_output_enabled, show_matrix_rain, core_only_fullscreen, or orb_style.",
+      "Modify any JARVIS setting: theme, voice/gender, language, device_edition, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
     category: "telemetry",
     risk_tier: "T0",
     parameters: {
       type: "object",
       properties: {
-        theme: { type: "string", description: "Theme name or ID from available HUD_THEMES" },
+        theme: { type: "string", description: "Theme name or ID from HUD_THEMES" },
         voice: { type: "string", description: "Voice persona name/ID or 'male'/'female'" },
         voice_gender: { type: "string", enum: ["male", "female"] },
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
@@ -578,6 +655,7 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
         mic_muted: { type: "boolean" },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
+        barge_in_enabled: { type: "boolean" },
         fast_whispering_enabled: { type: "boolean" },
         tts_speed: { type: "number" },
         tts_pitch: { type: "number" },
@@ -587,6 +665,19 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
         show_left_panel: { type: "boolean" },
         show_right_panel: { type: "boolean" },
         orb_style: { type: "string", enum: ["green", "classic", "serious", "modern"] },
+        tracking_mode: { type: "string", enum: ["hands", "full_body"] },
+        hologram_control_enabled: { type: "boolean" },
+        auto_start: { type: "boolean" },
+        morning_brief: { type: "boolean" },
+        minimize_to_tray_on_close: { type: "boolean" },
+        floating_orb_enabled: { type: "boolean" },
+        window_opacity: { type: "number" },
+        sphere_density: { type: "number" },
+        glow_intensity: { type: "number" },
+        routing_mode: { type: "string", enum: ["offline_only", "online_only", "hybrid_auto"] },
+        simulate_offline: { type: "boolean" },
+        connected_folder: { type: "string" },
+        social_auto_reply: { type: "boolean" },
       },
     },
     source: "builtin",
@@ -1236,6 +1327,9 @@ export class ToolExecutor {
           const cur = this.storage.getConfig();
           const uiPatch: Record<string, unknown> = {};
           const voicePatch: Record<string, unknown> = {};
+          const visionPatch: Record<string, unknown> = {};
+          const providersPatch: Record<string, unknown> = {};
+          const socialPatch: Record<string, unknown> = {};
           const changes: string[] = [];
 
           if (typeof args.theme === "string" && args.theme.trim()) {
@@ -1279,7 +1373,7 @@ export class ToolExecutor {
           }
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;
-            changes.push(args.mic_muted ? "Microphone muted" : "Microphone unmuted");
+            changes.push(args.mic_muted ? "Microphone muted (voice output remains active)" : "Microphone unmuted");
           }
           if (typeof args.tts_output_enabled === "boolean") {
             voicePatch.tts_output_enabled = args.tts_output_enabled;
@@ -1288,6 +1382,10 @@ export class ToolExecutor {
           if (typeof args.always_on_mic === "boolean") {
             voicePatch.always_on_mic = args.always_on_mic;
             changes.push(`Always-on mic ${args.always_on_mic ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.barge_in_enabled === "boolean") {
+            voicePatch.barge_in_enabled = args.barge_in_enabled;
+            changes.push(`Barge-in interrupt ${args.barge_in_enabled ? "enabled" : "disabled"}`);
           }
           if (typeof args.fast_whispering_enabled === "boolean") {
             voicePatch.fast_whispering_enabled = args.fast_whispering_enabled;
@@ -1325,6 +1423,58 @@ export class ToolExecutor {
             uiPatch.orb_style = args.orb_style;
             changes.push(`Core orb style set to ${args.orb_style}`);
           }
+          if (args.tracking_mode === "hands" || args.tracking_mode === "full_body") {
+            visionPatch.tracking_mode = args.tracking_mode;
+            changes.push(`Camera tracking mode switched to ${args.tracking_mode === "full_body" ? "Full-Body Pose" : "Hands"}`);
+          }
+          if (typeof args.hologram_control_enabled === "boolean") {
+            visionPatch.hologram_control_enabled = args.hologram_control_enabled;
+            changes.push(`Air hologram control ${args.hologram_control_enabled ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.auto_start === "boolean") {
+            uiPatch.auto_start = args.auto_start;
+            changes.push(`Auto-start on boot ${args.auto_start ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.morning_brief === "boolean") {
+            uiPatch.morning_brief = args.morning_brief;
+            changes.push(`Morning brief ${args.morning_brief ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.minimize_to_tray_on_close === "boolean") {
+            uiPatch.minimize_to_tray_on_close = args.minimize_to_tray_on_close;
+            changes.push(`Minimize to tray ${args.minimize_to_tray_on_close ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.floating_orb_enabled === "boolean") {
+            uiPatch.floating_orb_enabled = args.floating_orb_enabled;
+            changes.push(`Floating mini-orb ${args.floating_orb_enabled ? "shown" : "hidden"}`);
+          }
+          if (typeof args.window_opacity === "number" && Number.isFinite(args.window_opacity)) {
+            uiPatch.window_opacity = Math.max(0.4, Math.min(1, args.window_opacity));
+            changes.push(`HUD opacity set to ${Math.round(Number(uiPatch.window_opacity) * 100)}%`);
+          }
+          if (typeof args.sphere_density === "number" && Number.isFinite(args.sphere_density)) {
+            uiPatch.sphere_density = Math.max(1, Math.min(3, Math.round(args.sphere_density)));
+            changes.push(`Sphere mesh density set to ${uiPatch.sphere_density}`);
+          }
+          if (typeof args.glow_intensity === "number" && Number.isFinite(args.glow_intensity)) {
+            uiPatch.glow_intensity = Math.max(0.2, Math.min(1.5, args.glow_intensity));
+            changes.push(`Glow intensity set to ${uiPatch.glow_intensity}`);
+          }
+          if (args.routing_mode === "offline_only" || args.routing_mode === "online_only" || args.routing_mode === "hybrid_auto") {
+            providersPatch.routing_mode = args.routing_mode;
+            changes.push(`Inference routing set to ${args.routing_mode}`);
+          }
+          if (typeof args.simulate_offline === "boolean") {
+            providersPatch.simulate_offline = args.simulate_offline;
+            changes.push(`Simulate offline mode ${args.simulate_offline ? "enabled" : "disabled"}`);
+          }
+          if (typeof args.connected_folder === "string" && args.connected_folder.trim()) {
+            uiPatch.connected_folder = args.connected_folder.trim();
+            changes.push(`Connected folder set to ${uiPatch.connected_folder}`);
+          }
+          if (typeof args.social_auto_reply === "boolean") {
+            socialPatch.global_enabled = args.social_auto_reply;
+            changes.push(`Social media auto-responder ${args.social_auto_reply ? "armed" : "paused"}`);
+          }
 
           if (changes.length === 0) {
             return {
@@ -1341,6 +1491,9 @@ export class ToolExecutor {
           const updatedConfig = this.storage.updateConfig({
             ...(Object.keys(uiPatch).length > 0 ? { ui: uiPatch } : {}),
             ...(Object.keys(voicePatch).length > 0 ? { voice: voicePatch } : {}),
+            ...(Object.keys(visionPatch).length > 0 ? { vision: visionPatch } : {}),
+            ...(Object.keys(providersPatch).length > 0 ? { providers: providersPatch } : {}),
+            ...(Object.keys(socialPatch).length > 0 ? { social_responder: socialPatch } : {}),
           } as Parameters<JarvisStorage["updateConfig"]>[0]);
 
           const summary = `${changes.join(". ")}.`;
@@ -1565,6 +1718,204 @@ export class ToolExecutor {
           };
         }
 
+        case "manage_3d_studio": {
+          const action = String(args.action || "get_scene").toLowerCase();
+          if (action === "get_scene") {
+            const scene = getStudioScene();
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                scene,
+                message: `3D Studio "${scene.title}" has ${scene.parts.length} part(s).`,
+              },
+            };
+          }
+          if (action === "delete_file") {
+            const delRes = deleteStudioAssetFile(String(args.filename || ""));
+            return {
+              status: delRes.deleted ? "ok" : "error",
+              risk_tier: "T1",
+              data: {
+                ...delRes,
+                message: delRes.deleted
+                  ? `Deleted 3D asset "${delRes.name}" from Studio storage.`
+                  : `Could not delete file "${delRes.name}".`,
+              },
+            };
+          }
+          if (action === "generate_scene") {
+            const subject = String(args.subject || args.title || "Custom Studio Assembly").trim();
+            const cfg = this.storage.getConfig();
+            const bp = buildProjectHologramBlueprint({
+              subject,
+              projectSummary: this.storage.getProjectSummary(),
+              workspaceFiles: listWorkspaceFiles(3),
+              accentColor: cfg.ui.accent_color,
+            });
+            const scene = modifyStudioScene({ action: "clear_all", title: bp.title.replace(/\s+/g, "_").toLowerCase() }).scene;
+            let current = scene;
+            for (const part of bp.parts) {
+              current = modifyStudioScene({
+                action: "add_part",
+                part_name: part.name,
+                shape: part.shape,
+                color: part.color,
+                position: part.basePosition,
+                rotation: part.baseRotation,
+                dimensions: part.dimensions,
+                opacity: part.opacity,
+              }).scene;
+            }
+            const asset = await generateBlenderAssetOnDisk({
+              name: current.title,
+              parts: current.parts.map((p) => ({
+                name: p.name,
+                shape: p.shape,
+                dimensions: p.dimensions,
+                position: p.basePosition,
+                rotation: p.baseRotation,
+                color: p.color,
+              })),
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                scene: current,
+                blender_asset: asset,
+                message: `Generated 3D Studio scene "${current.title}" with ${current.parts.length} part(s).`,
+              },
+            };
+          }
+          if (
+            action === "clear_all" ||
+            action === "add_part" ||
+            action === "modify_part" ||
+            action === "remove_part" ||
+            action === "set_wireframe" ||
+            action === "rename_scene"
+          ) {
+            const out = modifyStudioScene({
+              action,
+              title: typeof args.title === "string" ? args.title : undefined,
+              wireframe_only: typeof args.wireframe_only === "boolean" ? args.wireframe_only : undefined,
+              part_id: typeof args.part_id === "string" ? args.part_id : undefined,
+              part_name: typeof args.part_name === "string" ? args.part_name : undefined,
+              shape: typeof args.shape === "string" ? (args.shape as HologramShape) : undefined,
+              color: typeof args.color === "string" ? args.color : undefined,
+              scale: typeof args.scale === "number" ? args.scale : undefined,
+              opacity: typeof args.opacity === "number" ? args.opacity : undefined,
+              visible: typeof args.visible === "boolean" ? args.visible : undefined,
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                scene: out.scene,
+                message: out.message,
+              },
+            };
+          }
+          return { status: "error", risk_tier: "T0", data: { error: `Unsupported studio action: ${action}` } };
+        }
+
+        case "social_auto_responder": {
+          const action = String(args.action || "status").toLowerCase();
+          const platform = normalizeSocialPlatform(typeof args.platform === "string" ? args.platform : "whatsapp");
+          if (action === "status") {
+            const socialCfg = this.storage.getSocialResponderConfig();
+            const recent = this.storage.listSocialMessages("", 12);
+            const enabledPlatforms = Object.entries(socialCfg.channels)
+              .filter(([, c]) => c.enabled && c.auto_reply)
+              .map(([k]) => k);
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: {
+                config: socialCfg,
+                recent_messages: recent,
+                message: `Social Auto-Responder is ${socialCfg.global_enabled ? "ARMED" : "PAUSED"}. Active platforms: ${enabledPlatforms.join(", ") || "none"}. ${recent.length} recent social logs stored.`,
+              },
+            };
+          }
+          if (action === "enable_all" || action === "disable_all") {
+            const enabled = action === "enable_all";
+            const updated = this.storage.updateConfig({
+              social_responder: { global_enabled: enabled },
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                message: `Social Media Auto-Responder ${enabled ? "enabled across all active platforms" : "paused globally"}.`,
+              },
+            };
+          }
+          if (action === "enable_platform" || action === "disable_platform") {
+            const enabled = action === "enable_platform";
+            const updated = this.storage.updateConfig({
+              social_responder: {
+                global_enabled: enabled ? true : this.storage.getSocialResponderConfig().global_enabled,
+                channels: {
+                  [platform]: { enabled, auto_reply: enabled },
+                },
+              },
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                platform,
+                message: `${platform.toUpperCase()} automatic message replies ${enabled ? "enabled" : "disabled"}.`,
+              },
+            };
+          }
+          if (action === "set_rule") {
+            const rule = String(args.rule || "").trim();
+            if (!rule) {
+              return { status: "error", risk_tier: "T0", data: { error: "Provide a non-empty auto-reply rule." } };
+            }
+            const updated = this.storage.updateConfig({
+              social_responder: {
+                channels: {
+                  [platform]: { enabled: true, auto_reply: true, rule },
+                },
+              },
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                config: updated,
+                platform,
+                message: `Updated ${platform.toUpperCase()} auto-reply rule: "${rule}".`,
+              },
+            };
+          }
+          if (action === "simulate_message") {
+            const record = await processIncomingSocialMessage(this.storage, {
+              platform,
+              sender: typeof args.sender === "string" ? args.sender : "Alex",
+              incoming_text: typeof args.message === "string" ? args.message : "Hey, are you available right now?",
+            });
+            return {
+              status: "ok",
+              risk_tier: "T1",
+              data: {
+                record,
+                message:
+                  record.status === "auto_replied"
+                    ? `Auto-replied to ${record.sender} on ${record.platform.toUpperCase()}: "${record.reply_text}"`
+                    : `Logged ${record.platform.toUpperCase()} message from ${record.sender} (auto-reply paused).`,
+              },
+            };
+          }
+          return { status: "error", risk_tier: "T0", data: { error: `Unknown social action: ${action}` } };
+        }
+
         case "translate_text": {
           const text = String(args.text || "");
           const target = String(args.target || "ary") as AppLanguage;
@@ -1590,7 +1941,7 @@ export class ToolExecutor {
           const prompt = String(args.prompt || "holographic quantum reactor").trim();
           const aspectRatio = String(args.aspect_ratio || "1:1");
           const apiKey = process.env.GEMINI_API_KEY;
-          if (apiKey) {
+          if (apiKey && Date.now() >= toolImageQuotaBlockedUntil) {
             try {
               const ai = new GoogleGenAI({
                 apiKey,
@@ -1624,7 +1975,13 @@ export class ToolExecutor {
                 };
               }
             } catch (err) {
-              console.warn("Gemini image generation warning:", err);
+              const msg = err instanceof Error ? err.message : String(err);
+              if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+                toolImageQuotaBlockedUntil = Date.now() + 30 * 60_000;
+                console.warn("[MediaStudio] Image generation quota unavailable — using procedural renderer for 30m.");
+              } else {
+                console.warn("Gemini image generation fallback:", msg.slice(0, 140));
+              }
             }
           }
           const svgData = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#00E5FF" stop-opacity="0.85"/><stop offset="50%" stop-color="#3B82F6" stop-opacity="0.45"/><stop offset="100%" stop-color="#02070D" stop-opacity="1"/></radialGradient></defs><rect width="800" height="600" fill="#040B14"/><circle cx="400" cy="300" r="220" fill="url(#g)"/><circle cx="400" cy="300" r="180" fill="none" stroke="#00E5FF" stroke-width="2" stroke-dasharray="6,6"/><circle cx="400" cy="300" r="120" fill="none" stroke="#38BDF8" stroke-width="1.5"/><circle cx="400" cy="300" r="60" fill="#00E5FF" fill-opacity="0.25"/><text x="400" y="550" fill="#E2F1FF" font-family="monospace" font-size="16" text-anchor="middle" letter-spacing="2">${prompt.slice(0, 48).replace(/</g, "")}</text></svg>`;
@@ -1636,7 +1993,7 @@ export class ToolExecutor {
               image_url: fallbackDataUrl,
               prompt,
               aspect_ratio: aspectRatio,
-              model: apiKey ? "gemini-3.1-flash-lite-image" : "procedural-synth",
+              model: "procedural-synth",
             },
           };
         }

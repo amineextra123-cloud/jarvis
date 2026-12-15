@@ -12,6 +12,9 @@ import type {
   McpServerConfig,
   MemoryItem,
   ProjectSummarySnapshot,
+  SocialMessageRecord,
+  SocialPlatformId,
+  SocialResponderConfig,
 } from "../src/types/jarvis.ts";
 
 function resolveWritableDataDir(): string {
@@ -90,6 +93,7 @@ export const DEFAULT_CONFIG: JarvisConfig = {
   },
   vision: {
     enabled: false,
+    tracking_mode: "hands",
     camera_index: 0,
     target_fps: 30,
     min_detection_confidence: 0.65,
@@ -295,6 +299,71 @@ export const DEFAULT_CONFIG: JarvisConfig = {
     license: "MIT",
     device_edition: "auto",
   },
+  social_responder: {
+    global_enabled: true,
+    use_ai_smart_reply: true,
+    use_live_memory: true,
+    auto_learn_from_messages: true,
+    signature: "— Sent via JARVIS Auto-Responder",
+    channels: {
+      whatsapp: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Reply naturally using JARVIS live memory and mention availability clearly.",
+        tone_override: "friendly",
+        connected_handle: "+1 (WhatsApp Cloud / Desktop Bridge)",
+      },
+      discord: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Respond concisely to DMs & mentions with technical accuracy.",
+        tone_override: "default",
+        connected_handle: "JARVIS#5600",
+      },
+      telegram: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Acknowledge fast and summarize urgent items.",
+        tone_override: "brief",
+        connected_handle: "@jarvis_mark56_bot",
+      },
+      instagram: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Warm casual reply; defer scheduling questions politely.",
+        tone_override: "friendly",
+        connected_handle: "@jarvis.hud",
+      },
+      messenger: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Reply helpfully and remember contact details.",
+        tone_override: "friendly",
+        connected_handle: "Facebook Messenger",
+      },
+      x: {
+        enabled: false,
+        auto_reply: false,
+        rule: "Professional concise DM acknowledgement.",
+        tone_override: "professional",
+        connected_handle: "@jarvis_copilot",
+      },
+      slack: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Workspace status update & blocker triage.",
+        tone_override: "professional",
+        connected_handle: "#jarvis-ops",
+      },
+      sms: {
+        enabled: true,
+        auto_reply: true,
+        rule: "Short direct SMS auto-reply.",
+        tone_override: "brief",
+        connected_handle: "Android SMS Bridge",
+      },
+    },
+  },
 };
 
 function ensureDirectories() {
@@ -342,11 +411,29 @@ export function decryptVaultBlob(envelopeStr: string): string {
   return decrypted.toString("utf8");
 }
 
-function deepMergeConfig(base: JarvisConfig, patch: Record<string, unknown>): JarvisConfig {
+export function deepMergeConfig(base: JarvisConfig, patch: Record<string, unknown>): JarvisConfig {
   const clone = structuredClone(base) as unknown as Record<string, Record<string, unknown>>;
   for (const [section, value] of Object.entries(patch)) {
     if (section in clone && value && typeof value === "object" && !Array.isArray(value)) {
-      clone[section] = { ...clone[section], ...(value as Record<string, unknown>) };
+      if (section === "social_responder") {
+        const prevSocial = (clone.social_responder || {}) as Record<string, unknown>;
+        const nextSocial = value as Record<string, unknown>;
+        const prevChannels = (prevSocial.channels || {}) as Record<string, Record<string, unknown>>;
+        const nextChannels = (nextSocial.channels || {}) as Record<string, Record<string, unknown>>;
+        const mergedChannels: Record<string, Record<string, unknown>> = { ...prevChannels };
+        for (const [plat, chVal] of Object.entries(nextChannels)) {
+          if (chVal && typeof chVal === "object") {
+            mergedChannels[plat] = { ...(prevChannels[plat] || {}), ...chVal };
+          }
+        }
+        clone.social_responder = {
+          ...prevSocial,
+          ...nextSocial,
+          channels: mergedChannels,
+        };
+      } else {
+        clone[section] = { ...clone[section], ...(value as Record<string, unknown>) };
+      }
     }
   }
   return clone as unknown as JarvisConfig;
@@ -451,6 +538,20 @@ export class JarvisStorage {
         prompt_instructions TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS social_messages (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        sender TEXT NOT NULL,
+        sender_handle TEXT NOT NULL DEFAULT '',
+        conversation_hint TEXT NOT NULL DEFAULT '',
+        incoming_text TEXT NOT NULL,
+        reply_text TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'auto_replied',
+        memory_learned TEXT NOT NULL DEFAULT '',
+        model_used TEXT NOT NULL DEFAULT '',
+        timestamp TEXT NOT NULL
       );
     `);
   }
@@ -761,13 +862,84 @@ export class JarvisStorage {
       saved.push(this.remember("project", "active_focus", cleanProj, 8, "auto_memory"));
     }
 
+    const locationMatch = prompt.match(/\b(?:i live in|my city is|my location is|i am in|home is)\s+([A-Za-z0-9 ,.-]{2,60})/i);
+    if (locationMatch?.[1]) {
+      saved.push(this.remember("profile", "user_location", locationMatch[1].replace(/[.?!]+$/, "").trim(), 8, "auto_memory"));
+    }
+
+    const contactMatch = prompt.match(/\b(?:my friend|my boss|my brother|my sister|my wife|my husband|contact)\s+([A-Z][a-zA-Z0-9 _-]{1,36})\s+(?:is|at|on|prefers)\s+(.{3,90})/i);
+    if (contactMatch?.[1] && contactMatch?.[2]) {
+      const contactKey = `contact_${contactMatch[1].toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+      saved.push(this.remember("contacts", contactKey, `${contactMatch[1]}: ${contactMatch[2].trim()}`, 7, "auto_memory"));
+    }
+
     // Track meaningful substantive tasks/decisions (skip tiny greetings)
-    if (prompt.length >= 24 && assistantReply.trim().length >= 24) {
-      const snippetKey = `session_topic_${new Date().toISOString().slice(0, 13)}`;
+    if (prompt.length >= 18 && assistantReply.trim().length >= 18) {
+      const topicHash = crypto.createHash("sha1").update(prompt.toLowerCase().slice(0, 80)).digest("hex").slice(0, 6);
+      const snippetKey = `live_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "_")}_${topicHash}`;
       const summaryLine = `${prompt.slice(0, 120)} -> ${assistantReply.replace(/\s+/g, " ").slice(0, 160)} (${modelUsed || "jarvis"})`;
-      saved.push(this.remember("session_history", snippetKey, summaryLine, 5, "auto_memory"));
+      saved.push(this.remember("live_memory", snippetKey, summaryLine, 6, "auto_memory"));
     }
     return saved;
+  }
+
+  listSocialMessages(platform = "", limit = 60): SocialMessageRecord[] {
+    const cleanPlat = platform.trim().toLowerCase();
+    const rows = (
+      cleanPlat
+        ? this.db
+            .prepare("SELECT * FROM social_messages WHERE platform = ? ORDER BY timestamp DESC LIMIT ?")
+            .all(cleanPlat, limit)
+        : this.db
+            .prepare("SELECT * FROM social_messages ORDER BY timestamp DESC LIMIT ?")
+            .all(limit)
+    ) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      id: String(r.id),
+      platform: String(r.platform || "whatsapp") as SocialPlatformId,
+      sender: String(r.sender || "Contact"),
+      sender_handle: String(r.sender_handle || ""),
+      conversation_hint: String(r.conversation_hint || ""),
+      incoming_text: String(r.incoming_text || ""),
+      reply_text: String(r.reply_text || ""),
+      status: String(r.status || "auto_replied") as SocialMessageRecord["status"],
+      memory_learned: String(r.memory_learned || ""),
+      model_used: String(r.model_used || ""),
+      timestamp: String(r.timestamp),
+    }));
+  }
+
+  addSocialMessage(entry: Omit<SocialMessageRecord, "id" | "timestamp">): SocialMessageRecord {
+    const id = `soc-${crypto.randomUUID().slice(0, 10)}`;
+    const timestamp = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO social_messages (id, platform, sender, sender_handle, conversation_hint, incoming_text, reply_text, status, memory_learned, model_used, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        entry.platform,
+        entry.sender,
+        entry.sender_handle || "",
+        entry.conversation_hint || "",
+        entry.incoming_text,
+        entry.reply_text || "",
+        entry.status,
+        entry.memory_learned || "",
+        entry.model_used || "",
+        timestamp
+      );
+    return { id, timestamp, ...entry };
+  }
+
+  clearSocialMessages() {
+    this.db.prepare("DELETE FROM social_messages").run();
+  }
+
+  getSocialResponderConfig(): SocialResponderConfig {
+    const cfg = this.getConfig();
+    return (cfg.social_responder || DEFAULT_CONFIG.social_responder!) as SocialResponderConfig;
   }
 
   listPlugins(): InstalledPluginRecord[] {

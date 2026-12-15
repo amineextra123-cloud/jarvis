@@ -990,7 +990,7 @@ export class ContinuousAudioEngine {
       }
 
       if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-      const effectiveHold = Math.min(0.04, Math.max(holdThreshold, this.vadPeakRms * 0.22));
+      const effectiveHold = Math.min(0.05, Math.max(holdThreshold, this.ambientFloor * 1.45, this.vadPeakRms * 0.28));
       if (effectiveEnergy > effectiveHold) {
         this.vadLastVoiceAt = now;
       }
@@ -1356,7 +1356,7 @@ export class ContinuousAudioEngine {
 
     this.vadPcmChunks.push(pcm16);
     if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-    const effectiveHold = Math.min(0.04, Math.max(holdThreshold, this.vadPeakRms * 0.22));
+    const effectiveHold = Math.min(0.05, Math.max(holdThreshold, this.ambientFloor * 1.45, this.vadPeakRms * 0.28));
     if (effectiveEnergy > effectiveHold) {
       this.vadLastVoiceAt = now;
     }
@@ -2353,7 +2353,7 @@ function speakWithBrowserFallback(
             lastSynthCancelAt = Date.now();
             done(false);
           }
-        }, 1250);
+        }, 2400);
 
         const watchdogMs = Math.max(4500, Math.min(24000, Math.round((clean.length * 100) / Math.max(0.7, rate)) + 2000));
         activeSpeechWatchdog = setTimeout(() => done(started), watchdogMs);

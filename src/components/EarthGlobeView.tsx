@@ -30,6 +30,7 @@ import {
   getAltitudeKm,
   getZoomLayerLabel,
   latLonToVec3Tuple,
+  parseCoordinatesQuery,
   vec3ToLatLon,
   zoomDistToLeafletZoom,
   type GeoPlace,
@@ -45,6 +46,7 @@ interface EarthGlobeViewProps {
 
 type GlobeViewMode = "3d" | "2d";
 type TacticalMapStyle = "tactical" | "satellite" | "street" | "terrain";
+type CachedTileLayerStyle = TacticalMapStyle | "labels";
 
 interface ProjectedPlace {
   place: GeoPlace;
@@ -662,16 +664,17 @@ function createLeafletTacticalGridLayer(strokeHex: string): L.GridLayer {
   return new (Grid as unknown as new (opts?: L.GridLayerOptions) => L.GridLayer)({ zIndex: 1 });
 }
 
-const MAP_BROWSER_CACHE_NAME = "jarvis-satellite-map-v1";
+const MAP_BROWSER_CACHE_NAME = "jarvis-satellite-map-v2";
 
-const STYLE_ATTRIBUTIONS: Record<TacticalMapStyle, { attribution: string; maxZoom: number }> = {
-  tactical: { attribution: "JARVIS Offline Cache · Tactical", maxZoom: 16 },
-  satellite: { attribution: "JARVIS Offline Cache · Satellite Imagery", maxZoom: 18 },
-  street: { attribution: "JARVIS Offline Cache · Street Map", maxZoom: 18 },
-  terrain: { attribution: "JARVIS Offline Cache · Terrain Relief", maxZoom: 17 },
+const STYLE_ATTRIBUTIONS: Record<CachedTileLayerStyle, { attribution: string; maxZoom: number; zIndex: number }> = {
+  tactical: { attribution: "JARVIS Offline Cache · Tactical", maxZoom: 16, zIndex: 10 },
+  satellite: { attribution: "JARVIS Offline Cache · Satellite Imagery", maxZoom: 18, zIndex: 10 },
+  street: { attribution: "JARVIS Offline Cache · Street Map", maxZoom: 18, zIndex: 10 },
+  terrain: { attribution: "JARVIS Offline Cache · Terrain Relief", maxZoom: 17, zIndex: 10 },
+  labels: { attribution: "Streets & Cities", maxZoom: 18, zIndex: 45 },
 };
 
-function createOfflineCachedTileLayer(style: TacticalMapStyle): L.TileLayer {
+function createOfflineCachedTileLayer(style: CachedTileLayerStyle): L.TileLayer {
   const cfg = STYLE_ATTRIBUTIONS[style];
   const OfflineLayer = L.TileLayer.extend({
     createTile(coords: L.Coords, done: L.DoneCallback) {
@@ -747,6 +750,8 @@ function createOfflineCachedTileLayer(style: TacticalMapStyle): L.TileLayer {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
       minZoom: 1,
+      zIndex: cfg.zIndex,
+      ...(style === "labels" ? { pane: "overlayPane" } : {}),
     }
   );
 }
@@ -766,6 +771,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
 
   const [viewMode, setViewMode] = useState<GlobeViewMode>("3d");
   const [mapStyle, setMapStyle] = useState<TacticalMapStyle>("satellite");
+  const [showLabels, setShowLabels] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<GeoPlace[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -773,6 +779,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const [cacheStats, setCacheStats] = useState<{
     cachedTiles: number;
     satelliteTiles: number;
+    labelTiles?: number;
     totalBytes: number;
     globalBaseReady: boolean;
   } | null>(null);
@@ -781,6 +788,8 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const viewModeRef = useRef<GlobeViewMode>(viewMode);
   viewModeRef.current = viewMode;
   const lastFlyRequestedAtRef = useRef(0);
+  const entered2dAtRef = useRef(0);
+  const wheelOutAccumRef = useRef(0);
   const selectedPlaceRef = useRef(selectedPlace);
   selectedPlaceRef.current = selectedPlace;
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -805,12 +814,19 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
 
   const leafletMapRef = useRef<L.Map | null>(null);
   const leafletTileRef = useRef<L.TileLayer | null>(null);
+  const leafletLabelsRef = useRef<L.TileLayer | null>(null);
   const leafletMarkerRef = useRef<L.Marker | null>(null);
   const leafletRingRef = useRef<L.Circle | null>(null);
   const lastHandledFocusQueryRef = useRef<string>("");
 
   const isMonochrome = theme.id === "pure_black_and_white";
   const tacticalAccent = theme.accent;
+  const tacticalAccentRef = useRef(tacticalAccent);
+  tacticalAccentRef.current = tacticalAccent;
+  const mapStyleRef = useRef(mapStyle);
+  mapStyleRef.current = mapStyle;
+  const showLabelsRef = useRef(showLabels);
+  showLabelsRef.current = showLabels;
 
   const refreshCacheStatus = useCallback(async () => {
     try {
@@ -830,7 +846,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   }, []);
 
   const precacheRegionOffline = useCallback(
-    async (lat: number, lon: number, style: TacticalMapStyle, maxZoom = 11, radiusTiles = 2) => {
+    async (lat: number, lon: number, style: TacticalMapStyle, maxZoom = 12, radiusTiles = 2) => {
       setPrecachingArea(true);
       try {
         const resp = await fetch("/api/map/precache", {
@@ -844,6 +860,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
             maxZoom,
             radiusTiles,
             includeGlobalBase: true,
+            includeLabels: true,
           }),
         });
         if (resp.ok) {
@@ -851,6 +868,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
             stats?: {
               cachedTiles: number;
               satelliteTiles: number;
+              labelTiles?: number;
               totalBytes: number;
               globalBaseReady: boolean;
             };
@@ -891,6 +909,17 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     setViewMode("3d");
   }, []);
 
+  const isLeafletMapReady = useCallback((map: L.Map | null): map is L.Map => {
+    if (!map) return false;
+    try {
+      const internal = map as unknown as { _mapPane?: HTMLElement; _loaded?: boolean };
+      const container = map.getContainer();
+      return Boolean(internal._mapPane && container && container.isConnected);
+    } catch {
+      return false;
+    }
+  }, []);
+
   const syncLeafletToPlace = useCallback(
     (place: GeoPlace, zoomOverride?: number) => {
       const map = leafletMapRef.current;
@@ -904,10 +933,10 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
           ? 11
           : 13);
 
-      if (leafletMarkerRef.current) {
+      if (leafletMarkerRef.current && isLeafletMapReady(map)) {
         leafletMarkerRef.current.setLatLng([place.lat, place.lon]);
       }
-      if (leafletRingRef.current) {
+      if (leafletRingRef.current && isLeafletMapReady(map)) {
         leafletRingRef.current.setLatLng([place.lat, place.lon]);
         leafletRingRef.current.setStyle({ color: tacticalAccent, fillColor: tacticalAccent });
         leafletRingRef.current.setRadius(
@@ -920,11 +949,16 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
             : 1500
         );
       }
-      if (map) {
-        map.flyTo([place.lat, place.lon], z, { duration: 0.55 });
+      if (isLeafletMapReady(map)) {
+        try {
+          map.stop();
+          map.setView([place.lat, place.lon], z, { animate: false });
+        } catch {
+          // Ignore transient unmount races
+        }
       }
     },
-    [tacticalAccent]
+    [isLeafletMapReady, tacticalAccent]
   );
 
   const placeBeaconOnGlobe = useCallback((lat: number, lon: number) => {
@@ -1025,6 +1059,11 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     [flyToPlace, placeBeaconOnGlobe]
   );
 
+  const refreshCacheStatusRef = useRef(refreshCacheStatus);
+  refreshCacheStatusRef.current = refreshCacheStatus;
+  const reverseLookupCoordsRef = useRef(reverseLookupCoords);
+  reverseLookupCoordsRef.current = reverseLookupCoords;
+
   const runLocationSearch = useCallback(
     async (rawQuery: string, autoFocusFirst = true) => {
       const q = rawQuery.trim();
@@ -1033,6 +1072,27 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         setSearchOpen(false);
         return;
       }
+
+      const parsedCoords = parseCoordinatesQuery(q);
+      if (parsedCoords) {
+        const coordPlace: GeoPlace = {
+          id: `coord-${parsedCoords.lat.toFixed(4)}-${parsedCoords.lon.toFixed(4)}`,
+          name: parsedCoords.label,
+          displayName: `Coordinates ${parsedCoords.label}`,
+          tier: "city",
+          lat: parsedCoords.lat,
+          lon: parsedCoords.lon,
+          region: "Resolving street & city...",
+        };
+        setSearchResults([coordPlace]);
+        setSearchOpen(false);
+        if (autoFocusFirst) {
+          flyToPlace(coordPlace, { openMap: true, leafletZoom: 14 });
+          void reverseLookupCoords(parsedCoords.lat, parsedCoords.lon, false, true);
+        }
+        return;
+      }
+
       setSearchBusy(true);
 
       const ql = q.toLowerCase();
@@ -1065,7 +1125,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         setSearchOpen(merged.length > 0);
       }
     },
-    [flyToPlace]
+    [flyToPlace, reverseLookupCoords]
   );
 
   useEffect(() => {
@@ -1136,11 +1196,31 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
 
   // Full-Screen Interactive Offline-Cached Satellite / Tactical Map
   useEffect(() => {
+    const destroyMapSafely = (targetMap: L.Map | null) => {
+      if (!targetMap) return;
+      try {
+        targetMap.stop();
+      } catch {
+        // ignore
+      }
+      try {
+        targetMap.off();
+      } catch {
+        // ignore
+      }
+      try {
+        targetMap.remove();
+      } catch {
+        // ignore
+      }
+    };
+
     if (viewMode === "3d") {
       if (leafletMapRef.current) {
-        leafletMapRef.current.remove();
+        destroyMapSafely(leafletMapRef.current);
         leafletMapRef.current = null;
         leafletTileRef.current = null;
+        leafletLabelsRef.current = null;
         leafletMarkerRef.current = null;
         leafletRingRef.current = null;
       }
@@ -1150,23 +1230,40 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     const container = leafletContainerRef.current;
     if (!container) return;
 
+    let disposed = false;
+    let returnOrbitTimer: number | null = null;
+    entered2dAtRef.current = Date.now();
+    wheelOutAccumRef.current = 0;
+
     const targetPlace = selectedPlaceRef.current;
+    const accent = tacticalAccentRef.current;
+    const initialZoom = Math.max(4, zoomDistToLeafletZoom(zoomDistRef.current));
     const map = L.map(container, {
       center: [targetPlace.lat, targetPlace.lon],
-      zoom: Math.max(4, zoomDistToLeafletZoom(zoomDistRef.current)),
-      minZoom: 2,
+      zoom: initialZoom,
+      minZoom: 3,
       maxZoom: 18,
       zoomControl: false,
       attributionControl: true,
+      // Disable CSS zoom transition timers to prevent _onZoomTransitionEnd firing after pane unmount
+      zoomAnimation: false,
+      markerZoomAnimation: false,
     });
     leafletMapRef.current = map;
 
-    const gridFallback = createLeafletTacticalGridLayer(tacticalAccent);
+    const gridFallback = createLeafletTacticalGridLayer(accent);
     gridFallback.addTo(map);
 
-    const tileLayer = createOfflineCachedTileLayer(mapStyle);
+    const activeStyle = mapStyleRef.current;
+    const tileLayer = createOfflineCachedTileLayer(activeStyle);
     tileLayer.addTo(map);
     leafletTileRef.current = tileLayer;
+
+    if (showLabelsRef.current && activeStyle !== "street") {
+      const labelsLayer = createOfflineCachedTileLayer("labels");
+      labelsLayer.addTo(map);
+      leafletLabelsRef.current = labelsLayer;
+    }
 
     const ring = L.circle([targetPlace.lat, targetPlace.lon], {
       radius:
@@ -1177,16 +1274,16 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
           : targetPlace.tier === "city"
           ? 3500
           : 1500,
-      color: tacticalAccent,
+      color: accent,
       weight: 1.5,
-      fillColor: tacticalAccent,
+      fillColor: accent,
       fillOpacity: 0.12,
     }).addTo(map);
     leafletRingRef.current = ring;
 
     const pinIcon = L.divIcon({
       className: "jarvis-tactical-pin",
-      html: `<div style="width:18px;height:18px;border-radius:9999px;border:2px solid ${tacticalAccent};background:rgba(0,0,0,0.88);display:flex;align-items:center;justify-content:center;"><div style="width:6px;height:6px;border-radius:9999px;background:${tacticalAccent};"></div></div>`,
+      html: `<div style="width:18px;height:18px;border-radius:9999px;border:2px solid ${accent};background:rgba(0,0,0,0.88);display:flex;align-items:center;justify-content:center;"><div style="width:6px;height:6px;border-radius:9999px;background:${accent};"></div></div>`,
       iconSize: [18, 18],
       iconAnchor: [9, 9],
     });
@@ -1194,45 +1291,124 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     leafletMarkerRef.current = marker;
 
     map.on("click", (ev: L.LeafletMouseEvent) => {
-      void reverseLookupCoords(ev.latlng.lat, ev.latlng.lng, true, true);
+      if (disposed) return;
+      void reverseLookupCoordsRef.current(ev.latlng.lat, ev.latlng.lng, true, true);
     });
 
     map.on("zoomend", () => {
-      void refreshCacheStatus();
+      if (disposed || !isLeafletMapReady(map)) return;
+      void refreshCacheStatusRef.current();
+      const elapsed = Date.now() - entered2dAtRef.current;
+      if (elapsed > 750 && map.getZoom() <= 3 && returnOrbitTimer === null) {
+        returnOrbitTimer = window.setTimeout(() => {
+          returnOrbitTimer = null;
+          if (!disposed) returnTo3dOrbit();
+        }, 0);
+      }
     });
 
+    const handleWheelReturnToOrbit = (ev: WheelEvent) => {
+      if (disposed || !isLeafletMapReady(map)) return;
+      const elapsed = Date.now() - entered2dAtRef.current;
+      if (elapsed <= 750) return;
+      if (ev.deltaY > 0 && map.getZoom() <= 4) {
+        wheelOutAccumRef.current += ev.deltaY;
+        if (map.getZoom() <= 3 && wheelOutAccumRef.current >= 70) {
+          wheelOutAccumRef.current = 0;
+          if (returnOrbitTimer === null) {
+            returnOrbitTimer = window.setTimeout(() => {
+              returnOrbitTimer = null;
+              if (!disposed) returnTo3dOrbit();
+            }, 0);
+          }
+        }
+      } else {
+        wheelOutAccumRef.current = 0;
+      }
+    };
+    container.addEventListener("wheel", handleWheelReturnToOrbit, { passive: true });
+
     const ro = new ResizeObserver(() => {
-      map.invalidateSize({ animate: false });
+      if (
+        disposed ||
+        !container.isConnected ||
+        container.clientWidth === 0 ||
+        container.clientHeight === 0 ||
+        !isLeafletMapReady(map)
+      ) {
+        return;
+      }
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // ignore resize race
+      }
     });
     ro.observe(container);
 
     const initTimer = window.setTimeout(() => {
-      map.invalidateSize({ animate: false });
+      if (
+        disposed ||
+        !container.isConnected ||
+        container.clientWidth === 0 ||
+        container.clientHeight === 0 ||
+        !isLeafletMapReady(map)
+      ) {
+        return;
+      }
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // ignore timer race
+      }
     }, 80);
 
     return () => {
+      disposed = true;
+      if (returnOrbitTimer !== null) window.clearTimeout(returnOrbitTimer);
       window.clearTimeout(initTimer);
+      container.removeEventListener("wheel", handleWheelReturnToOrbit);
       ro.disconnect();
-      map.remove();
-      leafletMapRef.current = null;
-      leafletTileRef.current = null;
-      leafletMarkerRef.current = null;
-      leafletRingRef.current = null;
+      destroyMapSafely(map);
+      if (leafletMapRef.current === map) {
+        leafletMapRef.current = null;
+        leafletTileRef.current = null;
+        leafletLabelsRef.current = null;
+        leafletMarkerRef.current = null;
+        leafletRingRef.current = null;
+      }
     };
-  }, [viewMode, tacticalAccent]);
+  }, [viewMode, isLeafletMapReady, returnTo3dOrbit]);
 
-  // Swap Leaflet cached tile layer when user changes layer style
+  // Swap Leaflet cached tile layer and labels overlay dynamically
   useEffect(() => {
     const map = leafletMapRef.current;
-    if (!map) return;
+    if (!isLeafletMapReady(map)) return;
     if (leafletTileRef.current) {
       map.removeLayer(leafletTileRef.current);
       leafletTileRef.current = null;
     }
+    if (leafletLabelsRef.current) {
+      map.removeLayer(leafletLabelsRef.current);
+      leafletLabelsRef.current = null;
+    }
     const nextLayer = createOfflineCachedTileLayer(mapStyle);
     nextLayer.addTo(map);
     leafletTileRef.current = nextLayer;
-  }, [mapStyle]);
+
+    if (showLabels && mapStyle !== "street") {
+      const nextLabels = createOfflineCachedTileLayer("labels");
+      nextLabels.addTo(map);
+      leafletLabelsRef.current = nextLabels;
+    }
+  }, [mapStyle, showLabels, isLeafletMapReady]);
+
+  // Update active marker/ring color cleanly without tearing down the map instance
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!isLeafletMapReady(map)) return;
+    leafletRingRef.current?.setStyle({ color: tacticalAccent, fillColor: tacticalAccent });
+  }, [tacticalAccent, isLeafletMapReady]);
 
   // 3D Orbital Earth Scene Setup
   useEffect(() => {
@@ -1758,8 +1934,8 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     const next = Math.max(MIN_ZOOM_DIST, Math.min(MAX_ZOOM_DIST, cam.position.length() * factor));
     setZoomDist(next);
     cam.position.setLength(next);
-    if (leafletMapRef.current) {
-      leafletMapRef.current.setZoom(zoomDistToLeafletZoom(next));
+    if (isLeafletMapReady(leafletMapRef.current)) {
+      leafletMapRef.current.setZoom(zoomDistToLeafletZoom(next), { animate: false });
     }
   };
 
@@ -1839,8 +2015,8 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                 if (searchResults.length > 1) setSearchOpen(true);
               }}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Locate city, street, country..."
-              aria-label="Locate any place on Earth"
+              placeholder="City, street, country, or lat, lon (33.57, -7.59)"
+              aria-label="Locate any place or coordinates on Earth"
               className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
             />
             {searchBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-200" />}
@@ -2103,9 +2279,9 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                   const lat = center?.lat ?? selectedPlace.lat;
                   const lon = center?.lng ?? selectedPlace.lon;
                   const curZ = leafletMapRef.current?.getZoom() ?? 10;
-                  void precacheRegionOffline(lat, lon, mapStyle, Math.max(11, Math.min(14, curZ + 2)), 2);
+                  void precacheRegionOffline(lat, lon, mapStyle, Math.max(12, Math.min(14, curZ + 2)), 2);
                 }}
-                title="Pre-download surrounding high-zoom satellite tiles into local offline cache"
+                title="Pre-download surrounding satellite + street/city label tiles into local offline cache"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono hover:brightness-110 disabled:opacity-60"
                 style={{
                   backgroundColor: "rgba(6, 6, 8, 0.94)",
@@ -2128,7 +2304,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               </button>
             </div>
 
-            {/* Map Layer Switcher: SATELLITE / TACTICAL / STREET / TERRAIN */}
+            {/* Map Layer Switcher: SATELLITE / TACTICAL / STREET / TERRAIN + LABELS */}
             <div
               className="absolute top-3 right-3 z-[450] inline-flex items-center gap-1 rounded-lg border p-0.5"
               style={{ backgroundColor: "rgba(6, 6, 8, 0.94)", borderColor: theme.borderStrong }}
@@ -2151,6 +2327,18 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setShowLabels((v) => !v)}
+                title="Toggle Street & City Name Labels Overlay"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-mono uppercase transition-colors border-l border-white/10 ml-0.5"
+                style={{
+                  backgroundColor: showLabels ? theme.accentSoft : "transparent",
+                  color: showLabels ? theme.accent : "#71717A",
+                }}
+              >
+                <span>LABELS</span>
+              </button>
             </div>
 
             {/* Active Target Region Card */}
@@ -2174,7 +2362,11 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               <button
                 type="button"
                 aria-label="Zoom In Tactical Map"
-                onClick={() => leafletMapRef.current?.zoomIn()}
+                onClick={() => {
+                  if (isLeafletMapReady(leafletMapRef.current)) {
+                    leafletMapRef.current.zoomIn(1, { animate: false });
+                  }
+                }}
                 className="w-8 h-8 rounded-lg border bg-black/85 flex items-center justify-center text-zinc-200 hover:text-white"
                 style={{ borderColor: theme.border }}
               >
@@ -2185,10 +2377,11 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                 aria-label="Zoom Out Tactical Map"
                 onClick={() => {
                   const m = leafletMapRef.current;
-                  if (m && m.getZoom() <= 3) {
+                  if (!isLeafletMapReady(m)) return;
+                  if (m.getZoom() <= 4) {
                     returnTo3dOrbit();
                   } else {
-                    m?.zoomOut();
+                    m.zoomOut(1, { animate: false });
                   }
                 }}
                 className="w-8 h-8 rounded-lg border bg-black/85 flex items-center justify-center text-zinc-200 hover:text-white"

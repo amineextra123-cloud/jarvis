@@ -6,12 +6,15 @@ import {
   Download,
   Gamepad2,
   Languages,
+  MessageSquare,
   Package,
   PhoneCall,
   RefreshCw,
+  Send,
   ShieldCheck,
   Smartphone,
   Terminal,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { playVoiceChangerTestSound, speakJarvisReply } from "../lib/audioEngine";
@@ -23,6 +26,9 @@ import type {
   GameOptimizationProfile,
   JarvisConfig,
   OsNotificationItem,
+  SocialMessageRecord,
+  SocialPlatformId,
+  SocialResponderConfig,
   VoiceChangerPreset,
 } from "../types/jarvis";
 
@@ -111,6 +117,17 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
   const [buildingAndroidApk, setBuildingAndroidApk] = useState(false);
   const [androidBridgeStatus, setAndroidBridgeStatus] = useState<Record<string, boolean> | null>(null);
 
+  // Social Media Auto-Responder state (WhatsApp, Discord, Telegram, Instagram, Messenger, Slack, X, SMS)
+  const [socialConfig, setSocialConfig] = useState<SocialResponderConfig | null>(
+    config.social_responder || null
+  );
+  const [socialMessages, setSocialMessages] = useState<SocialMessageRecord[]>([]);
+  const [testPlatform, setTestPlatform] = useState<SocialPlatformId>("whatsapp");
+  const [testSender, setTestSender] = useState("Alex");
+  const [testText, setTestText] = useState("Hey, are you free for the sprint call in 10 minutes?");
+  const [sendingSocialTest, setSendingSocialTest] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
+
   const refreshAndroidBridge = useCallback(() => {
     try {
       const bridge = (window as unknown as { JarvisAndroid?: AndroidNativeBridge }).JarvisAndroid;
@@ -124,7 +141,7 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
 
   const loadAll = useCallback(async () => {
     try {
-      const [evR, notifR, depR, gameR, pkgR, winR, apkR] = await Promise.all([
+      const [evR, notifR, depR, gameR, pkgR, winR, apkR, socR] = await Promise.all([
         fetch("/api/apps/events"),
         fetch("/api/notifications"),
         fetch("/api/dependencies/status"),
@@ -132,6 +149,7 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
         fetch("/api/packaging/appimage/info"),
         fetch("/api/packaging/windows/info"),
         fetch("/api/packaging/android/info"),
+        fetch("/api/social/messages"),
       ]);
       const evD = await evR.json();
       setAppEvents(evD.events || []);
@@ -150,6 +168,11 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
       setAppImageInfo(await pkgR.json());
       setWinBundleInfo(await winR.json());
       setAndroidApkInfo(await apkR.json());
+
+      const socD = await socR.json();
+      if (socD.config) setSocialConfig(socD.config);
+      if (Array.isArray(socD.messages)) setSocialMessages(socD.messages);
+
       refreshAndroidBridge();
     } catch {
       // ignore transient poll
@@ -159,6 +182,50 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (config.social_responder) {
+      setSocialConfig(config.social_responder);
+    }
+  }, [config.social_responder]);
+
+  const updateSocialConfig = async (patch: Partial<SocialResponderConfig>) => {
+    const resp = await fetch("/api/social/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { config?: SocialResponderConfig };
+      if (data.config) {
+        setSocialConfig(data.config);
+        void onUpdateConfig({ social_responder: data.config });
+      }
+    }
+  };
+
+  const handleSimulateSocialIncoming = async () => {
+    if (!testText.trim()) return;
+    setSendingSocialTest(true);
+    try {
+      const resp = await fetch("/api/social/incoming", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: testPlatform,
+          sender: testSender.trim() || "Contact",
+          incoming_text: testText.trim(),
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { messages?: SocialMessageRecord[] };
+        if (Array.isArray(data.messages)) setSocialMessages(data.messages);
+        setTestText("");
+      }
+    } finally {
+      setSendingSocialTest(false);
+    }
+  };
 
   const handleTranslate = async () => {
     const resp = await fetch("/api/translate", {
@@ -329,6 +396,229 @@ export function OsAssistantView({ config, accentColor, onUpdateConfig }: OsAssis
             ))}
           </div>
         </div>
+      </div>
+
+      {/* 1B. Multi-Platform Social Media AI Auto-Responder (WhatsApp, Discord, Telegram, Instagram, Messenger, Slack, X, SMS) */}
+      <div
+        data-setting-id="os-social-responder"
+        data-testid="social-auto-responder-card"
+        className="rounded-lg border border-white/10 bg-black/30 p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+              <MessageSquare className="w-4 h-4" style={{ color: accentColor }} />
+              Social Media Auto-Responder (WhatsApp, Discord, All Platforms)
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Automatically replies to incoming social &amp; phone messages using Live SQLite Memory context and your configured rules.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={Boolean(socialConfig?.global_enabled)}
+                onChange={(e) => void updateSocialConfig({ global_enabled: e.target.checked })}
+                style={{ accentColor }}
+              />
+              Master Auto-Reply
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={socialConfig?.use_ai_smart_reply !== false}
+                onChange={(e) => void updateSocialConfig({ use_ai_smart_reply: e.target.checked })}
+                style={{ accentColor }}
+              />
+              AI Smart Reply
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={socialConfig?.use_live_memory !== false}
+                onChange={(e) => void updateSocialConfig({ use_live_memory: e.target.checked })}
+                style={{ accentColor }}
+              />
+              Use Live Memory
+            </label>
+          </div>
+        </div>
+
+        {/* Platform Channel Matrix */}
+        {socialConfig?.channels && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            {(
+              [
+                { id: "whatsapp", label: "WhatsApp" },
+                { id: "discord", label: "Discord" },
+                { id: "telegram", label: "Telegram" },
+                { id: "instagram", label: "Instagram" },
+                { id: "messenger", label: "Messenger" },
+                { id: "slack", label: "Slack" },
+                { id: "x", label: "X / Twitter" },
+                { id: "sms", label: "Phone SMS" },
+              ] as Array<{ id: SocialPlatformId; label: string }>
+            ).map((plat) => {
+              const ch = socialConfig.channels[plat.id];
+              if (!ch) return null;
+              const webhookPath = `/api/social/webhook/${plat.id}`;
+              return (
+                <div
+                  key={plat.id}
+                  data-testid={`social-channel-${plat.id}`}
+                  className="rounded-lg border p-2.5 space-y-1.5"
+                  style={{
+                    borderColor: ch.enabled && ch.auto_reply ? `${accentColor}66` : "rgba(255,255,255,0.1)",
+                    backgroundColor: ch.enabled ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.28)",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-100">{plat.label}</span>
+                    <input
+                      type="checkbox"
+                      aria-label={`Enable ${plat.label} auto reply`}
+                      checked={Boolean(ch.enabled && ch.auto_reply)}
+                      onChange={(e) =>
+                        void updateSocialConfig({
+                          channels: {
+                            ...socialConfig.channels,
+                            [plat.id]: {
+                              ...ch,
+                              enabled: e.target.checked,
+                              auto_reply: e.target.checked,
+                            },
+                          },
+                        })
+                      }
+                      style={{ accentColor }}
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={ch.rule}
+                    aria-label={`${plat.label} reply rule`}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSocialConfig({
+                        ...socialConfig,
+                        channels: {
+                          ...socialConfig.channels,
+                          [plat.id]: { ...ch, rule: val },
+                        },
+                      });
+                    }}
+                    onBlur={(e) =>
+                      void updateSocialConfig({
+                        channels: {
+                          ...socialConfig.channels,
+                          [plat.id]: { ...ch, rule: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full bg-black/50 border border-white/10 rounded px-2 py-1 text-[10px] text-slate-300"
+                  />
+                  <div className="flex items-center justify-between text-[9px] font-mono text-slate-400">
+                    <span>{ch.tone_override || "default"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fullUrl = `${window.location.origin}${webhookPath}`;
+                        void navigator.clipboard?.writeText(fullUrl);
+                        setCopiedWebhook(plat.id);
+                        setTimeout(() => setCopiedWebhook(null), 1500);
+                      }}
+                      className="hover:underline"
+                      style={{ color: accentColor }}
+                    >
+                      {copiedWebhook === plat.id ? "Copied Webhook" : "Copy Webhook"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Incoming Social Message Tester & Live Transcript */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center pt-1">
+          <select
+            aria-label="Test social platform"
+            value={testPlatform}
+            onChange={(e) => setTestPlatform(e.target.value as SocialPlatformId)}
+            className="md:col-span-2 bg-black/60 border border-white/15 rounded px-2 py-1.5 text-xs text-slate-100"
+          >
+            <option value="whatsapp">WhatsApp</option>
+            <option value="discord">Discord</option>
+            <option value="telegram">Telegram</option>
+            <option value="instagram">Instagram</option>
+            <option value="messenger">Messenger</option>
+            <option value="slack">Slack</option>
+            <option value="x">X / Twitter</option>
+            <option value="sms">Phone SMS</option>
+          </select>
+          <input
+            type="text"
+            value={testSender}
+            onChange={(e) => setTestSender(e.target.value)}
+            placeholder="Sender name"
+            className="md:col-span-2 bg-black/60 border border-white/15 rounded px-2.5 py-1.5 text-xs text-slate-100"
+          />
+          <input
+            type="text"
+            value={testText}
+            onChange={(e) => setTestText(e.target.value)}
+            placeholder="Incoming message to auto-answer..."
+            className="md:col-span-6 bg-black/60 border border-white/15 rounded px-2.5 py-1.5 text-xs text-slate-100"
+          />
+          <button
+            type="button"
+            data-testid="test-social-reply-btn"
+            disabled={sendingSocialTest}
+            onClick={() => void handleSimulateSocialIncoming()}
+            className="md:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded text-xs font-semibold text-slate-950"
+            style={{ backgroundColor: accentColor }}
+          >
+            <Send className="w-3 h-3" />
+            {sendingSocialTest ? "Replying..." : "Test Reply"}
+          </button>
+        </div>
+
+        {socialMessages.length > 0 && (
+          <div className="space-y-1.5 border-t border-white/10 pt-2">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <span>RECENT SOCIAL AUTO-REPLIES ({socialMessages.length})</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/social/messages", { method: "DELETE" });
+                  setSocialMessages([]);
+                }}
+                className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+              >
+                <Trash2 className="w-3 h-3" /> Clear Log
+              </button>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1 text-[10px] font-mono">
+              {socialMessages.slice(0, 8).map((msg) => (
+                <div key={msg.id} className="rounded border border-white/10 bg-black/45 p-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>
+                      <span className="uppercase font-bold" style={{ color: accentColor }}>
+                        [{msg.platform}]
+                      </span>{" "}
+                      {msg.sender}: {msg.incoming_text}
+                    </span>
+                    <span className="text-[9px] text-slate-500 shrink-0">{msg.status}</span>
+                  </div>
+                  {msg.reply_text && (
+                    <div className="text-emerald-300">Auto-Replied: {msg.reply_text}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 2. Google Translate + Moroccan Darija (الدارجة المغربية) */}

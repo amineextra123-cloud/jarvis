@@ -191,11 +191,11 @@ export class CognitiveRouterService {
       await Promise.any([
         fetch("https://generativelanguage.googleapis.com", {
           method: "HEAD",
-          signal: AbortSignal.timeout(2200),
+          signal: AbortSignal.timeout(1100),
         }),
         fetch("https://www.google.com/generate_204", {
           method: "HEAD",
-          signal: AbortSignal.timeout(2200),
+          signal: AbortSignal.timeout(1100),
         }),
       ]);
       return true;
@@ -488,6 +488,12 @@ export class CognitiveRouterService {
         if (fp.tool_name === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
         }
+        if (fp.tool_name === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene });
+        }
+        if (fp.tool_name === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        }
         if (
           fp.tool_name === "download_artifact" &&
           execRes.status === "ok" &&
@@ -651,16 +657,10 @@ export class CognitiveRouterService {
         );
       } else if (tier === "tier_2_cloud" && isValidCloudApiKey(process.env.GEMINI_API_KEY)) {
         const turnTools = allTools;
-        const isComplexDeepPrompt =
-          /\b(github|repo|repository|code|debug|fix|architect|refactor|read file|inspect|analyze)\b/i.test(
-            userPrompt
-          ) || /github\.com\//i.test(userPrompt);
         const rawPreferred = cfg.providers.gemini_model || "gemini-3.5-flash-lite";
-        const defaultFastFirst = isComplexDeepPrompt ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
+        const defaultFastFirst = "gemini-3.5-flash-lite";
         const preferredCloudModel =
-          rawPreferred === "gemini-3.1-flash-lite" || rawPreferred === "gemini-4-hydrogen"
-            ? defaultFastFirst
-            : rawPreferred;
+          rawPreferred === "gemini-3.1-flash-lite" ? defaultFastFirst : rawPreferred;
         const secondaryCloudModel =
           preferredCloudModel === "gemini-3.5-flash-lite" ? "gemini-4-hydrogen" : "gemini-3.5-flash-lite";
         const orderedBase = [preferredCloudModel, secondaryCloudModel];
@@ -837,8 +837,14 @@ export class CognitiveRouterService {
 
     const cleanedFinal = stripReasoningBlocks(fullText) || fullText.trim();
     this.storage.addMessage(conversationId, "assistant", cleanedFinal, activeModel, tier, recordedTools);
-    this.storage.autoExtractAndRemember(userPrompt, cleanedFinal, activeModel);
     emit({ type: "done", tier_used: tier, model_used: activeModel, routing_reason: decision.reason });
+    setImmediate(() => {
+      try {
+        this.storage.autoExtractAndRemember(userPrompt, cleanedFinal, activeModel);
+      } catch {
+        // non-fatal background memory extraction
+      }
+    });
   }
 
   private async runLocalTurn(
@@ -1186,6 +1192,10 @@ export class CognitiveRouterService {
             });
           }
         } else if (callName === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        } else if (callName === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene });
+        } else if (callName === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
         } else if (
           callName === "download_artifact" &&

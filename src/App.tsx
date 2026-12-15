@@ -119,6 +119,19 @@ export default function App() {
     active: boolean;
     gesture: string;
   } | null>(null);
+  const globalCursorRef = useRef<HTMLDivElement>(null);
+  const handCursorMetaRef = useRef<{ active: boolean; gesture: string; x: number; y: number }>({
+    active: false,
+    gesture: "none",
+    x: 0.5,
+    y: 0.5,
+  });
+  const lastRotUpdateRef = useRef<{ at: number; yaw: number; pitch: number; zoom: number }>({
+    at: 0,
+    yaw: 0,
+    pitch: 0,
+    zoom: 1,
+  });
   const [handRotationOffset, setHandRotationOffset] = useState({ yaw: 0, pitch: 0, zoom: 1 });
   const [handTrackingInline, setHandTrackingInline] = useState(false);
   const [globeFocusQuery, setGlobeFocusQuery] = useState<string>("");
@@ -431,6 +444,16 @@ export default function App() {
       cooldownTimerRef.current = null;
       setPostTtsCooldown(false);
     }, 220);
+  }, [speakingTts]);
+
+  useEffect(() => {
+    if (!speakingTts) return;
+    const watchdog = setTimeout(() => {
+      stopJarvisSpeech();
+      setSpeakingTts(false);
+      audioEngineRef.current?.setSpeakingTts(false);
+    }, 28_000);
+    return () => clearTimeout(watchdog);
   }, [speakingTts]);
 
   useEffect(() => {
@@ -888,6 +911,11 @@ export default function App() {
           confirmed,
         }),
       });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+        setStreamingText(`Connection notice (${resp.status}): ${errText}`);
+        return;
+      }
 
       const reader = resp.body?.getReader();
       const decoder = new TextDecoder();
@@ -916,6 +944,7 @@ export default function App() {
             label?: string;
             tool?: ToolExecutionRecord;
             blueprint?: HologramBlueprint;
+            scene?: unknown;
           };
 
           if (payload.type === "delta" && payload.text) {
@@ -946,6 +975,8 @@ export default function App() {
             });
           } else if (payload.type === "config_updated" && payload.config) {
             setConfig(payload.config);
+          } else if (payload.type === "studio_3d_updated") {
+            window.dispatchEvent(new CustomEvent("jarvis-studio-3d-updated", { detail: payload.scene }));
           } else if (payload.type === "download_action" && payload.url) {
             const anchor = document.createElement("a");
             anchor.href = payload.url;
@@ -1036,18 +1067,51 @@ export default function App() {
   const lastCursorClickAtRef = useRef(0);
 
   // Drive Hologram, Mouse Cursor & HUD actions from Hand Tracking Studio frames
+  // Uses direct DOM positioning + quantized rotation updates to eliminate per-frame React re-render lag
   const handleHandFrame = (frame: HandTrackingFrame, matchedRule: CustomGestureRule | null) => {
-    setHandCursor({
-      x: frame.cursorX,
-      y: frame.cursorY,
-      active: frame.detected,
-      gesture: frame.gesture,
-    });
+    const prevMeta = handCursorMetaRef.current;
+    prevMeta.x = frame.cursorX;
+    prevMeta.y = frame.cursorY;
+
+    const cursorEl = globalCursorRef.current;
+    if (cursorEl && frame.detected) {
+      cursorEl.style.left = `${frame.cursorX * 100}%`;
+      cursorEl.style.top = `${frame.cursorY * 100}%`;
+    }
+    window.dispatchEvent(
+      new CustomEvent("jarvis-hand-cursor", {
+        detail: { x: frame.cursorX, y: frame.cursorY, active: frame.detected },
+      })
+    );
+
+    if (prevMeta.active !== frame.detected || prevMeta.gesture !== frame.gesture) {
+      prevMeta.active = frame.detected;
+      prevMeta.gesture = frame.gesture;
+      setHandCursor({
+        x: frame.cursorX,
+        y: frame.cursorY,
+        active: frame.detected,
+        gesture: frame.gesture,
+      });
+    }
 
     const effectiveAction =
       matchedRule?.action ||
       (frame.detected && frame.gesture !== "none" ? config?.vision.gesture_bindings?.[frame.gesture] : undefined);
     if (!effectiveAction) return;
+
+    const pushQuantizedRotation = (nextYaw: number, nextPitch: number, nextZoom?: number) => {
+      const now = performance.now();
+      const prev = lastRotUpdateRef.current;
+      const targetZoom = nextZoom ?? prev.zoom;
+      const delta =
+        Math.abs(nextYaw - prev.yaw) +
+        Math.abs(nextPitch - prev.pitch) +
+        Math.abs(targetZoom - prev.zoom);
+      if (now - prev.at < 48 || delta < 0.035) return;
+      lastRotUpdateRef.current = { at: now, yaw: nextYaw, pitch: nextPitch, zoom: targetZoom };
+      setHandRotationOffset({ yaw: nextYaw, pitch: nextPitch, zoom: targetZoom });
+    };
 
     const dispatchDomClick = (buttonType: "left" | "right") => {
       const now = Date.now();
@@ -1081,11 +1145,7 @@ export default function App() {
     switch (effectiveAction) {
       case "cursor_move":
         if (config?.vision.hologram_control_enabled && hologramMode === "project") {
-          setHandRotationOffset((prev) => ({
-            ...prev,
-            yaw: (frame.cursorX - 0.5) * Math.PI * 0.9,
-            pitch: (frame.cursorY - 0.5) * 0.5,
-          }));
+          pushQuantizedRotation((frame.cursorX - 0.5) * Math.PI * 0.9, (frame.cursorY - 0.5) * 0.5);
         }
         break;
       case "left_click":
@@ -1127,7 +1187,10 @@ export default function App() {
       case "hologram_explode":
         if (!config?.vision.hologram_control_enabled) break;
         setHologramMode("project");
-        setExplodeFactor(Number(frame.spreadFactor.toFixed(2)));
+        setExplodeFactor((prev) => {
+          const next = Number(frame.spreadFactor.toFixed(2));
+          return Math.abs(prev - next) >= 0.03 ? next : prev;
+        });
         break;
       case "hologram_collapse":
         if (!config?.vision.hologram_control_enabled) break;
@@ -1141,22 +1204,20 @@ export default function App() {
         }
         if (!config?.vision.hologram_control_enabled) break;
         setExplodeFactor(0.25);
+        lastRotUpdateRef.current = { at: performance.now(), yaw: 0, pitch: 0, zoom: 1 };
         setHandRotationOffset({ yaw: 0, pitch: 0, zoom: 1 });
         break;
       case "hologram_zoom":
         if (!config?.vision.hologram_control_enabled) break;
-        setHandRotationOffset((prev) => ({
-          ...prev,
-          zoom: Math.max(0.55, Math.min(2.1, 0.65 + frame.spreadFactor * 1.1)),
-        }));
+        pushQuantizedRotation(
+          lastRotUpdateRef.current.yaw,
+          lastRotUpdateRef.current.pitch,
+          Math.max(0.55, Math.min(2.1, 0.65 + frame.spreadFactor * 1.1))
+        );
         break;
       case "hologram_rotate":
         if (!config?.vision.hologram_control_enabled) break;
-        setHandRotationOffset((prev) => ({
-          ...prev,
-          yaw: (frame.cursorX - 0.5) * Math.PI * 1.6,
-          pitch: (frame.cursorY - 0.5) * 0.9,
-        }));
+        pushQuantizedRotation((frame.cursorX - 0.5) * Math.PI * 1.6, (frame.cursorY - 0.5) * 0.9);
         break;
       case "hologram_select_part":
         if (!config?.vision.hologram_control_enabled) break;
@@ -1624,8 +1685,8 @@ export default function App() {
         style={{ backgroundColor: theme.bgPanel, borderColor: theme.border, color: theme.accent }}
       >
         <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap">
-          <button type="button" onClick={handleToggleMicMute} className="hover:underline">
-            [F4] {micMuted ? "Unmute" : "Mute"}
+          <button type="button" onClick={handleToggleMicMute} className="hover:underline" data-testid="footer-f4-mic-btn">
+            [F4] {micMuted ? "Unmute Mic" : "Mute Mic"}
           </button>
           <span className="opacity-40">·</span>
           <button type="button" onClick={handleToggleFullscreen} className="hover:underline">
@@ -1643,7 +1704,7 @@ export default function App() {
 
         <div className="hidden sm:flex items-center gap-3 text-[10px]" style={{ color: theme.textMuted }}>
           <span style={{ color: micMuted ? "#FB7185" : theme.accent }}>
-            {micMuted ? "MIC MUTED" : "MIC ALWAYS-ON"}
+            {micMuted ? "MIC MUTED · TTS ON" : "MIC ALWAYS-ON"}
           </span>
           <span>·</span>
           <span>{theme.name}</span>
@@ -1743,8 +1804,9 @@ export default function App() {
       {/* App-Wide Spatial Mouse Cursor Reticle when Hand Tracking is Active */}
       {handCursor?.active && !trayMinimized && (
         <div
+          ref={globalCursorRef}
           data-testid="global-spatial-cursor"
-          className="pointer-events-none fixed z-[90] -ml-3 -mt-3 w-6 h-6 rounded-full border-2 flex items-center justify-center shadow-lg transition-[left,top] duration-75"
+          className="pointer-events-none fixed z-[90] -ml-3 -mt-3 w-6 h-6 rounded-full border-2 flex items-center justify-center shadow-lg"
           style={{
             left: `${handCursor.x * 100}%`,
             top: `${handCursor.y * 100}%`,

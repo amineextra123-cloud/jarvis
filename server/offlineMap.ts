@@ -11,7 +11,7 @@ const countries50m = require("world-atlas/countries-50m.json") as Topology<{
   land: GeometryCollection;
 }>;
 
-export type MapTileStyle = "satellite" | "tactical" | "street" | "terrain";
+export type MapTileStyle = "satellite" | "labels" | "tactical" | "street" | "terrain";
 
 export interface OfflinePlaceRecord {
   id: string;
@@ -27,7 +27,7 @@ export const MAP_CACHE_ROOT = path.resolve(process.cwd(), ".jarvis-data", "map-c
 const GEOCODE_CACHE_PATH = path.join(MAP_CACHE_ROOT, "geocode-cache.json");
 const TILE_SIZE = 256;
 
-const VALID_STYLES = new Set<MapTileStyle>(["satellite", "tactical", "street", "terrain"]);
+const VALID_STYLES = new Set<MapTileStyle>(["satellite", "labels", "tactical", "street", "terrain"]);
 
 export function sanitizeMapStyle(raw: string): MapTileStyle {
   const s = String(raw || "").trim().toLowerCase() as MapTileStyle;
@@ -336,6 +336,7 @@ function drawTileLine(
       rgba[idx] = Math.round(rgba[idx] * (1 - alpha) + r * alpha);
       rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - alpha) + g * alpha);
       rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - alpha) + b * alpha);
+      rgba[idx + 3] = Math.max(rgba[idx + 3], Math.round(Math.min(1, alpha) * 255));
     }
     if (ix0 === ix1 && iy0 === iy1) break;
     const e2 = 2 * err;
@@ -362,6 +363,28 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
   const latMin = tileYToLat(clampY + 1, n);
 
   const vec = getVectorIndex();
+
+  if (style === "labels") {
+    const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+    const toPxOverlay = (lon: number, lat: number): [number, number] => [
+      (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
+      (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE,
+    ];
+    const padO = Math.max(1.5, (lonMax - lonMin) * 0.15);
+    const drawOverlaySegs = (segs: Array<[number, number, number, number]>, r: number, g: number, b: number, a: number) => {
+      for (const [lo0, la0, lo1, la1] of segs) {
+        if (Math.max(lo0, lo1) < lonMin - padO || Math.min(lo0, lo1) > lonMax + padO) continue;
+        if (Math.max(la0, la1) < latMin - padO || Math.min(la0, la1) > latMax + padO) continue;
+        const [x0, y0] = toPxOverlay(lo0, la0);
+        const [x1, y1] = toPxOverlay(lo1, la1);
+        drawTileLine(overlay, x0, y0, x1, y1, r, g, b, a);
+      }
+    };
+    drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
+    drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
+  }
+
   const tilePolys = vec.polygons.filter((p) => {
     if (p.maxLat < latMin || p.minLat > latMax) return false;
     if (p.maxLon >= lonMin && p.minLon <= lonMax) return true;
@@ -572,6 +595,8 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
 
 function getUpstreamTileUrl(style: MapTileStyle, z: number, x: number, y: number): string {
   switch (style) {
+    case "labels":
+      return `https://a.basemaps.cartocdn.com/rastertiles/dark_only_labels/${z}/${x}/${y}.png`;
     case "tactical":
       return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`;
     case "street":
@@ -660,6 +685,7 @@ export async function precacheSatelliteArea(opts: {
   maxZoom?: number;
   radiusTiles?: number;
   includeGlobalBase?: boolean;
+  includeLabels?: boolean;
   allowOnlineFetch: boolean;
 }): Promise<{
   totalTiles: number;
@@ -669,8 +695,9 @@ export async function precacheSatelliteArea(opts: {
 }> {
   const style = sanitizeMapStyle(opts.style || "satellite");
   const minZoom = Math.max(0, Math.min(16, opts.minZoom ?? 3));
-  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 11));
+  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 12));
   const radius = Math.max(0, Math.min(4, opts.radiusTiles ?? 2));
+  const includeLabels = opts.includeLabels ?? style !== "street";
 
   const coords: Array<{ z: number; x: number; y: number }> = [];
   const seen = new Set<string>();
@@ -706,6 +733,14 @@ export async function precacheSatelliteArea(opts: {
     }
   }
 
+  const tasks: Array<{ style: MapTileStyle; z: number; x: number; y: number }> = [];
+  for (const c of coords) {
+    tasks.push({ style, ...c });
+    if (includeLabels && style !== "labels") {
+      tasks.push({ style: "labels", ...c });
+    }
+  }
+
   let upstreamCached = 0;
   let diskHits = 0;
   let offlineSynthesized = 0;
@@ -713,10 +748,10 @@ export async function precacheSatelliteArea(opts: {
   const CONCURRENCY = opts.allowOnlineFetch ? 6 : 2;
   let cursor = 0;
   const worker = async () => {
-    while (cursor < coords.length) {
-      const item = coords[cursor++];
+    while (cursor < tasks.length) {
+      const item = tasks[cursor++];
       const res = await getOrRenderMapTile({
-        style,
+        style: item.style,
         z: item.z,
         x: item.x,
         y: item.y,
@@ -728,10 +763,10 @@ export async function precacheSatelliteArea(opts: {
       else offlineSynthesized += 1;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, coords.length)) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, tasks.length)) }, () => worker()));
 
   return {
-    totalTiles: coords.length,
+    totalTiles: tasks.length,
     upstreamCached,
     diskHits,
     offlineSynthesized,
@@ -742,22 +777,26 @@ export function getMapCacheStats(): {
   cacheDir: string;
   cachedTiles: number;
   satelliteTiles: number;
+  labelTiles: number;
   totalBytes: number;
   globalBaseReady: boolean;
 } {
   let cachedTiles = 0;
   let satelliteTiles = 0;
+  let labelTiles = 0;
   let totalBytes = 0;
 
-  const walk = (dir: string, isSat: boolean) => {
+  const walk = (dir: string, rootStyle: string) => {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
-        walk(full, isSat || ent.name === "satellite");
+        const nextStyle = rootStyle || ent.name;
+        walk(full, nextStyle);
       } else if (ent.isFile() && ent.name.endsWith(".png")) {
         cachedTiles += 1;
-        if (isSat) satelliteTiles += 1;
+        if (rootStyle === "satellite") satelliteTiles += 1;
+        else if (rootStyle === "labels") labelTiles += 1;
         try {
           totalBytes += fs.statSync(full).size;
         } catch {
@@ -767,12 +806,13 @@ export function getMapCacheStats(): {
     }
   };
 
-  walk(MAP_CACHE_ROOT, false);
+  walk(MAP_CACHE_ROOT, "");
   const globalBaseReady = fs.existsSync(path.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
   return {
     cacheDir: MAP_CACHE_ROOT,
     cachedTiles,
     satelliteTiles,
+    labelTiles,
     totalBytes,
     globalBaseReady,
   };

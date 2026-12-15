@@ -1,14 +1,27 @@
 import type { CustomGestureRule, GestureTriggerId } from "../types/jarvis";
 
+export type VisionTrackingMode = "hands" | "full_body";
+
 export interface HandLandmarkPoint {
   x: number; // normalized 0..1
   y: number; // normalized 0..1
   z: number;
 }
 
+export interface HandTrackingDetails {
+  extendedFingers?: [boolean, boolean, boolean, boolean, boolean]; // thumb, index, middle, ring, pinky
+  fingerCount?: number;
+  wristRollDeg?: number;
+  leftElbowDeg?: number;
+  rightElbowDeg?: number;
+  torsoLeanDeg?: number;
+  stanceSpan?: number;
+}
+
 export interface HandTrackingFrame {
   detected: boolean;
   engine: "mediapipe" | "optical_fallback" | "virtual_pad";
+  trackingMode?: VisionTrackingMode;
   handedness: "left" | "right" | "both";
   cursorX: number; // 0..1
   cursorY: number; // 0..1
@@ -18,6 +31,8 @@ export interface HandTrackingFrame {
   confidence: number;
   landmarks: HandLandmarkPoint[];
   secondHandLandmarks?: HandLandmarkPoint[];
+  bodyLandmarks?: HandLandmarkPoint[];
+  details?: HandTrackingDetails;
 }
 
 /**
@@ -91,10 +106,27 @@ export const HAND_SKELETON_CONNECTIONS: Array<[number, number]> = [
   [0, 17],
 ];
 
+// Standard 33-landmark MediaPipe Pose skeleton connections
+export const POSE_SKELETON_CONNECTIONS: Array<[number, number]> = [
+  // Head & Neck approximation
+  [0, 2], [0, 5], [2, 7], [5, 8], [9, 10],
+  // Torso
+  [11, 12], [11, 23], [12, 24], [23, 24],
+  // Left Arm & Hand
+  [11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19],
+  // Right Arm & Hand
+  [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],
+  // Left Leg
+  [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
+  // Right Leg
+  [24, 26], [26, 28], [28, 30], [28, 32], [30, 32],
+];
+
 export const PINCH_ON = 0.28;
 export const PINCH_OFF = 0.42;
 export const PINCH_LET_GO_MS = 70;
 export const LOST_KEEP_MS = 400;
+export const SECOND_HAND_KEEP_MS = 380;
 export const AIM_DEFAULT = { x: 0.42, y: 0.62 };
 
 export interface AimOffsetsMap {
@@ -239,7 +271,7 @@ export function classifyLandmarksGesture(
 
   if (secondHand && secondHand.length >= 21) {
     const handsApart = dist2D(landmarks[9], secondHand[9]);
-    const twoSpread = Math.max(0, Math.min(1, (handsApart - 0.14) / 0.55));
+    const twoSpread = Math.max(0, Math.min(1, (handsApart - 0.06) / 0.55));
     return {
       gesture: "two_hand_spread",
       pinchDistance: pinchDist,
@@ -247,7 +279,7 @@ export function classifyLandmarksGesture(
     };
   }
 
-  // Bone-extension check: tip clearly farther from wrist than its PIP joint (+0.18 * palmScale)
+  // Bone-extension check: tip clearly farther from wrist than its PIP joint
   const isFingerExtended = (pip: HandLandmarkPoint, tip: HandLandmarkPoint, minRatio: number) =>
     dist2D(tip, wrist) > dist2D(pip, wrist) + 0.16 * palmScale &&
     dist2D(tip, wrist) / palmScale > minRatio;
@@ -299,10 +331,145 @@ export function classifyLandmarksGesture(
 }
 
 /**
+ * Full-body MediaPipe Pose classifier (33 joints) mapping posture & arm motion
+ * onto HUD/hologram controls seamlessly alongside hand tracking.
+ */
+export function classifyPoseLandmarksGesture(poseLandmarks: HandLandmarkPoint[]): {
+  gesture: GestureTriggerId | "none";
+  cursorX: number;
+  cursorY: number;
+  spreadFactor: number;
+  pinchDistance: number;
+} {
+  if (poseLandmarks.length < 25) {
+    return { gesture: "none", cursorX: 0.5, cursorY: 0.5, spreadFactor: 0.5, pinchDistance: 0.7 };
+  }
+
+  const nose = poseLandmarks[0];
+  const lShoulder = poseLandmarks[11];
+  const rShoulder = poseLandmarks[12];
+  const lWrist = poseLandmarks[15];
+  const rWrist = poseLandmarks[16];
+  const lIndex = poseLandmarks[19] || lWrist;
+  const rIndex = poseLandmarks[20] || rWrist;
+
+  const shoulderSpan = Math.max(0.08, dist2D(lShoulder, rShoulder));
+  const wristDist = dist2D(lWrist, rWrist);
+  const spreadFactor = Math.max(0, Math.min(1, (wristDist / shoulderSpan - 0.55) / 2.2));
+
+  // Track higher active arm wrist for responsive spatial pointer
+  const activePoint = rWrist.y <= lWrist.y ? rIndex : lIndex;
+  const cursorX = Math.max(0.02, Math.min(0.98, activePoint.x));
+  const cursorY = Math.max(0.02, Math.min(0.98, activePoint.y));
+
+  const bothArmsRaised = lWrist.y < lShoulder.y - 0.05 && rWrist.y < rShoulder.y - 0.05;
+  const tPose =
+    Math.abs(lWrist.y - lShoulder.y) <= 0.08 &&
+    Math.abs(rWrist.y - rShoulder.y) <= 0.08 &&
+    wristDist > shoulderSpan * 2.05;
+
+  // Arms crossed / hands touching near chest -> collapse hologram
+  if (wristDist < shoulderSpan * 0.45 && lWrist.y < (poseLandmarks[23]?.y ?? 0.85)) {
+    return { gesture: "fist", cursorX, cursorY, spreadFactor: 0, pinchDistance: 0.85 };
+  }
+  // Wide horizontal T-pose -> reset hologram view
+  if (tPose) {
+    return { gesture: "open_palm", cursorX, cursorY, spreadFactor, pinchDistance: 0.72 };
+  }
+  // Both arms raised & spread wide above shoulders -> separate/explode 3D hologram
+  if (bothArmsRaised && wristDist > shoulderSpan * 1.45) {
+    return { gesture: "two_hand_spread", cursorX, cursorY, spreadFactor, pinchDistance: 0.68 };
+  }
+  // Single arm raised clearly above head -> pinch/select action
+  const singleHigh =
+    (rWrist.y < nose.y - 0.07 && lWrist.y > lShoulder.y) ||
+    (lWrist.y < nose.y - 0.07 && rWrist.y > rShoulder.y);
+  if (singleHigh) {
+    return { gesture: "pinch", cursorX, cursorY, spreadFactor, pinchDistance: 0.18 };
+  }
+
+  return { gesture: "index_point", cursorX, cursorY, spreadFactor, pinchDistance: 0.62 };
+}
+
+function jointAngleDeg(a: HandLandmarkPoint, b: HandLandmarkPoint, c: HandLandmarkPoint): number {
+  const abx = a.x - b.x;
+  const aby = a.y - b.y;
+  const cbx = c.x - b.x;
+  const cby = c.y - b.y;
+  const dot = abx * cbx + aby * cby;
+  const mag = Math.hypot(abx, aby) * Math.hypot(cbx, cby);
+  if (mag < 1e-5) return 180;
+  const cos = Math.max(-1, Math.min(1, dot / mag));
+  return Math.round((Math.acos(cos) * 180) / Math.PI);
+}
+
+export function computeHandTrackingDetails(landmarks: HandLandmarkPoint[]): HandTrackingDetails | undefined {
+  if (landmarks.length < 21) return undefined;
+  const wrist = landmarks[0];
+  const middleMcp = landmarks[9];
+  const palmScale = Math.max(0.05, dist2D(wrist, middleMcp));
+
+  const thumbExt = dist2D(landmarks[4], landmarks[17]) > dist2D(landmarks[3], landmarks[17]) + 0.08 * palmScale;
+  const indexExt = dist2D(landmarks[8], wrist) > dist2D(landmarks[6], wrist) + 0.14 * palmScale;
+  const middleExt = dist2D(landmarks[12], wrist) > dist2D(landmarks[10], wrist) + 0.14 * palmScale;
+  const ringExt = dist2D(landmarks[16], wrist) > dist2D(landmarks[14], wrist) + 0.12 * palmScale;
+  const pinkyExt = dist2D(landmarks[20], wrist) > dist2D(landmarks[18], wrist) + 0.1 * palmScale;
+
+  const extendedFingers: [boolean, boolean, boolean, boolean, boolean] = [
+    thumbExt,
+    indexExt,
+    middleExt,
+    ringExt,
+    pinkyExt,
+  ];
+  const fingerCount = extendedFingers.filter(Boolean).length;
+  const rollRad = Math.atan2(landmarks[17].y - landmarks[5].y, landmarks[17].x - landmarks[5].x);
+  const wristRollDeg = Math.round((rollRad * 180) / Math.PI);
+
+  return {
+    extendedFingers,
+    fingerCount,
+    wristRollDeg,
+  };
+}
+
+export function computePoseTrackingDetails(poseLandmarks: HandLandmarkPoint[]): HandTrackingDetails | undefined {
+  if (poseLandmarks.length < 25) return undefined;
+  const lShoulder = poseLandmarks[11];
+  const rShoulder = poseLandmarks[12];
+  const lElbow = poseLandmarks[13];
+  const rElbow = poseLandmarks[14];
+  const lWrist = poseLandmarks[15];
+  const rWrist = poseLandmarks[16];
+  const lHip = poseLandmarks[23];
+  const rHip = poseLandmarks[24];
+
+  const leftElbowDeg = jointAngleDeg(lShoulder, lElbow, lWrist);
+  const rightElbowDeg = jointAngleDeg(rShoulder, rElbow, rWrist);
+
+  const midShoulderX = (lShoulder.x + rShoulder.x) * 0.5;
+  const midShoulderY = (lShoulder.y + rShoulder.y) * 0.5;
+  const midHipX = (lHip.x + rHip.x) * 0.5;
+  const midHipY = (lHip.y + rHip.y) * 0.5;
+  const torsoLeanDeg = Math.round(
+    (Math.atan2(midShoulderX - midHipX, Math.max(0.05, midHipY - midShoulderY)) * 180) / Math.PI
+  );
+  const shoulderSpan = Math.max(0.06, dist2D(lShoulder, rShoulder));
+  const stanceSpan = Number((dist2D(lWrist, rWrist) / shoulderSpan).toFixed(2));
+
+  return {
+    leftElbowDeg,
+    rightElbowDeg,
+    torsoLeanDeg,
+    stanceSpan,
+  };
+}
+
+/**
  * Temporal gesture engine (ported from RustamovAkrom/JARVIS gesture_control.py):
  * - Detects deliberate 0.35s directional swipes (>= 0.22 normalized straight-line travel)
  * - Debounces pinch release using PINCH_LET_GO_MS (70ms) so micro-dropouts don't double-click
- * - Requires brief pose hold (~120ms) for static command poses before triggering
+ * - Requires brief pose hold (~110ms) for static command poses before triggering
  */
 export class GestureTemporalEngine {
   private trail: Array<{ x: number; y: number; t: number }> = [];
@@ -337,7 +504,6 @@ export class GestureTemporalEngine {
     cy: number,
     nowMs = performance.now()
   ): GestureTriggerId | "none" {
-    // 1. Update pinch hysteresis + release debounce
     if (rawGesture === "pinch" || (this.pinchDown && pinchDistance < PINCH_OFF)) {
       this.pinchDown = true;
       this.pinchReleaseAt = 0;
@@ -352,7 +518,6 @@ export class GestureTemporalEngine {
       this.pinchReleaseAt = 0;
     }
 
-    // 2. Track 0.35s trail for crisp swipes (only while hand is open/pointing, not mid-pinch)
     this.trail.push({ x: cx, y: cy, t: nowMs });
     while (this.trail.length > 0 && nowMs - this.trail[0].t > GestureTemporalEngine.SWIPE_WINDOW_MS) {
       this.trail.shift();
@@ -384,7 +549,6 @@ export class GestureTemporalEngine {
       }
     }
 
-    // 3. Continuous cursor / spread / pinch poses pass immediately; discrete poses stabilize briefly
     if (
       rawGesture === "index_point" ||
       rawGesture === "pinch" ||
@@ -448,6 +612,92 @@ export function buildSyntheticHandLandmarks(
   return pts;
 }
 
+export function buildSyntheticBodyLandmarks(
+  gesture: GestureTriggerId,
+  cx = 0.5,
+  cy = 0.45,
+  spread = 0.65
+): HandLandmarkPoint[] {
+  const pts: HandLandmarkPoint[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
+  const set = (idx: number, x: number, y: number) => {
+    pts[idx] = { x: Math.max(0.04, Math.min(0.96, x)), y: Math.max(0.04, Math.min(0.96, y)), z: 0 };
+  };
+
+  const bodyX = 0.5 + (cx - 0.5) * 0.3;
+  const shoulderW = 0.13;
+  const hipW = 0.095;
+
+  // Head
+  set(0, bodyX, 0.19);
+  set(2, bodyX - 0.02, 0.175);
+  set(5, bodyX + 0.02, 0.175);
+  set(7, bodyX - 0.04, 0.185);
+  set(8, bodyX + 0.04, 0.185);
+  set(9, bodyX - 0.015, 0.215);
+  set(10, bodyX + 0.015, 0.215);
+
+  // Shoulders & Hips
+  set(11, bodyX - shoulderW, 0.33);
+  set(12, bodyX + shoulderW, 0.33);
+  set(23, bodyX - hipW, 0.58);
+  set(24, bodyX + hipW, 0.58);
+
+  // Legs & Feet
+  set(25, bodyX - hipW * 1.05, 0.74);
+  set(26, bodyX + hipW * 1.05, 0.74);
+  set(27, bodyX - hipW * 1.1, 0.90);
+  set(28, bodyX + hipW * 1.1, 0.90);
+  set(29, bodyX - hipW * 1.15, 0.92);
+  set(30, bodyX + hipW * 1.15, 0.92);
+  set(31, bodyX - hipW * 0.9, 0.93);
+  set(32, bodyX + hipW * 0.9, 0.93);
+
+  // Arms positioned cleanly by virtual posture
+  let lElbow = { x: bodyX - shoulderW - 0.08, y: 0.43 };
+  let lWrist = { x: bodyX - shoulderW - 0.12, y: 0.50 };
+  let rElbow = { x: bodyX + shoulderW + 0.08, y: 0.43 };
+  let rWrist = { x: Math.max(0.05, Math.min(0.95, cx)), y: Math.max(0.05, Math.min(0.95, cy)) };
+
+  if (gesture === "two_hand_spread") {
+    const reach = 0.14 + spread * 0.18;
+    lElbow = { x: bodyX - shoulderW - reach * 0.55, y: 0.27 };
+    lWrist = { x: bodyX - shoulderW - reach, y: 0.21 };
+    rElbow = { x: bodyX + shoulderW + reach * 0.55, y: 0.27 };
+    rWrist = { x: bodyX + shoulderW + reach, y: 0.21 };
+  } else if (gesture === "fist") {
+    lElbow = { x: bodyX - shoulderW - 0.06, y: 0.44 };
+    lWrist = { x: bodyX + 0.02, y: 0.42 };
+    rElbow = { x: bodyX + shoulderW + 0.06, y: 0.44 };
+    rWrist = { x: bodyX - 0.02, y: 0.42 };
+  } else if (gesture === "open_palm") {
+    lElbow = { x: bodyX - shoulderW - 0.14, y: 0.33 };
+    lWrist = { x: bodyX - shoulderW - 0.26, y: 0.33 };
+    rElbow = { x: bodyX + shoulderW + 0.14, y: 0.33 };
+    rWrist = { x: bodyX + shoulderW + 0.26, y: 0.33 };
+  } else if (gesture === "pinch") {
+    lElbow = { x: bodyX - shoulderW - 0.04, y: 0.46 };
+    lWrist = { x: bodyX - shoulderW - 0.05, y: 0.57 };
+    rElbow = { x: bodyX + shoulderW + 0.08, y: 0.21 };
+    rWrist = { x: bodyX + shoulderW + 0.06, y: 0.09 };
+  } else {
+    rElbow = { x: (bodyX + shoulderW + rWrist.x) * 0.5, y: (0.33 + rWrist.y) * 0.5 + 0.04 };
+  }
+
+  set(13, lElbow.x, lElbow.y);
+  set(15, lWrist.x, lWrist.y);
+  set(17, lWrist.x - 0.015, lWrist.y + 0.02);
+  set(19, lWrist.x - 0.02, lWrist.y - 0.015);
+  set(21, lWrist.x + 0.01, lWrist.y - 0.01);
+
+  set(14, rElbow.x, rElbow.y);
+  set(16, rWrist.x, rWrist.y);
+  set(18, rWrist.x + 0.015, rWrist.y + 0.02);
+  set(20, rWrist.x + 0.02, rWrist.y - 0.015);
+  set(22, rWrist.x - 0.01, rWrist.y - 0.01);
+
+  return pts;
+}
+
 export function drawHandSkeletonOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -482,11 +732,95 @@ export function drawHandSkeletonOverlay(
     ctx.fill();
   }
 
-  if (label && landmarks[0]) {
+  const details = computeHandTrackingDetails(landmarks);
+
+  if ((label || details) && landmarks[0]) {
     ctx.shadowBlur = 0;
-    ctx.font = "600 11px JetBrains Mono, monospace";
+    ctx.font = "600 10px JetBrains Mono, monospace";
     ctx.fillStyle = accentColor;
-    ctx.fillText(label.toUpperCase(), landmarks[0].x * width - 28, Math.min(height - 10, landmarks[0].y * height + 18));
+    const summary = details
+      ? `${(label || "HAND").toUpperCase()} · ${details.fingerCount}/5 · ${details.wristRollDeg}°`
+      : (label || "").toUpperCase();
+    ctx.fillText(
+      summary,
+      Math.max(6, landmarks[0].x * width - 36),
+      Math.min(height - 8, landmarks[0].y * height + 18)
+    );
+  }
+  ctx.restore();
+}
+
+export function drawBodySkeletonOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  landmarks: HandLandmarkPoint[],
+  accentColor = "#00E5FF",
+  label?: string
+) {
+  if (landmarks.length < 25) return;
+  ctx.save();
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2.25;
+  ctx.shadowColor = accentColor;
+  ctx.shadowBlur = 8;
+
+  for (const [a, b] of POSE_SKELETON_CONNECTIONS) {
+    const pa = landmarks[a];
+    const pb = landmarks[b];
+    if (!pa || !pb) continue;
+    ctx.beginPath();
+    ctx.moveTo(pa.x * width, pa.y * height);
+    ctx.lineTo(pb.x * width, pb.y * height);
+    ctx.stroke();
+  }
+
+  // Head HUD ring around nose landmark
+  if (landmarks[0]) {
+    ctx.beginPath();
+    ctx.arc(landmarks[0].x * width, landmarks[0].y * height, Math.max(8, height * 0.045), 0, Math.PI * 2);
+    ctx.strokeStyle = `${accentColor}aa`;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < landmarks.length; i++) {
+    if (
+      i !== 0 &&
+      i !== 11 &&
+      i !== 12 &&
+      i !== 13 &&
+      i !== 14 &&
+      i !== 15 &&
+      i !== 16 &&
+      i !== 23 &&
+      i !== 24 &&
+      i !== 25 &&
+      i !== 26 &&
+      i !== 27 &&
+      i !== 28
+    ) {
+      continue;
+    }
+    const p = landmarks[i];
+    const isWrist = i === 15 || i === 16;
+    ctx.fillStyle = isWrist ? "#F59E0B" : "#E0F2FE";
+    ctx.beginPath();
+    ctx.arc(p.x * width, p.y * height, isWrist ? 5 : 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const poseDetails = computePoseTrackingDetails(landmarks);
+  if ((label || poseDetails) && landmarks[23] && landmarks[24]) {
+    const cx = ((landmarks[23].x + landmarks[24].x) * 0.5) * width;
+    const cy = Math.min(height - 8, ((landmarks[23].y + landmarks[24].y) * 0.5) * height + 18);
+    ctx.shadowBlur = 0;
+    ctx.font = "600 10px JetBrains Mono, monospace";
+    ctx.fillStyle = accentColor;
+    const postureStr = poseDetails
+      ? ` · ELB ${poseDetails.leftElbowDeg}°/${poseDetails.rightElbowDeg}° · LEAN ${poseDetails.torsoLeanDeg}°`
+      : "";
+    ctx.fillText(`BODY: ${(label || "READY").toUpperCase()}${postureStr}`, Math.max(6, cx - 72), cy);
   }
   ctx.restore();
 }
@@ -563,7 +897,6 @@ export function analyzeSkinMotionFrame(
       const nx = px / width;
       const hasMotion = prevLuma !== null && Math.abs(y - prevLuma[idx]) > 18;
       const inUpperFaceZone = nx >= 0.28 && nx <= 0.72 && ny >= 0.05 && ny <= 0.54;
-      // Exclude stationary central face/head region so a user's face never hijacks hand tracking
       const isSkin =
         y > 42 &&
         cb >= 76 &&
@@ -581,7 +914,6 @@ export function analyzeSkinMotionFrame(
       }
 
       if (isSkin) {
-        // Higher weight for actively moving hand regions outside the face
         const w = hasMotion ? 2.4 : inUpperFaceZone ? 0.0 : 1.0;
         if (w > 0) {
           skinSumX += nx * w;
@@ -597,7 +929,6 @@ export function analyzeSkinMotionFrame(
     }
   }
 
-  // Require coherent skin cluster outside stationary head region or real motion
   if (skinHits >= 20) {
     const cx = Math.max(0.03, Math.min(0.97, skinSumX / skinHits));
     const cy = Math.max(0.03, Math.min(0.97, skinSumY / skinHits));
@@ -655,17 +986,29 @@ export interface TrackerOptions {
   invertY: boolean;
   oneEuroMinCutoff: number;
   oneEuroBeta: number;
+  trackingMode?: VisionTrackingMode;
 }
 
 /**
- * Shared real-time webcam hand tracker.
- * Loads local MediaPipe HandLandmarker (`/models/hand_landmarker.task`) first for sub-50ms startup
- * with GPU -> CPU fallback, runs detection directly on a synchronized mirrored canvas so left/right
- * movement 100% matches the webcam preview, and NEVER draws fake ball/stick hands on camera feeds.
+ * Shared real-time webcam tracker supporting both Dual-Hand Tracking & Full Body Motion Tracking.
+ * - Uses square 384x384 letterboxed ROI input to eliminate MediaPipe NORM_RECT projection warnings
+ * - Lowers close-hand confidence & keeps a 380ms dual-hand persistence buffer when two hands overlap
+ * - Supports instant switching between `hands` (HandLandmarker) and `full_body` (PoseLandmarker)
  */
 export class RealtimeWebcamHandTracker {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private visionModule: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private filesetResolver: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private handLandmarker: any = null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private poseLandmarker: any = null;
+  private trackingMode: VisionTrackingMode = "hands";
+  private minConfidence = 0.55;
+  private poseInitPromise: Promise<void> | null = null;
+  private handInitPromise: Promise<void> | null = null;
+
   private engineMode: "mediapipe" | "optical_fallback" = "optical_fallback";
   private initStarted = false;
   private initInFlight = false;
@@ -677,6 +1020,8 @@ export class RealtimeWebcamHandTracker {
   private prevLuma: Uint8Array | null = null;
   private lastSeenAt = 0;
   private lastSampleAt = 0;
+  private lastSecondHand: HandLandmarkPoint[] | null = null;
+  private lastSecondHandAt = 0;
   private vxPerMs = 0;
   private vyPerMs = 0;
   private lastRealFrame: HandTrackingFrame | null = null;
@@ -687,69 +1032,146 @@ export class RealtimeWebcamHandTracker {
   private filterY = new OneEuroFilter(1.8, 0.12);
   private filterSpread = new OneEuroFilter(1.6, 0.08);
 
-  async init(minConfidence = 0.55): Promise<"mediapipe" | "optical_fallback"> {
-    if (this.initStarted) return this.engineMode;
-    this.initStarted = true;
-    this.initInFlight = true;
+  private static withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+    return Promise.race([
+      p,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
+    ]);
+  }
 
-    const withTimeout = <T>(p: Promise<T>, ms: number, label: string): Promise<T> =>
-      Promise.race([
-        p,
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
-      ]);
+  private async ensureFileset(): Promise<boolean> {
+    if (this.filesetResolver) return true;
+    if (!this.visionModule) {
+      this.visionModule = await import("@mediapipe/tasks-vision");
+    }
+    const wasmRoots = [
+      "/wasm/mediapipe",
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
+    ];
+    for (const wasmRoot of wasmRoots) {
+      try {
+        this.filesetResolver = await RealtimeWebcamHandTracker.withTimeout(
+          this.visionModule.FilesetResolver.forVisionTasks(wasmRoot),
+          5000,
+          "WASM fileset"
+        );
+        if (this.filesetResolver) return true;
+      } catch {
+        this.filesetResolver = null;
+      }
+      if (this.disposed) return false;
+    }
+    return false;
+  }
 
-    try {
-      const vision = await import("@mediapipe/tasks-vision");
-      const wasmRoots = [
-        "/wasm/mediapipe",
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
-      ];
+  private async ensureHandLandmarker(): Promise<void> {
+    if (this.handLandmarker || this.disposed) return;
+    if (this.handInitPromise) return this.handInitPromise;
+    this.handInitPromise = (async () => {
+      const ok = await this.ensureFileset();
+      if (!ok || this.disposed) return;
+      const conf = Math.max(0.22, Math.min(0.48, this.minConfidence * 0.55));
       const modelCandidates = [
         "/models/hand_landmarker.task",
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
       ];
-      const conf = Math.max(0.32, Math.min(0.6, minConfidence * 0.72));
-
-      for (const wasmRoot of wasmRoots) {
-        let fileset: Awaited<ReturnType<typeof vision.FilesetResolver.forVisionTasks>> | null = null;
-        try {
-          fileset = await withTimeout(vision.FilesetResolver.forVisionTasks(wasmRoot), 5000, "WASM fileset");
-        } catch {
-          fileset = null;
-        }
-        if (!fileset || this.disposed) continue;
-
-        for (const modelUrl of modelCandidates) {
-          for (const delegate of ["GPU", "CPU"] as const) {
-            try {
-              this.handLandmarker = await withTimeout(
-                vision.HandLandmarker.createFromOptions(fileset, {
-                  baseOptions: { modelAssetPath: modelUrl, delegate },
-                  runningMode: "VIDEO",
-                  numHands: 2,
-                  minHandDetectionConfidence: conf,
-                  minHandPresenceConfidence: conf,
-                  minTrackingConfidence: conf,
-                }),
-                6000,
-                `HandLandmarker(${delegate})`
-              );
-              break;
-            } catch {
-              this.handLandmarker = null;
-            }
+      for (const modelUrl of modelCandidates) {
+        for (const delegate of ["GPU", "CPU"] as const) {
+          try {
+            this.handLandmarker = await RealtimeWebcamHandTracker.withTimeout(
+              this.visionModule.HandLandmarker.createFromOptions(this.filesetResolver, {
+                baseOptions: { modelAssetPath: modelUrl, delegate },
+                runningMode: "VIDEO",
+                numHands: 2,
+                minHandDetectionConfidence: conf,
+                minHandPresenceConfidence: conf,
+                minTrackingConfidence: conf,
+              }),
+              6000,
+              `HandLandmarker(${delegate})`
+            );
+            return;
+          } catch {
+            this.handLandmarker = null;
           }
-          if (this.handLandmarker) break;
         }
-        if (this.handLandmarker) break;
+      }
+    })();
+    try {
+      await this.handInitPromise;
+    } finally {
+      this.handInitPromise = null;
+    }
+  }
+
+  private async ensurePoseLandmarker(): Promise<void> {
+    if (this.poseLandmarker || this.disposed) return;
+    if (this.poseInitPromise) return this.poseInitPromise;
+    this.poseInitPromise = (async () => {
+      const ok = await this.ensureFileset();
+      if (!ok || this.disposed) return;
+      const conf = Math.max(0.32, Math.min(0.58, this.minConfidence * 0.72));
+      const modelCandidates = [
+        "/models/pose_landmarker_lite.task",
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+      ];
+      for (const modelUrl of modelCandidates) {
+        for (const delegate of ["GPU", "CPU"] as const) {
+          try {
+            this.poseLandmarker = await RealtimeWebcamHandTracker.withTimeout(
+              this.visionModule.PoseLandmarker.createFromOptions(this.filesetResolver, {
+                baseOptions: { modelAssetPath: modelUrl, delegate },
+                runningMode: "VIDEO",
+                numPoses: 1,
+                minPoseDetectionConfidence: conf,
+                minPosePresenceConfidence: conf,
+                minTrackingConfidence: conf,
+              }),
+              6000,
+              `PoseLandmarker(${delegate})`
+            );
+            return;
+          } catch {
+            this.poseLandmarker = null;
+          }
+        }
+      }
+    })();
+    try {
+      await this.poseInitPromise;
+    } finally {
+      this.poseInitPromise = null;
+    }
+  }
+
+  async init(
+    minConfidence = 0.55,
+    mode: VisionTrackingMode = "hands"
+  ): Promise<"mediapipe" | "optical_fallback"> {
+    this.minConfidence = minConfidence;
+    this.trackingMode = mode;
+    if (this.initStarted) {
+      await this.setTrackingMode(mode);
+      return this.engineMode;
+    }
+    this.initStarted = true;
+    this.initInFlight = true;
+
+    try {
+      if (mode === "full_body") {
+        await this.ensurePoseLandmarker();
+      } else {
+        await this.ensureHandLandmarker();
       }
 
       if (this.disposed) {
-        this.handLandmarker?.close?.();
-        this.handLandmarker = null;
+        this.dispose();
         return this.engineMode;
       }
-      this.engineMode = this.handLandmarker ? "mediapipe" : "optical_fallback";
+      this.engineMode =
+        (mode === "full_body" ? this.poseLandmarker : this.handLandmarker)
+          ? "mediapipe"
+          : "optical_fallback";
     } catch {
       this.engineMode = "optical_fallback";
     } finally {
@@ -758,8 +1180,37 @@ export class RealtimeWebcamHandTracker {
     return this.engineMode;
   }
 
+  async setTrackingMode(mode: VisionTrackingMode): Promise<"mediapipe" | "optical_fallback"> {
+    if (this.trackingMode !== mode) {
+      this.trackingMode = mode;
+      this.lastRealFrame = null;
+      this.lastSecondHand = null;
+      this.lastSecondHandAt = 0;
+      this.temporalEngine.reset();
+    }
+    if (this.disposed) return this.engineMode;
+    if (mode === "full_body" && !this.poseLandmarker) {
+      this.initInFlight = true;
+      await this.ensurePoseLandmarker();
+      this.initInFlight = false;
+    } else if (mode === "hands" && !this.handLandmarker) {
+      this.initInFlight = true;
+      await this.ensureHandLandmarker();
+      this.initInFlight = false;
+    }
+    this.engineMode =
+      (mode === "full_body" ? this.poseLandmarker : this.handLandmarker)
+        ? "mediapipe"
+        : "optical_fallback";
+    return this.engineMode;
+  }
+
   getEngineMode(): "mediapipe" | "optical_fallback" {
     return this.engineMode;
+  }
+
+  getTrackingMode(): VisionTrackingMode {
+    return this.trackingMode;
   }
 
   isInitializing(): boolean {
@@ -782,20 +1233,30 @@ export class RealtimeWebcamHandTracker {
       return null;
     }
 
+    if (opts.trackingMode && opts.trackingMode !== this.trackingMode) {
+      void this.setTrackingMode(opts.trackingMode);
+    }
+
     this.configureFilters(opts.oneEuroMinCutoff, opts.oneEuroBeta);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
 
-    // Prepare clean offscreen detection canvas matching the exact orientation drawn to display canvas.
-    // Normal selfie mirror = mirror horizontally (!opts.invertX), so left/right on screen === left/right in MediaPipe!
-    const detW = Math.min(480, video.videoWidth || 480);
-    const detH = Math.min(270, video.videoHeight || 270);
+    // Square 320x320 letterbox ROI prevents MediaPipe `NORM_RECT without IMAGE_DIMENSIONS` C++ warnings and lowers inference latency
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 360;
+    const detSize = 320;
+    const scale = Math.min(detSize / vw, detSize / vh);
+    const drawW = Math.max(1, Math.round(vw * scale));
+    const drawH = Math.max(1, Math.round(vh * scale));
+    const padX = Math.floor((detSize - drawW) / 2);
+    const padY = Math.floor((detSize - drawH) / 2);
+
     if (!this.mirrorCanvas) {
       this.mirrorCanvas = document.createElement("canvas");
     }
-    if (this.mirrorCanvas.width !== detW || this.mirrorCanvas.height !== detH) {
-      this.mirrorCanvas.width = detW;
-      this.mirrorCanvas.height = detH;
+    if (this.mirrorCanvas.width !== detSize || this.mirrorCanvas.height !== detSize) {
+      this.mirrorCanvas.width = detSize;
+      this.mirrorCanvas.height = detSize;
     }
     const mCtx = this.mirrorCanvas.getContext("2d", { willReadFrequently: true });
     if (!mCtx) return null;
@@ -803,25 +1264,124 @@ export class RealtimeWebcamHandTracker {
     const mirrorHorizontally = !opts.invertX;
     mCtx.save();
     mCtx.setTransform(1, 0, 0, 1, 0, 0);
-    if (mirrorHorizontally) {
-      mCtx.translate(detW, 0);
-      mCtx.scale(-1, 1);
-    }
-    if (opts.invertY) {
-      mCtx.translate(0, detH);
-      mCtx.scale(1, -1);
-    }
-    mCtx.drawImage(video, 0, 0, detW, detH);
+    mCtx.fillStyle = "#000000";
+    mCtx.fillRect(0, 0, detSize, detSize);
+    mCtx.translate(mirrorHorizontally ? padX + drawW : padX, opts.invertY ? padY + drawH : padY);
+    mCtx.scale(mirrorHorizontally ? -1 : 1, opts.invertY ? -1 : 1);
+    mCtx.drawImage(video, 0, 0, drawW, drawH);
     mCtx.restore();
 
-    // Blit identical oriented frame onto visible overlay canvas
+    // Unmap square-padded MediaPipe normalized coordinates cleanly back into visible [0..1] canvas coordinates
+    const unmapPoint = (p: { x: number; y: number; z?: number }): HandLandmarkPoint => ({
+      x: Math.max(0.01, Math.min(0.99, (p.x * detSize - padX) / drawW)),
+      y: Math.max(0.01, Math.min(0.99, (p.y * detSize - padY) / drawH)),
+      z: p.z ?? 0,
+    });
+
+    // Blit active video crop cleanly onto visible overlay canvas without letterbox bars
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(this.mirrorCanvas, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(this.mirrorCanvas, padX, padY, drawW, drawH, 0, 0, canvas.width, canvas.height);
 
     const nowMs = performance.now();
     const tSec = nowMs / 1000;
+    const activeMode = this.trackingMode;
 
-    if (this.handLandmarker) {
+    if (activeMode === "full_body" && this.poseLandmarker) {
+      const shouldInfer = video.currentTime !== this.lastVideoTime || nowMs - this.lastSampleAt >= 36;
+      if (shouldInfer) {
+        this.lastVideoTime = video.currentTime;
+        const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
+        this.lastMpTimestamp = mpTs;
+        try {
+          const res = this.poseLandmarker.detectForVideo(this.mirrorCanvas, mpTs);
+          const rawPose = res?.landmarks?.[0];
+          if (rawPose && rawPose.length >= 25) {
+            const pose = rawPose.map(unmapPoint);
+            const cls = classifyPoseLandmarksGesture(pose);
+            const cx = Math.max(0.01, Math.min(0.99, this.filterX.filter(cls.cursorX, tSec)));
+            const cy = Math.max(0.01, Math.min(0.99, this.filterY.filter(cls.cursorY, tSec)));
+            const spread = Math.max(0, Math.min(1, this.filterSpread.filter(cls.spreadFactor, tSec)));
+            const stableGesture = this.temporalEngine.update(cls.gesture, cls.pinchDistance, cx, cy, nowMs);
+
+            const dtMs = this.lastSampleAt > 0 ? Math.max(8, nowMs - this.lastSampleAt) : 16;
+            this.vxPerMs = (cx - this.prevCx) / dtMs;
+            this.vyPerMs = (cy - this.prevCy) / dtMs;
+            this.prevCx = cx;
+            this.prevCy = cy;
+            this.lastSeenAt = nowMs;
+            this.lastSampleAt = nowMs;
+
+            drawBodySkeletonOverlay(ctx, canvas.width, canvas.height, pose, accentColor, stableGesture);
+
+            const frame: HandTrackingFrame = {
+              detected: true,
+              engine: "mediapipe",
+              trackingMode: "full_body",
+              handedness: "both",
+              cursorX: cx,
+              cursorY: cy,
+              pinchDistance: cls.pinchDistance,
+              spreadFactor: spread,
+              gesture: stableGesture,
+              confidence: 0.95,
+              landmarks: [],
+              bodyLandmarks: pose,
+              details: computePoseTrackingDetails(pose),
+            };
+            this.lastRealFrame = frame;
+            return frame;
+          }
+        } catch {
+          // fall through to LOST_KEEP continuity
+        }
+      } else if (this.lastRealFrame?.bodyLandmarks && nowMs - this.lastSeenAt <= LOST_KEEP_MS) {
+        drawBodySkeletonOverlay(
+          ctx,
+          canvas.width,
+          canvas.height,
+          this.lastRealFrame.bodyLandmarks,
+          accentColor,
+          this.lastRealFrame.gesture === "none" ? undefined : this.lastRealFrame.gesture
+        );
+        return this.lastRealFrame;
+      }
+
+      const lostMs = nowMs - this.lastSeenAt;
+      if (this.lastRealFrame?.bodyLandmarks && lostMs > 0 && lostMs <= LOST_KEEP_MS) {
+        const decay = Math.max(0.25, 1 - lostMs / LOST_KEEP_MS);
+        drawBodySkeletonOverlay(
+          ctx,
+          canvas.width,
+          canvas.height,
+          this.lastRealFrame.bodyLandmarks,
+          accentColor,
+          this.lastRealFrame.gesture === "none" ? undefined : this.lastRealFrame.gesture
+        );
+        return {
+          ...this.lastRealFrame,
+          confidence: Number((0.9 * decay).toFixed(2)),
+        };
+      }
+
+      this.lastRealFrame = null;
+      this.temporalEngine.reset();
+      return {
+        detected: false,
+        engine: "mediapipe",
+        trackingMode: "full_body",
+        handedness: "both",
+        cursorX: this.prevCx,
+        cursorY: this.prevCy,
+        pinchDistance: 1,
+        spreadFactor: 0.5,
+        gesture: "none",
+        confidence: 0,
+        landmarks: [],
+        bodyLandmarks: [],
+      };
+    }
+
+    if (activeMode === "hands" && this.handLandmarker) {
       const shouldInfer =
         video.currentTime !== this.lastVideoTime || nowMs - this.lastSampleAt >= 36;
       if (shouldInfer) {
@@ -833,24 +1393,28 @@ export class RealtimeWebcamHandTracker {
           const primary = res?.landmarks?.[0];
           const secondary = res?.landmarks?.[1];
           if (primary && primary.length >= 21) {
-            const mappedPrimary: HandLandmarkPoint[] = primary.map(
-              (p: { x: number; y: number; z: number }) => ({
-                x: Math.max(0.01, Math.min(0.99, p.x)),
-                y: Math.max(0.01, Math.min(0.99, p.y)),
-                z: p.z,
-              })
-            );
-            const mappedSecondary: HandLandmarkPoint[] | undefined = secondary?.map(
-              (p: { x: number; y: number; z: number }) => ({
-                x: Math.max(0.01, Math.min(0.99, p.x)),
-                y: Math.max(0.01, Math.min(0.99, p.y)),
-                z: p.z,
-              })
-            );
+            const mappedPrimary = primary.map(unmapPoint);
+            let mappedSecondary: HandLandmarkPoint[] | undefined =
+              secondary && secondary.length >= 21 ? secondary.map(unmapPoint) : undefined;
+
+            if (mappedSecondary) {
+              this.lastSecondHand = mappedSecondary;
+              this.lastSecondHandAt = nowMs;
+            } else if (
+              this.lastSecondHand &&
+              nowMs - this.lastSecondHandAt <= SECOND_HAND_KEEP_MS &&
+              (dist2D(mappedPrimary[9], this.lastSecondHand[9]) < 0.28 ||
+                nowMs - this.lastSecondHandAt <= 160)
+            ) {
+              // Keep second hand active briefly during close-hand proximity / overlap
+              mappedSecondary = this.lastSecondHand;
+            } else {
+              this.lastSecondHand = null;
+            }
 
             const rawHandName = String(res?.handednesses?.[0]?.[0]?.categoryName || "Right").toLowerCase();
             const handSide: "left" | "right" = rawHandName.includes("left") ? "left" : "right";
-            const handedness: "left" | "right" | "both" = secondary ? "both" : handSide;
+            const handedness: "left" | "right" | "both" = mappedSecondary ? "both" : handSide;
 
             // Rigid bone-frame aim point (invariant to finger curling during pinch/click)
             const rawAim = computeHandAimPoint(mappedPrimary, handSide, this.aimOffsets);
@@ -879,12 +1443,13 @@ export class RealtimeWebcamHandTracker {
 
             drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, mappedPrimary, accentColor, stableGesture);
             if (mappedSecondary) {
-              drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, mappedSecondary, "#F59E0B");
+              drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, mappedSecondary, "#F59E0B", "HAND 2");
             }
 
             const frame: HandTrackingFrame = {
               detected: true,
               engine: "mediapipe",
+              trackingMode: "hands",
               handedness,
               cursorX: cx,
               cursorY: cy,
@@ -894,6 +1459,7 @@ export class RealtimeWebcamHandTracker {
               confidence: 0.96,
               landmarks: mappedPrimary,
               secondHandLandmarks: mappedSecondary,
+              details: computeHandTrackingDetails(mappedPrimary),
             };
             this.lastRealFrame = frame;
             return frame;
@@ -910,6 +1476,9 @@ export class RealtimeWebcamHandTracker {
           accentColor,
           this.lastRealFrame.gesture === "none" ? undefined : this.lastRealFrame.gesture
         );
+        if (this.lastRealFrame.secondHandLandmarks) {
+          drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, this.lastRealFrame.secondHandLandmarks, "#F59E0B", "HAND 2");
+        }
         return this.lastRealFrame;
       }
 
@@ -937,14 +1506,19 @@ export class RealtimeWebcamHandTracker {
           accentColor,
           predictedFrame.gesture === "none" ? undefined : predictedFrame.gesture
         );
+        if (predictedFrame.secondHandLandmarks) {
+          drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, predictedFrame.secondHandLandmarks, "#F59E0B", "HAND 2");
+        }
         return predictedFrame;
       }
 
       this.lastRealFrame = null;
+      this.lastSecondHand = null;
       this.temporalEngine.reset();
       return {
         detected: false,
         engine: "mediapipe",
+        trackingMode: "hands",
         handedness: "right",
         cursorX: this.prevCx,
         cursorY: this.prevCy,
@@ -958,11 +1532,11 @@ export class RealtimeWebcamHandTracker {
 
     // Immediate optical skin/motion tracker runs while MediaPipe initializes OR when MediaPipe cannot load
     try {
-      const img = mCtx.getImageData(0, 0, detW, detH);
+      const img = mCtx.getImageData(padX, padY, drawW, drawH);
       const res = analyzeSkinMotionFrame(
         img.data,
-        detW,
-        detH,
+        drawW,
+        drawH,
         this.prevLuma,
         this.prevCx,
         this.prevCy,
@@ -973,7 +1547,8 @@ export class RealtimeWebcamHandTracker {
         return {
           detected: false,
           engine: "optical_fallback",
-          handedness: "right",
+          trackingMode: activeMode,
+          handedness: activeMode === "full_body" ? "both" : "right",
           cursorX: this.prevCx,
           cursorY: this.prevCy,
           pinchDistance: 1,
@@ -990,7 +1565,6 @@ export class RealtimeWebcamHandTracker {
       this.prevCx = cx;
       this.prevCy = cy;
 
-      // Draw a minimal HUD crosshair reticle (NEVER a fake stick/ball skeleton)
       const px = cx * canvas.width;
       const py = cy * canvas.height;
       ctx.save();
@@ -1012,7 +1586,8 @@ export class RealtimeWebcamHandTracker {
       return {
         detected: true,
         engine: "optical_fallback",
-        handedness: "right",
+        trackingMode: activeMode,
+        handedness: activeMode === "full_body" ? "both" : "right",
         cursorX: cx,
         cursorY: cy,
         pinchDistance: res.gesture === "pinch" ? 0.25 : 0.6,
@@ -1030,11 +1605,19 @@ export class RealtimeWebcamHandTracker {
     this.disposed = true;
     this.mirrorCanvas = null;
     this.lastRealFrame = null;
+    this.lastSecondHand = null;
     try {
       this.handLandmarker?.close?.();
     } catch {
       // ignore
     }
+    try {
+      this.poseLandmarker?.close?.();
+    } catch {
+      // ignore
+    }
     this.handLandmarker = null;
+    this.poseLandmarker = null;
+    this.filesetResolver = null;
   }
 }

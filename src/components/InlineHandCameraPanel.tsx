@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Hand, X } from "lucide-react";
+import { Activity, Hand, X } from "lucide-react";
 import {
   GestureTemporalEngine,
   OneEuroFilter,
   RealtimeWebcamHandTracker,
+  buildSyntheticBodyLandmarks,
   buildSyntheticHandLandmarks,
+  drawBodySkeletonOverlay,
   drawHandSkeletonOverlay,
   findMatchingCustomRule,
   type HandTrackingFrame,
+  type VisionTrackingMode,
 } from "../lib/handTracking";
 import type { CustomGestureRule, GestureTriggerId, JarvisConfig } from "../types/jarvis";
 
@@ -15,6 +18,7 @@ interface InlineHandCameraPanelProps {
   config: JarvisConfig;
   accentColor: string;
   onHandFrame: (frame: HandTrackingFrame, matchedRule: CustomGestureRule | null) => void;
+  onUpdateConfig?: (patch: Partial<JarvisConfig>) => Promise<void>;
   onClose: () => void;
 }
 
@@ -29,13 +33,18 @@ export function InlineHandCameraPanel({
   config,
   accentColor,
   onHandFrame,
+  onUpdateConfig,
   onClose,
 }: InlineHandCameraPanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const trackerRef = useRef<RealtimeWebcamHandTracker | null>(null);
   const [sourceMode, setSourceMode] = useState<"webcam" | "virtual">("virtual");
+  const [trackingMode, setTrackingMode] = useState<VisionTrackingMode>(
+    config.vision.tracking_mode === "full_body" ? "full_body" : "hands"
+  );
   const [engineBadge, setEngineBadge] = useState<"MEDIAPIPE" | "OPTICAL" | "VIRTUAL">("VIRTUAL");
-  const [gestureLabel, setGestureLabel] = useState("Ready (Move hand in frame)");
+  const [gestureLabel, setGestureLabel] = useState("Ready (Move in frame)");
   const [virtualGesture, setVirtualGesture] = useState<GestureTriggerId>("two_hand_spread");
   const [pos, setPos] = useState({ x: 0.5, y: 0.5 });
   const [localInvertX, setLocalInvertX] = useState(Boolean(config.vision.invert_x));
@@ -62,8 +71,14 @@ export function InlineHandCameraPanel({
   configRef.current = config;
   const localInvertXRef = useRef(localInvertX);
   localInvertXRef.current = localInvertX;
+  const trackingModeRef = useRef<VisionTrackingMode>(trackingMode);
+  trackingModeRef.current = trackingMode;
   const accentColorRef = useRef(accentColor);
   accentColorRef.current = accentColor;
+  const engineBadgeRef = useRef(engineBadge);
+  engineBadgeRef.current = engineBadge;
+  const gestureLabelRef = useRef(gestureLabel);
+  gestureLabelRef.current = gestureLabel;
   const lastCooldownRef = useRef<Record<string, number>>({});
   const virtualTemporalRef = useRef(new GestureTemporalEngine());
 
@@ -72,15 +87,62 @@ export function InlineHandCameraPanel({
   }, [config.vision.invert_x]);
 
   useEffect(() => {
+    const nextMode: VisionTrackingMode =
+      config.vision.tracking_mode === "full_body" ? "full_body" : "hands";
+    setTrackingMode(nextMode);
+    trackingModeRef.current = nextMode;
+    if (trackerRef.current) {
+      void trackerRef.current.setTrackingMode(nextMode).then((m) => {
+        if (sourceMode === "webcam") {
+          setEngineBadge(m === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
+        }
+      });
+    }
+  }, [config.vision.tracking_mode, sourceMode]);
+
+  useEffect(() => {
     const mc = Math.max(1.6, config.vision.one_euro_min_cutoff ?? 1.6);
     const beta = Math.max(0.1, config.vision.one_euro_beta ?? 0.1);
     filterX.current.configure(mc, beta);
     filterY.current.configure(mc, beta);
   }, [config.vision.one_euro_min_cutoff, config.vision.one_euro_beta]);
 
+  const handleSwitchTrackingMode = (mode: VisionTrackingMode) => {
+    setTrackingMode(mode);
+    trackingModeRef.current = mode;
+    if (trackerRef.current) {
+      void trackerRef.current.setTrackingMode(mode).then((m) => {
+        if (sourceMode === "webcam") {
+          setEngineBadge(m === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
+        }
+      });
+    }
+    if (onUpdateConfig) {
+      void onUpdateConfig({
+        vision: { ...configRef.current.vision, tracking_mode: mode },
+      });
+    }
+  };
+
+  const setSafeEngineBadge = (next: "MEDIAPIPE" | "OPTICAL" | "VIRTUAL") => {
+    if (engineBadgeRef.current !== next) {
+      engineBadgeRef.current = next;
+      setEngineBadge(next);
+    }
+  };
+
+  const setSafeGestureLabel = (next: string) => {
+    if (gestureLabelRef.current !== next) {
+      gestureLabelRef.current = next;
+      setGestureLabel(next);
+    }
+  };
+
   const dispatchWithCooldown = (frame: HandTrackingFrame) => {
     if (!frame.detected) {
-      setGestureLabel("Show hand in frame");
+      setSafeGestureLabel(
+        trackingModeRef.current === "full_body" ? "Show body in frame" : "Show hand in frame"
+      );
       onHandFrameRef.current(frame, null);
       return;
     }
@@ -99,8 +161,16 @@ export function InlineHandCameraPanel({
       }
     }
 
-    setGestureLabel(
-      matched ? `${frame.gesture} -> ${matched.action}` : `${frame.gesture} (${Math.round(frame.spreadFactor * 100)}%)`
+    const detailSuffix =
+      frame.details?.fingerCount !== undefined
+        ? ` · ${frame.details.fingerCount}F ${frame.details.wristRollDeg ?? 0}°`
+        : frame.details?.leftElbowDeg !== undefined
+        ? ` · E${frame.details.leftElbowDeg}/${frame.details.rightElbowDeg}°`
+        : "";
+    setSafeGestureLabel(
+      matched
+        ? `${frame.gesture} -> ${matched.action}`
+        : `${frame.gesture} (${Math.round(frame.spreadFactor * 100)}%${detailSuffix})`
     );
     onHandFrameRef.current(frame, activeRule);
   };
@@ -118,17 +188,26 @@ export function InlineHandCameraPanel({
       performance.now()
     );
     const effectiveGesture = resolvedGesture === "none" ? gesture : resolvedGesture;
+    const mode = trackingModeRef.current;
     const frame: HandTrackingFrame = {
       detected: true,
       engine: "virtual_pad",
+      trackingMode: mode,
       gesture: effectiveGesture,
       confidence: 0.96,
-      handedness: "right",
+      handedness: mode === "full_body" ? "both" : "right",
       cursorX: smoothX,
       cursorY: smoothY,
       spreadFactor: spread,
       pinchDistance,
-      landmarks: buildSyntheticHandLandmarks(effectiveGesture, smoothX, smoothY, spread),
+      landmarks:
+        mode === "hands"
+          ? buildSyntheticHandLandmarks(effectiveGesture, smoothX, smoothY, spread)
+          : [],
+      bodyLandmarks:
+        mode === "full_body"
+          ? buildSyntheticBodyLandmarks(effectiveGesture, smoothX, smoothY, spread)
+          : undefined,
     };
     dispatchWithCooldown(frame);
   };
@@ -140,10 +219,11 @@ export function InlineHandCameraPanel({
     let lastEmitAt = 0;
     let webcamReady = false;
     const tracker = new RealtimeWebcamHandTracker();
+    trackerRef.current = tracker;
 
     setCamStatusNote("Connecting camera...");
     void tracker
-      .init(configRef.current.vision.min_detection_confidence ?? 0.55)
+      .init(configRef.current.vision.min_detection_confidence ?? 0.55, trackingModeRef.current)
       .then((mode) => {
         if (!cancelled && webcamReady) {
           setEngineBadge(mode === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
@@ -200,19 +280,18 @@ export function InlineHandCameraPanel({
                 invertY: Boolean(configRef.current.vision.invert_y),
                 oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 1.6,
                 oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.1,
+                trackingMode: trackingModeRef.current,
               },
               accentColorRef.current
             );
 
             if (frame) {
-              setEngineBadge(frame.engine === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
+              setSafeEngineBadge(frame.engine === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
               const now = performance.now();
               if (now - lastEmitAt >= 28) {
                 lastEmitAt = now;
                 if (frame.detected) {
-                  const nextPos = { x: frame.cursorX, y: frame.cursorY };
-                  posRef.current = nextPos;
-                  setPos(nextPos);
+                  posRef.current = { x: frame.cursorX, y: frame.cursorY };
                 }
                 dispatchWithCooldown(frame);
               }
@@ -235,11 +314,12 @@ export function InlineHandCameraPanel({
       cancelled = true;
       cancelAnimationFrame(rafId);
       stream?.getTracks().forEach((t) => t.stop());
+      trackerRef.current = null;
       tracker.dispose();
     };
   }, [camAttempt]);
 
-  // Draw live virtual hand skeleton ONLY when webcam is off/unavailable
+  // Draw live virtual skeleton ONLY when webcam is off/unavailable
   useEffect(() => {
     if (sourceMode !== "virtual") return;
     const c = canvasRef.current;
@@ -264,33 +344,67 @@ export function InlineHandCameraPanel({
       ctx.lineTo(c.width, y);
       ctx.stroke();
     }
-    const lm = buildSyntheticHandLandmarks(virtualGesture, pos.x, pos.y, 0.65);
-    drawHandSkeletonOverlay(ctx, c.width, c.height, lm, accentColor, virtualGesture);
-  }, [sourceMode, virtualGesture, pos, accentColor]);
+    if (trackingMode === "full_body") {
+      const bodyLm = buildSyntheticBodyLandmarks(virtualGesture, pos.x, pos.y, 0.65);
+      drawBodySkeletonOverlay(ctx, c.width, c.height, bodyLm, accentColor, virtualGesture);
+    } else {
+      const lm = buildSyntheticHandLandmarks(virtualGesture, pos.x, pos.y, 0.65);
+      drawHandSkeletonOverlay(ctx, c.width, c.height, lm, accentColor, virtualGesture);
+    }
+  }, [sourceMode, trackingMode, virtualGesture, pos, accentColor]);
 
   return (
     <div
       data-testid="inline-hand-camera-panel"
-      className="absolute bottom-4 left-4 z-[610] w-[264px] rounded-xl border overflow-hidden shadow-2xl"
+      className="absolute bottom-4 left-4 z-[610] w-[280px] rounded-xl border overflow-hidden shadow-2xl"
       style={{ backgroundColor: "rgba(3, 12, 22, 0.92)", borderColor: accentColor }}
     >
       <div
-        className="flex items-center justify-between px-3 py-1.5 border-b text-[11px] font-mono"
+        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b text-[11px] font-mono"
         style={{ borderColor: `${accentColor}44` }}
       >
-        <span className="flex items-center gap-1.5 font-semibold" style={{ color: accentColor }}>
-          <Hand className="w-3.5 h-3.5" />
-          HAND TRACKING
+        <span className="flex items-center gap-1.5 font-semibold truncate" style={{ color: accentColor }}>
+          {trackingMode === "full_body" ? (
+            <Activity className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Hand className="w-3.5 h-3.5 shrink-0" />
+          )}
+          {trackingMode === "full_body" ? "FULL BODY" : "HAND TRACKING"}
         </span>
         <button
           type="button"
           onClick={onClose}
           data-testid="close-inline-camera-btn"
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/15 text-[10px] text-slate-300 hover:text-white"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/15 text-[10px] text-slate-300 hover:text-white shrink-0"
         >
           <X className="w-3 h-3" />
           CLOSE
         </button>
+      </div>
+
+      {/* Mode Switcher: Hands vs Full Body */}
+      <div className="px-2 pt-2 flex items-center gap-1">
+        {(
+          [
+            { id: "hands", label: "Hands" },
+            { id: "full_body", label: "Full Body" },
+          ] as Array<{ id: VisionTrackingMode; label: string }>
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            data-testid={`tracking-mode-${m.id}`}
+            onClick={() => handleSwitchTrackingMode(m.id)}
+            className="flex-1 py-1 rounded border text-[10px] font-mono font-semibold transition-colors"
+            style={{
+              borderColor: trackingMode === m.id ? accentColor : "rgba(255,255,255,0.14)",
+              backgroundColor: trackingMode === m.id ? `${accentColor}22` : "rgba(255,255,255,0.03)",
+              color: trackingMode === m.id ? accentColor : "#94A3B8",
+            }}
+          >
+            {m.label}
+          </button>
+        ))}
       </div>
 
       <div className="relative p-2 space-y-2">
@@ -303,8 +417,8 @@ export function InlineHandCameraPanel({
         />
         <canvas
           ref={canvasRef}
-          width={248}
-          height={148}
+          width={264}
+          height={156}
           onPointerMove={(e) => {
             if (sourceMode !== "virtual") return;
             const rect = e.currentTarget.getBoundingClientRect();
@@ -329,9 +443,9 @@ export function InlineHandCameraPanel({
             {(
               [
                 { g: "index_point", label: "Cursor" },
-                { g: "pinch", label: "Click/Pinch" },
+                { g: "pinch", label: trackingMode === "full_body" ? "Select Arm" : "Click/Pinch" },
                 { g: "two_hand_spread", label: "Separate" },
-                { g: "open_palm", label: "Reset" },
+                { g: "open_palm", label: trackingMode === "full_body" ? "T-Pose" : "Reset" },
                 { g: "fist", label: "Collapse" },
               ] as Array<{ g: GestureTriggerId; label: string }>
             ).map((b) => (

@@ -165,6 +165,7 @@ export interface JarvisConfig {
   };
   vision: {
     enabled: boolean;
+    tracking_mode?: "hands" | "full_body";
     camera_index: number;
     target_fps: number;
     min_detection_confidence: number;
@@ -233,6 +234,58 @@ export interface JarvisConfig {
     license?: string;
     device_edition?: "auto" | "pc" | "tablet" | "phone";
   };
+  social_responder?: SocialResponderConfig;
+}
+
+export type SocialPlatformId =
+  | "whatsapp"
+  | "discord"
+  | "telegram"
+  | "instagram"
+  | "messenger"
+  | "x"
+  | "slack"
+  | "sms";
+
+export interface SocialChannelConfig {
+  enabled: boolean;
+  auto_reply: boolean;
+  rule: string;
+  tone_override: "default" | "friendly" | "professional" | "brief";
+  connected_handle?: string;
+  webhook_secret?: string;
+  last_activity_iso?: string;
+}
+
+export interface SocialResponderConfig {
+  global_enabled: boolean;
+  use_ai_smart_reply: boolean;
+  use_live_memory: boolean;
+  auto_learn_from_messages: boolean;
+  signature: string;
+  channels: Record<SocialPlatformId, SocialChannelConfig>;
+}
+
+export interface SocialMessageRecord {
+  id: string;
+  platform: SocialPlatformId;
+  sender: string;
+  sender_handle: string;
+  conversation_hint: string;
+  incoming_text: string;
+  reply_text: string;
+  status: "auto_replied" | "queued" | "skipped";
+  memory_learned: string;
+  model_used: string;
+  timestamp: string;
+}
+
+export interface Studio3DSceneState {
+  id: string;
+  title: string;
+  wireframe_only: boolean;
+  parts: HologramPart[];
+  updated_at: string;
 }
 
 export interface ProjectSummarySnapshot {

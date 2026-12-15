@@ -14,15 +14,26 @@ import {
   inferTaskFromModel,
 } from "./src/lib/hardwareFit.ts";
 import { buildProjectHologramBlueprint } from "./src/lib/hologramBlueprints.ts";
+import { parseCoordinatesQuery } from "./src/lib/geoMath.ts";
+import {
+  renderModelMonogramSvg,
+  resolveModelAvatarUrl,
+  resolveOfficialModelAvatarFile,
+} from "./src/lib/modelAvatars.ts";
 import { resolveVoiceProfile } from "./src/lib/voices.ts";
 import { CognitiveRouterService } from "./server/ai.ts";
 import { McpManager } from "./server/mcp.ts";
 import {
   MODELS_3D_DIR,
+  clearStudioScene,
+  deleteStudioAssetFile,
   generateBlenderAssetOnDisk,
+  getStudioScene,
+  modifyStudioScene,
   resolveSafeConnectedFile,
   resolveSafeConnectedFolder,
   saveClientConnectedFolderManifest,
+  saveStudioScene,
   scanConnectedFolder,
 } from "./server/models3d.ts";
 import {
@@ -32,6 +43,7 @@ import {
   getNotificationsState,
   pollAppLifecycle,
   probeHostDependencies,
+  processIncomingSocialMessage,
   pushIncomingNotification,
   readHardwareFitProfile,
   translateWithGoogleOrFallback,
@@ -222,6 +234,12 @@ async function startServer() {
   if (fs.existsSync(publicModelsDir)) {
     app.use("/models", express.static(publicModelsDir));
   }
+  const publicModelAvatarsDir = fs.existsSync(path.resolve(process.cwd(), "public/assets/models"))
+    ? path.resolve(process.cwd(), "public/assets/models")
+    : path.resolve(process.cwd(), "dist/assets/models");
+  if (fs.existsSync(publicModelAvatarsDir)) {
+    app.use("/assets/models", express.static(publicModelAvatarsDir));
+  }
 
   const storage = new JarvisStorage();
   const mcp = new McpManager();
@@ -258,6 +276,7 @@ async function startServer() {
 
   const hfAvatarCache = new Map<string, string>();
   const hfAvatarBinaryCache = new Map<string, { buf: Buffer; contentType: string; ts: number }>();
+  const AVATAR_DISK_CACHE_DIR = path.resolve(process.cwd(), ".jarvis-data", "model-avatars");
 
   function normalizeHfImageUrl(rawUrl?: string): string | undefined {
     const trimmed = String(rawUrl || "").trim();
@@ -274,27 +293,26 @@ async function startServer() {
       const cached = hfAvatarCache.get(cacheKey);
       if (cached !== undefined && cached !== "") return cached;
 
-      for (const kind of ["organizations", "users"] as const) {
-        try {
-          const resp = await fetch(`https://huggingface.co/api/${kind}/${encodeURIComponent(key)}/overview`, {
-            headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
-            signal: AbortSignal.timeout(3500),
-          });
-          if (resp.ok) {
-            const data = (await resp.json()) as { avatarUrl?: string };
-            const normalized = normalizeHfImageUrl(data?.avatarUrl);
-            if (normalized) {
-              hfAvatarCache.set(cacheKey, normalized);
-              return normalized;
-            }
+      // Query ONLY official Hugging Face organizations (never personal /api/users/* selfies)
+      try {
+        const resp = await fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(key)}/overview`, {
+          headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
+          signal: AbortSignal.timeout(3500),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { avatarUrl?: string };
+          const normalized = normalizeHfImageUrl(data?.avatarUrl);
+          if (normalized) {
+            hfAvatarCache.set(cacheKey, normalized);
+            return normalized;
           }
-        } catch {
-          // ignore and try next
         }
+      } catch {
+        // ignore and fall back to README org badge check
       }
     }
 
-    // Fallback: inspect model README / repo metadata for a real hosted badge/logo if author has no avatar
+    // Fallback: inspect model README metadata for a hosted project/logo graphic if author is not an org
     if (modelId && modelId.includes("/")) {
       try {
         const readmeResp = await fetch(`https://huggingface.co/${modelId}/raw/main/README.md`, {
@@ -1166,9 +1184,7 @@ async function startServer() {
             id,
             title: m.title || seedMatch?.title || short.replace(/-GGUF$/i, "").replace(/-/g, " "),
             author,
-            avatar_url: author
-              ? `/api/models/avatar?author=${encodeURIComponent(author)}&model=${encodeURIComponent(id)}`
-              : undefined,
+            avatar_url: resolveModelAvatarUrl(author, id, tags),
             downloads: Number(m.downloads || 0),
             likes: Number(m.likes || 0),
             tags,
@@ -1357,9 +1373,7 @@ async function startServer() {
         online: true,
         id: detail.id || id,
         author: detail.author || author,
-        avatar_url: author
-          ? `/api/models/avatar?author=${encodeURIComponent(detail.author || author)}&model=${encodeURIComponent(detail.id || id)}`
-          : undefined,
+        avatar_url: resolveModelAvatarUrl(detail.author || author, detail.id || id, detail.tags || []),
         downloads: detail.downloads,
         likes: detail.likes,
         updated_ago: formatRelativeAgo(detail.lastModified),
@@ -1383,9 +1397,28 @@ async function startServer() {
   app.get("/api/models/avatar", async (req, res) => {
     const author = String(req.query.author || "").trim();
     const modelId = String(req.query.model || "").trim();
+    const sendMonogram = () => {
+      const svg = renderModelMonogramSvg(author, modelId);
+      res.setHeader("Content-Type", "image/svg+xml");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(svg);
+    };
     if (!author && !modelId) {
-      res.status(404).end();
+      sendMonogram();
       return;
+    }
+
+    // 1. Pre-cached local official model/org emblem in public/assets/models/
+    const official = resolveOfficialModelAvatarFile(author, modelId);
+    if (official) {
+      const localPath = path.join(publicModelAvatarsDir, official.file);
+      if (fs.existsSync(localPath)) {
+        const ext = path.extname(official.file).toLowerCase();
+        res.setHeader("Content-Type", ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png");
+        res.setHeader("Cache-Control", "public, max-age=604800");
+        res.sendFile(localPath);
+        return;
+      }
     }
 
     const cacheKey = `${author.toLowerCase()}::${modelId.toLowerCase()}`;
@@ -1397,15 +1430,32 @@ async function startServer() {
       return;
     }
 
+    // 2. Persistent disk cache under .jarvis-data/model-avatars/
+    const safeDiskSlug = (author || modelId).replace(/[^a-zA-Z0-9._-]/g, "_").toLowerCase().slice(0, 64);
+    if (safeDiskSlug) {
+      for (const ext of [".png", ".jpg", ".webp"] as const) {
+        const diskFile = path.join(AVATAR_DISK_CACHE_DIR, `${safeDiskSlug}${ext}`);
+        if (fs.existsSync(diskFile)) {
+          const ct = ext === ".jpg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+          const diskBuf = fs.readFileSync(diskFile);
+          hfAvatarBinaryCache.set(cacheKey, { buf: diskBuf, contentType: ct, ts: Date.now() });
+          res.setHeader("Content-Type", ct);
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.send(diskBuf);
+          return;
+        }
+      }
+    }
+
     try {
       const targetUrl = await resolveHfAvatarUrl(author, modelId);
       if (!targetUrl) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const parsed = new URL(targetUrl);
       if (parsed.protocol !== "https:") {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const imgResp = await fetch(parsed.toString(), {
@@ -1414,26 +1464,35 @@ async function startServer() {
         signal: AbortSignal.timeout(4500),
       });
       if (!imgResp.ok) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const contentType = String(imgResp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (!contentType.startsWith("image/")) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const arrBuf = await imgResp.arrayBuffer();
       if (arrBuf.byteLength === 0 || arrBuf.byteLength > 2 * 1024 * 1024) {
-        res.status(404).end();
+        sendMonogram();
         return;
       }
       const buf = Buffer.from(arrBuf);
       hfAvatarBinaryCache.set(cacheKey, { buf, contentType, ts: Date.now() });
+      if (safeDiskSlug) {
+        try {
+          fs.mkdirSync(AVATAR_DISK_CACHE_DIR, { recursive: true });
+          const ext = contentType.includes("jpeg") ? ".jpg" : contentType.includes("webp") ? ".webp" : ".png";
+          fs.writeFileSync(path.join(AVATAR_DISK_CACHE_DIR, `${safeDiskSlug}${ext}`), buf);
+        } catch {
+          // ignore disk cache write failure
+        }
+      }
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "public, max-age=86400");
       res.send(buf);
     } catch {
-      res.status(404).end();
+      sendMonogram();
     }
   });
 
@@ -1606,7 +1665,40 @@ async function startServer() {
     res.json(out);
   });
 
-  // OS Assistant Suite: Live App Watcher, Notifications Auto-Responder, Deps, Games & Google Translate
+  app.get("/api/models3d/studio", (_req, res) => {
+    res.json({ scene: getStudioScene() });
+  });
+
+  app.put("/api/models3d/studio", (req, res) => {
+    const scene = saveStudioScene((req.body || {}) as Record<string, unknown>);
+    res.json({ scene });
+  });
+
+  app.post("/api/models3d/studio/modify", (req, res) => {
+    const out = modifyStudioScene((req.body || { action: "clear_all" }) as Parameters<typeof modifyStudioScene>[0]);
+    res.json(out);
+  });
+
+  app.delete("/api/models3d/studio", (_req, res) => {
+    res.json({ scene: clearStudioScene(), cleared: true });
+  });
+
+  app.delete("/api/models3d/files/:name", (req, res) => {
+    const out = deleteStudioAssetFile(req.params.name || "");
+    res.json(out);
+  });
+
+  // OS Assistant Suite: Live App Watcher, Notifications Auto-Responder, Multi-Platform Social Responder, Deps, Games & Google Translate
+  app.get("/api/health", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.json({
+      status: "ok",
+      service: "jarvis-mark-lvi",
+      timestamp: new Date().toISOString(),
+      uptime_sec: Math.round(process.uptime()),
+    });
+  });
+
   app.get("/api/apps/events", (_req, res) => {
     res.json(pollAppLifecycle());
   });
@@ -1622,6 +1714,52 @@ async function startServer() {
   app.post("/api/notifications/push", (req, res) => {
     const item = pushIncomingNotification(req.body || {});
     res.json({ notification: item, state: getNotificationsState() });
+  });
+
+  app.get("/api/social/config", (_req, res) => {
+    res.json({ config: storage.getSocialResponderConfig() });
+  });
+
+  app.put("/api/social/config", (req, res) => {
+    const patch = (req.body || {}) as Record<string, unknown>;
+    const updated = storage.updateConfig({ social_responder: patch });
+    res.json({ config: updated.social_responder });
+  });
+
+  app.get("/api/social/messages", (req, res) => {
+    const platform = String(req.query.platform || "");
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 60)));
+    res.json({
+      config: storage.getSocialResponderConfig(),
+      messages: storage.listSocialMessages(platform, limit),
+    });
+  });
+
+  app.delete("/api/social/messages", (_req, res) => {
+    storage.clearSocialMessages();
+    res.json({ cleared: true });
+  });
+
+  app.post("/api/social/incoming", async (req, res) => {
+    const record = await processIncomingSocialMessage(storage, req.body || {});
+    res.json({
+      record,
+      messages: storage.listSocialMessages("", 40),
+    });
+  });
+
+  app.post("/api/social/webhook/:platform", async (req, res) => {
+    const record = await processIncomingSocialMessage(storage, {
+      ...(req.body || {}),
+      platform: req.params.platform,
+    });
+    res.json({
+      ok: true,
+      platform: record.platform,
+      reply_text: record.reply_text,
+      status: record.status,
+      record,
+    });
   });
 
   app.get("/api/dependencies/status", async (_req, res) => {
@@ -1655,11 +1793,12 @@ async function startServer() {
   });
 
   // Multimodal Media Studio (Gemini Image + Omni Video Generation with deterministic offline fallbacks)
+  let imageGenQuotaBlockedUntil = 0;
   app.post("/api/media/generate-image", async (req, res) => {
     const prompt = String(req.body?.prompt || "Futuristic hologram core schematic").trim();
     const aspectRatio = String(req.body?.aspectRatio || "16:9");
     const ai = getCloudAi();
-    if (ai) {
+    if (ai && Date.now() >= imageGenQuotaBlockedUntil) {
       try {
         const response = await ai.models.generateContent({
           model: "gemini-3.1-flash-lite-image",
@@ -1682,8 +1821,13 @@ async function startServer() {
           }
         }
       } catch (err) {
-        // Fall through cleanly to offline procedural blueprint SVG
-        console.warn("[MediaStudio] Gemini image fallback:", err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+          imageGenQuotaBlockedUntil = Date.now() + 30 * 60_000;
+          console.warn("[MediaStudio] Cloud image quota unavailable — using local procedural renderer for 30m.");
+        } else {
+          console.warn("[MediaStudio] Gemini image fallback:", msg.slice(0, 140));
+        }
       }
     }
 
@@ -1763,11 +1907,11 @@ async function startServer() {
     });
   });
 
-  let sttCloudCooldownUntil = 0;
-  let sttTranscribeCooldownUntil = 0;
+  let sttAuthBlockedUntil = 0;
+  const sttModelCooldownUntil = new Map<string, number>();
   const ttsModelCooldownUntil = new Map<string, number>();
 
-  // High-accuracy Server Audio Transcription (Gemini 3.5 Transcribe with 3.5-flash-lite fallback)
+  // High-accuracy Server Audio Transcription (Gemini 3.5 Flash Lite + 3.5 Transcribe fallback)
   app.post("/api/audio/transcribe", async (req, res) => {
     const rawInput = String(req.body?.audioBase64 || "").trim();
     const rawAudioBase64 = rawInput.replace(/^data:[^;]+;base64,/i, "");
@@ -1822,7 +1966,20 @@ async function startServer() {
 
     const ai = getCloudAi();
     const betaAi = getTtsAi();
-    const cloudReady = Boolean((ai || betaAi) && Date.now() >= sttCloudCooldownUntil);
+    const nowMs = Date.now();
+    const attempts: Array<{ client: GoogleGenAI; model: string }> = [
+      ...(ai && (sttModelCooldownUntil.get("gemini-3.5-flash-lite") ?? 0) <= nowMs
+        ? [{ client: ai, model: "gemini-3.5-flash-lite" }]
+        : []),
+      ...(betaAi && (sttModelCooldownUntil.get("gemini-3.5-transcribe") ?? 0) <= nowMs
+        ? [{ client: betaAi, model: "gemini-3.5-transcribe" }]
+        : []),
+      ...(ai && (sttModelCooldownUntil.get("gemini-4-hydrogen") ?? 0) <= nowMs
+        ? [{ client: ai, model: "gemini-4-hydrogen" }]
+        : []),
+    ];
+    const cloudReady = Boolean(attempts.length > 0 && nowMs >= sttAuthBlockedUntil);
+
     if (!cloudReady) {
       // Attempt local loopback Whisper / Speaches / LocalAI endpoint if user runs one offline
       const cfg = storage.getConfig();
@@ -1882,18 +2039,8 @@ async function startServer() {
         ? "Spanish"
         : "English";
 
-    const attempts: Array<{ client: GoogleGenAI; model: string }> = [
-      ...(betaAi && Date.now() >= sttTranscribeCooldownUntil
-        ? [{ client: betaAi, model: "gemini-3.5-transcribe" }]
-        : []),
-      ...(ai
-        ? [
-            { client: ai, model: "gemini-3.5-flash-lite" },
-            { client: ai, model: "gemini-4-hydrogen" },
-          ]
-        : []),
-    ];
     let lastError = "";
+    let anySucceededModel = "";
 
     for (let i = 0; i < attempts.length; i++) {
       const { client, model } = attempts[i];
@@ -1922,6 +2069,7 @@ async function startServer() {
               : {}),
           },
         });
+        anySucceededModel = model;
         const parts = response.candidates?.[0]?.content?.parts as
           | Array<{ text?: string; audioTranscription?: { text?: string } }>
           | undefined;
@@ -1931,38 +2079,38 @@ async function startServer() {
           .join(" ")
           .trim();
         let transcript = partText || (!parts?.length ? String(response.text ?? "").trim() : "");
-        if (/^\[?(?:silence|inaudible|blank_audio|no speech|noise)\]?\.?$/i.test(transcript)) {
+        transcript = transcript
+          .replace(/[[<]\s*(?:silence|inaudible|blank_audio|no speech|noise|music|applause|laughter)\s*[\]>]/gi, "")
+          .trim();
+        if (/^(?:\[?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?\]?|silence|inaudible|blank_audio|no speech|noise|music)\.?$/i.test(transcript)) {
           transcript = "";
         }
-        transcript = transcript.replace(/\[(?:silence|inaudible|noise)\]/gi, "").trim();
-        if (!transcript && i === 0 && i + 1 < attempts.length && (manual || decodedBuf.length > 3500)) {
+        if (!transcript && i + 1 < attempts.length) {
           continue;
         }
         res.json({
           text: transcript,
           empty: transcript.length === 0,
-          ...(transcript.length === 0 && (manual || decodedBuf.length > 4000)
-            ? { fallback: "browser_speech" }
-            : {}),
+          ...(transcript.length === 0 ? { fallback: "browser_speech" } : {}),
           model,
         });
         return;
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
         if (/(?:permission_denied|api_key_invalid|401|403)/i.test(lastError)) {
-          sttCloudCooldownUntil = Date.now() + 180_000;
+          sttAuthBlockedUntil = Date.now() + 180_000;
           break;
         }
-        if (/(?:429|resource_exhausted|quota|404|not found)/i.test(lastError)) {
-          if (model === "gemini-3.5-transcribe") {
-            sttTranscribeCooldownUntil = Date.now() + 180_000;
-            continue;
-          }
-          if (i + 1 < attempts.length) {
-            continue;
-          }
-          sttCloudCooldownUntil = Date.now() + 180_000;
-          break;
+        if (/(?:404|not found)/i.test(lastError)) {
+          sttModelCooldownUntil.set(model, Date.now() + 3600_000);
+          continue;
+        }
+        if (/(?:429|resource_exhausted|quota)/i.test(lastError)) {
+          sttModelCooldownUntil.set(model, Date.now() + 180_000);
+          continue;
+        }
+        if (i + 1 < attempts.length) {
+          continue;
         }
       }
     }
@@ -1971,8 +2119,12 @@ async function startServer() {
       text: "",
       empty: true,
       fallback: "browser_speech",
-      notice: lastError ? "cloud_stt_busy" : "cloud_stt_unavailable",
-      model: "browser-speech-required",
+      ...(anySucceededModel
+        ? { model: anySucceededModel }
+        : {
+            notice: lastError ? "cloud_stt_busy" : "cloud_stt_unavailable",
+            model: "browser-speech-required",
+          }),
     });
   });
 
@@ -2285,6 +2437,7 @@ async function startServer() {
   });
 
   app.get("/api/browser-companion/userscript", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-browser-companion.user.js"');
     res.send(buildUserscriptSource());
@@ -2292,6 +2445,7 @@ async function startServer() {
 
   app.get("/api/browser-companion/chrome-extension.zip", (_req, res) => {
     const zipBuf = buildChromeExtensionZip();
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-chrome-companion.zip"');
     res.send(zipBuf);
@@ -2311,8 +2465,16 @@ async function startServer() {
     res.json({ cleared: true, mode: "offline_only" });
   });
 
+  const sendArtifactDownload = (res: express.Response, filePath: string, downloadName: string, contentType: string) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Content-Type", contentType);
+    res.download(filePath, downloadName);
+  };
+
   // Linux AppImage Builder & Artifact Download
   app.get("/api/packaging/appimage/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getAppImageInfo());
   });
 
@@ -2320,13 +2482,14 @@ async function startServer() {
     res.json(buildLinuxAppImage());
   });
 
-  app.get("/api/packaging/appimage/download", (_req, res) => {
+  app.get(["/api/packaging/appimage/download", `/downloads/${APPIMAGE_FILENAME}`], (_req, res) => {
     const info = fs.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
-    res.download(info.path, APPIMAGE_FILENAME);
+    sendArtifactDownload(res, info.path, APPIMAGE_FILENAME, "application/x-executable");
   });
 
   // Windows Electron .exe Builder Bundle & Download
   app.get("/api/packaging/windows/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getWindowsBundleInfo());
   });
 
@@ -2334,13 +2497,14 @@ async function startServer() {
     res.json(buildWindowsBundle());
   });
 
-  app.get("/api/packaging/windows/download", (_req, res) => {
+  app.get(["/api/packaging/windows/download", `/downloads/${WINDOWS_BUNDLE_FILENAME}`], (_req, res) => {
     const info = fs.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
-    res.download(info.path, WINDOWS_BUNDLE_FILENAME);
+    sendArtifactDownload(res, info.path, WINDOWS_BUNDLE_FILENAME, "application/zip");
   });
 
   // Android Native Mobile APK Builder & Download
   app.get("/api/packaging/android/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getAndroidApkInfo());
   });
 
@@ -2352,9 +2516,9 @@ async function startServer() {
     }
   });
 
-  app.get("/api/packaging/android/download", (_req, res) => {
+  app.get(["/api/packaging/android/download", `/downloads/${APK_FILENAME}`], (_req, res) => {
     const info = fs.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
-    res.download(info.path, APK_FILENAME);
+    sendArtifactDownload(res, info.path, APK_FILENAME, "application/vnd.android.package-archive");
   });
 
   const collectSourceZipEntries = (): ZipEntryInput[] => {
@@ -2469,12 +2633,14 @@ async function startServer() {
     } catch {
       // Ignore write error when mounted read-only (e.g. AppImage SquashFS mount)
     }
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-source-code.zip"');
     res.send(zipBuf);
   });
 
   app.get("/api/repo/info", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(readGitRepoStatus());
   });
 
@@ -2729,6 +2895,7 @@ async function startServer() {
     const maxZoom = Number(req.body?.maxZoom ?? 12);
     const radiusTiles = Number(req.body?.radiusTiles ?? 2);
     const includeGlobalBase = req.body?.includeGlobalBase !== false;
+    const includeLabels = req.body?.includeLabels !== false;
 
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
       res.status(400).json({ error: "Invalid lat/lon for map precache." });
@@ -2746,6 +2913,7 @@ async function startServer() {
         maxZoom,
         radiusTiles,
         includeGlobalBase,
+        includeLabels,
         allowOnlineFetch: allowOnline,
       });
       res.json({
@@ -2765,7 +2933,95 @@ async function startServer() {
       return;
     }
     const cfg = storage.getConfig();
-    if (!cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only") {
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+
+    // Unified coordinate parser: supports decimal, cardinal N/S/E/W, tagged lat/lon, and DMS directly
+    const parsedCoords = parseCoordinatesQuery(q);
+    if (parsedCoords) {
+      let placeName = parsedCoords.label;
+      let displayName = `Coordinates ${parsedCoords.label}`;
+      let region = "GPS Coordinates";
+      let tier: "continent" | "country" | "city" | "village" = "city";
+      const cachedRev = getCachedGeocodeReverse(parsedCoords.lat, parsedCoords.lon);
+      if (cachedRev) {
+        placeName = `${cachedRev.name} (${parsedCoords.label})`;
+        displayName = cachedRev.displayName || displayName;
+        region = cachedRev.region;
+        tier = cachedRev.tier;
+      } else if (allowOnline) {
+        try {
+          const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${parsedCoords.lat.toFixed(5)}&lon=${parsedCoords.lon.toFixed(5)}&zoom=14&addressdetails=1`;
+          const upstream = await fetch(url, {
+            headers: { "User-Agent": "JARVIS-MARK-LVI/1.0", Accept: "application/json" },
+            signal: AbortSignal.timeout(2200),
+          });
+          if (upstream.ok) {
+            const r = (await upstream.json()) as {
+              display_name?: string;
+              name?: string;
+              address?: Record<string, string>;
+            };
+            const addr = r.address || {};
+            const resolved =
+              r.name ||
+              addr.road ||
+              addr.village ||
+              addr.town ||
+              addr.suburb ||
+              addr.city ||
+              addr.country;
+            if (resolved) {
+              placeName = `${resolved} (${parsedCoords.label})`;
+              displayName = r.display_name || placeName;
+              region = [addr.state, addr.country].filter(Boolean).join(", ") || region;
+              saveCachedGeocodeReverse(parsedCoords.lat, parsedCoords.lon, {
+                id: `rev-${parsedCoords.lat.toFixed(3)}-${parsedCoords.lon.toFixed(3)}`,
+                name: resolved,
+                displayName,
+                lat: parsedCoords.lat,
+                lon: parsedCoords.lon,
+                region,
+                tier,
+              });
+            }
+          }
+        } catch {
+          // Offline nearest gazetteer fallback below
+        }
+      }
+      if (placeName === parsedCoords.label) {
+        let nearest = OFFLINE_GEO_GAZETTEER[0];
+        let bestDist = Infinity;
+        for (const p of OFFLINE_GEO_GAZETTEER) {
+          const d = Math.hypot(p.lat - parsedCoords.lat, p.lon - parsedCoords.lon);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = p;
+          }
+        }
+        if (bestDist < 4.5) {
+          placeName = `Near ${nearest.name} (${parsedCoords.label})`;
+          region = nearest.region;
+        }
+      }
+      res.json({
+        results: [
+          {
+            id: `coord-${parsedCoords.lat.toFixed(5)}-${parsedCoords.lon.toFixed(5)}`,
+            name: placeName,
+            displayName,
+            lat: parsedCoords.lat,
+            lon: parsedCoords.lon,
+            region,
+            tier,
+          },
+        ],
+        source: "coordinates",
+      });
+      return;
+    }
+
+    if (allowOnline) {
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&q=${encodeURIComponent(q)}`;
         const upstream = await fetch(url, {
@@ -2975,7 +3231,7 @@ async function startServer() {
   const listenPort = Number(process.env.PORT) || 3000;
   app.listen(listenPort, "0.0.0.0", () => {
     console.log(`JARVIS server listening on http://localhost:${listenPort}`);
-    // Pre-warm offline global base map tiles (z=0..2) asynchronously so offline satellite zoom works immediately
+    // Pre-warm offline global base map tiles (z=0..2 satellite + labels) asynchronously so offline zoom works immediately
     setTimeout(() => {
       const cfg = storage.getConfig();
       const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
@@ -2987,6 +3243,7 @@ async function startServer() {
         maxZoom: 2,
         radiusTiles: 0,
         includeGlobalBase: true,
+        includeLabels: true,
         allowOnlineFetch: allowOnline,
       }).catch(() => {});
     }, 800);

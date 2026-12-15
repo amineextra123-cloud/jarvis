@@ -4,10 +4,13 @@ import {
   GestureTemporalEngine,
   OneEuroFilter,
   RealtimeWebcamHandTracker,
+  buildSyntheticBodyLandmarks,
   buildSyntheticHandLandmarks,
+  drawBodySkeletonOverlay,
   drawHandSkeletonOverlay,
   findMatchingCustomRule,
   type HandTrackingFrame,
+  type VisionTrackingMode,
 } from "../lib/handTracking";
 import type {
   CustomGestureRule,
@@ -79,10 +82,13 @@ export function VisionStudioView({
   const [virtualGesture, setVirtualGesture] = useState<GestureTriggerId>("two_hand_spread");
   const [virtualSpread, setVirtualSpread] = useState(0.65);
   const [virtualPos, setVirtualPos] = useState({ x: 0.5, y: 0.52 });
+  const trackingMode: VisionTrackingMode =
+    config.vision.tracking_mode === "full_body" ? "full_body" : "hands";
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const trackerRef = useRef<RealtimeWebcamHandTracker | null>(null);
   const lastCooldownRef = useRef<Record<string, number>>({});
   const virtualTemporalRef = useRef(new GestureTemporalEngine());
 
@@ -108,6 +114,10 @@ export function VisionStudioView({
   onHandFrameRef.current = onHandFrame;
   const onTriggerMacroRef = useRef(onTriggerMacro);
   onTriggerMacroRef.current = onTriggerMacro;
+  const trackerEngineRef = useRef(trackerEngine);
+  trackerEngineRef.current = trackerEngine;
+  const detectedGestureRef = useRef(detectedGesture);
+  detectedGestureRef.current = detectedGesture;
 
   useEffect(() => {
     const mc = config.vision.one_euro_min_cutoff ?? 1.2;
@@ -141,7 +151,10 @@ export function VisionStudioView({
       };
     }
 
-    setDetectedGesture(smoothFrame.gesture);
+    if (detectedGestureRef.current !== smoothFrame.gesture) {
+      detectedGestureRef.current = smoothFrame.gesture;
+      setDetectedGesture(smoothFrame.gesture);
+    }
     const rule = findMatchingCustomRule(rulesRef.current, smoothFrame);
     if (rule) {
       const now = Date.now();
@@ -187,14 +200,24 @@ export function VisionStudioView({
       ctx.stroke();
     }
 
-    const landmarks = buildSyntheticHandLandmarks(
-      virtualGesture,
-      virtualPos.x,
-      virtualPos.y,
-      virtualSpread
-    );
-    drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, landmarks, accentColor, virtualGesture);
-  }, [camActive, virtualGesture, virtualPos, virtualSpread, accentColor]);
+    if (trackingMode === "full_body") {
+      const bodyLm = buildSyntheticBodyLandmarks(
+        virtualGesture,
+        virtualPos.x,
+        virtualPos.y,
+        virtualSpread
+      );
+      drawBodySkeletonOverlay(ctx, canvas.width, canvas.height, bodyLm, accentColor, virtualGesture);
+    } else {
+      const landmarks = buildSyntheticHandLandmarks(
+        virtualGesture,
+        virtualPos.x,
+        virtualPos.y,
+        virtualSpread
+      );
+      drawHandSkeletonOverlay(ctx, canvas.width, canvas.height, landmarks, accentColor, virtualGesture);
+    }
+  }, [camActive, trackingMode, virtualGesture, virtualPos, virtualSpread, accentColor]);
 
   // Live Camera + Shared RealtimeWebcamHandTracker (GPU -> CPU MediaPipe + YCbCr optical fallback)
   useEffect(() => {
@@ -211,9 +234,12 @@ export function VisionStudioView({
     let lastFrameTime = performance.now();
     let frameCounter = 0;
     const tracker = new RealtimeWebcamHandTracker();
+    trackerRef.current = tracker;
+    const initMode: VisionTrackingMode =
+      configRef.current.vision.tracking_mode === "full_body" ? "full_body" : "hands";
 
     void tracker
-      .init(configRef.current.vision.min_detection_confidence ?? 0.55)
+      .init(configRef.current.vision.min_detection_confidence ?? 0.55, initMode)
       .then((engine) => {
         if (!cancelled) setTrackerEngine(engine);
       });
@@ -253,6 +279,8 @@ export function VisionStudioView({
           const video = videoRef.current;
           const canvas = canvasRef.current;
           if (video && canvas && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+            const activeMode: VisionTrackingMode =
+              configRef.current.vision.tracking_mode === "full_body" ? "full_body" : "hands";
             const frame = tracker.processVideoFrame(
               video,
               canvas,
@@ -262,12 +290,16 @@ export function VisionStudioView({
                 invertY: Boolean(configRef.current.vision.invert_y),
                 oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 1.2,
                 oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.04,
+                trackingMode: activeMode,
               },
               accentColorRef.current
             );
 
             if (frame) {
-              setTrackerEngine(frame.engine);
+              if (trackerEngineRef.current !== frame.engine) {
+                trackerEngineRef.current = frame.engine;
+                setTrackerEngine(frame.engine);
+              }
               dispatchFrame(frame);
             }
           }
@@ -295,6 +327,7 @@ export function VisionStudioView({
       cancelAnimationFrame(rafId);
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+      trackerRef.current = null;
       tracker.dispose();
     };
   }, [camActive]);
@@ -335,11 +368,14 @@ export function VisionStudioView({
 
   const triggerVirtualGesture = (g: GestureTriggerId, spreadVal = virtualSpread, pos = virtualPos) => {
     setVirtualGesture(g);
-    const landmarks = buildSyntheticHandLandmarks(g, pos.x, pos.y, spreadVal);
+    const landmarks = trackingMode === "hands" ? buildSyntheticHandLandmarks(g, pos.x, pos.y, spreadVal) : [];
+    const bodyLandmarks =
+      trackingMode === "full_body" ? buildSyntheticBodyLandmarks(g, pos.x, pos.y, spreadVal) : undefined;
     dispatchFrame({
       detected: true,
       engine: "virtual_pad",
-      handedness: "right",
+      trackingMode,
+      handedness: trackingMode === "full_body" ? "both" : "right",
       cursorX: pos.x,
       cursorY: pos.y,
       pinchDistance: g === "pinch" ? 0.12 : 0.75,
@@ -347,6 +383,7 @@ export function VisionStudioView({
       gesture: g,
       confidence: 0.99,
       landmarks,
+      bodyLandmarks,
     });
   };
 
@@ -362,7 +399,35 @@ export function VisionStudioView({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center rounded-lg border border-white/15 bg-black/40 p-0.5 text-xs font-mono">
+            {(
+              [
+                { id: "hands", label: "Hand Tracking" },
+                { id: "full_body", label: "Full Body Tracking" },
+              ] as Array<{ id: VisionTrackingMode; label: string }>
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`studio-tracking-mode-${m.id}`}
+                onClick={() => {
+                  void updateVision({ tracking_mode: m.id });
+                  if (trackerRef.current) {
+                    void trackerRef.current.setTrackingMode(m.id).then((eng) => setTrackerEngine(eng));
+                  }
+                }}
+                className="px-2.5 py-1 rounded-md transition-colors"
+                style={{
+                  backgroundColor: trackingMode === m.id ? `${accentColor}26` : "transparent",
+                  color: trackingMode === m.id ? accentColor : "#94A3B8",
+                }}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
           <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer border border-white/15 bg-black/35 px-3 py-1.5 rounded-lg">
             <input
               type="checkbox"
@@ -370,7 +435,7 @@ export function VisionStudioView({
               onChange={(e) => void updateVision({ hologram_control_enabled: e.target.checked })}
               className="accent-cyan-400"
             />
-            Link Hand Gestures to 3D Hologram
+            Link Gestures to 3D Hologram
           </label>
 
           <button
@@ -395,7 +460,7 @@ export function VisionStudioView({
         <section className="xl:col-span-5 rounded-xl border border-white/10 bg-black/35 p-4 space-y-4">
           <div className="flex items-center justify-between text-xs text-slate-300 font-mono">
             <span>
-              TRACKER: {trackerEngine.toUpperCase()} · {detectedGesture.toUpperCase()}
+              TRACKER: {trackerEngine.toUpperCase()} · {trackingMode === "full_body" ? "BODY" : "HANDS"} · {detectedGesture.toUpperCase()}
             </span>
             <span className="tabular-nums">{camActive ? `${fps} FPS` : "1€ PAD"}</span>
           </div>

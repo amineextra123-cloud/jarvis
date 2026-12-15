@@ -1001,18 +1001,19 @@ export function CommandCenterView({
           </div>
         )}
 
-        {/* Unobstructed 3D Hologram / Earth Globe Canvas */}
+        {/* Unobstructed 3D Hologram / Earth Globe Canvas (keeps Three.js core mounted across mode switches to eliminate lag) */}
         <div className="flex-1 min-h-0 relative">
-          {hologramMode === "globe" ? (
+          {hologramMode === "globe" && (
             <EarthGlobeView
               theme={theme}
               handRotationOffset={handRotationOffset}
               focusQuery={globeFocusQuery}
               onClose={() => onSetHologramMode("core")}
             />
-          ) : (
+          )}
+          <div className={hologramMode === "globe" ? "hidden" : "w-full h-full"}>
             <HologramViewport
-              mode={hologramMode}
+              mode={hologramMode === "globe" ? "core" : hologramMode}
               blueprint={blueprint}
               explodeFactor={explodeFactor}
               selectedPartId={selectedPart?.id || null}
@@ -1037,14 +1038,16 @@ export function CommandCenterView({
               showMatrixRain={config.ui.show_matrix_rain !== false}
               handCursor={handCursor}
               handRotationOffset={handRotationOffset}
+              paused={hologramMode === "globe"}
             />
-          )}
+          </div>
 
           {handTrackingInline && (
             <InlineHandCameraPanel
               config={config}
               accentColor={theme.accent}
               onHandFrame={onHandFrame}
+              onUpdateConfig={onUpdateConfig}
               onClose={() => onSetHandTrackingInline(false)}
             />
           )}

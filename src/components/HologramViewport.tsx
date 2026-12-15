@@ -45,6 +45,7 @@ interface HologramViewportProps {
   showMatrixRain: boolean;
   handCursor?: { x: number; y: number; active: boolean; gesture: string } | null;
   handRotationOffset?: { yaw: number; pitch: number; zoom: number };
+  paused?: boolean;
 }
 
 function createGeometryForPart(part: HologramPart): THREE.BufferGeometry {
@@ -253,10 +254,12 @@ export function HologramViewport({
   showMatrixRain,
   handCursor,
   handRotationOffset,
+  paused = false,
 }: HologramViewportProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement>(null);
   const eqBarsRef = useRef<Array<HTMLDivElement | null>>([]);
+  const viewportCursorRef = useRef<HTMLDivElement>(null);
   const [callouts, setCallouts] = useState<ProjectedCallout[]>([]);
 
   const stateRef = useRef({
@@ -274,6 +277,7 @@ export function HologramViewport({
     handCursor,
     handRotationOffset,
     partOverrides,
+    paused,
   });
   stateRef.current = {
     mode,
@@ -290,7 +294,20 @@ export function HologramViewport({
     handCursor,
     handRotationOffset,
     partOverrides,
+    paused,
   };
+
+  useEffect(() => {
+    const onCursorMove = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ x: number; y: number; active: boolean }>).detail;
+      const el = viewportCursorRef.current;
+      if (!el || !detail) return;
+      el.style.left = `${detail.x * 100}%`;
+      el.style.top = `${detail.y * 100}%`;
+    };
+    window.addEventListener("jarvis-hand-cursor", onCursorMove);
+    return () => window.removeEventListener("jarvis-hand-cursor", onCursorMove);
+  }, []);
 
   const sampleAudioRef = useRef(sampleAudio);
   sampleAudioRef.current = sampleAudio;
@@ -681,10 +698,17 @@ export function HologramViewport({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
+      const s = stateRef.current;
+      if (s.paused) {
+        lastTime = now;
+        timerId = window.setTimeout(() => {
+          if (!disposed) rafId = requestAnimationFrame(tick);
+        }, 120);
+        return;
+      }
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
-      const s = stateRef.current;
       const isProject = s.mode === "project";
       if (s.mode !== lastMode) {
         lastMode = s.mode;
@@ -1297,9 +1321,10 @@ export function HologramViewport({
         </div>
       )}
 
-      {/* Hand Tracking Spatial Cursor Reticle */}
+      {/* Hand Tracking Spatial Cursor Reticle (positioned via ref/event to avoid React re-render lag) */}
       {handCursor?.active && (
         <div
+          ref={viewportCursorRef}
           className="pointer-events-none absolute z-20 w-7 h-7 -ml-3.5 -mt-3.5 rounded-full border-2 border-amber-400 flex items-center justify-center"
           style={{ left: `${handCursor.x * 100}%`, top: `${handCursor.y * 100}%` }}
         >

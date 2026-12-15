@@ -327,6 +327,113 @@ export function matchFastPath(prompt: string): FastPathMatch | null {
     };
   }
 
+  // 3D & Blender Studio Full Control
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:clear|remove|delete|wipe|empty|reset)\s+(?:everything|all|all\s+objects?|all\s+parts?|scene)?\s*(?:in|from)?\s*(?:the\s+)?(?:3d\s*(?:&|and)?\s*blender\s*studio|3d\s*studio|blender\s*studio)(?:\s+scene)?$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "studio_3d_clear",
+      tool_name: "manage_3d_studio",
+      arguments: { action: "clear_all" },
+      summary_template: "{result}",
+    };
+  }
+
+  const studioAddMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?add\s+(?:a\s+|an\s+)?(?:(cyan|blue|red|crimson|gold|amber|yellow|green|emerald|purple|violet|white|silver|black)\s+)?(box|cube|cylinder|sphere|ball|torus|ring|cone|octahedron|icosahedron|capsule)(?:\s+named\s+([a-z0-9 _-]{2,24}))?\s+(?:to|in)\s+(?:the\s+)?(?:3d\s*(?:&|and)?\s*blender\s*studio|3d\s*studio|blender\s*studio|scene)$/i
+  );
+  if (studioAddMatch) {
+    const rawShape = studioAddMatch[2].toLowerCase();
+    const shape = rawShape === "cube" ? "box" : rawShape === "ball" ? "sphere" : rawShape;
+    return {
+      intent: "studio_3d_add_part",
+      tool_name: "manage_3d_studio",
+      arguments: {
+        action: "add_part",
+        shape,
+        ...(studioAddMatch[1] ? { color: studioAddMatch[1].toLowerCase() } : {}),
+        ...(studioAddMatch[3] ? { part_name: studioAddMatch[3].trim() } : {}),
+      },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|activate)\s+(?:auto\s*-?\s*start|start\s+on\s+boot)$/i.test(text)
+  ) {
+    return {
+      intent: "enable_auto_start",
+      tool_name: "update_jarvis_settings",
+      arguments: { auto_start: true },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|deactivate)\s+(?:auto\s*-?\s*start|start\s+on\s+boot)$/i.test(text)
+  ) {
+    return {
+      intent: "disable_auto_start",
+      tool_name: "update_jarvis_settings",
+      arguments: { auto_start: false },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:switch\s+to|enable|activate)\s+(?:full[\s-]*body(?:\s+motion)?(?:\s+tracking)?|pose\s+tracking)$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "tracking_full_body",
+      tool_name: "update_jarvis_settings",
+      arguments: { tracking_mode: "full_body" },
+      summary_template: "{result}",
+      ui_action: "switch_to_hand_tracking",
+    };
+  }
+
+  // Social Media Auto-Responder Fast-Path
+  const socialToggleMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?(enable|turn\s+on|activate|disable|turn\s+off|pause)\s+(whatsapp|discord|telegram|instagram|messenger|facebook|slack|twitter|x|sms|social\s*(?:media)?)(?:\s+auto[\s-]*(?:reply|replies|responder))?$/i
+  );
+  if (socialToggleMatch) {
+    const isEnable = /^(enable|turn\s+on|activate)/i.test(socialToggleMatch[1]);
+    const target = socialToggleMatch[2].toLowerCase();
+    if (/social/.test(target)) {
+      return {
+        intent: isEnable ? "social_enable_all" : "social_disable_all",
+        tool_name: "social_auto_responder",
+        arguments: { action: isEnable ? "enable_all" : "disable_all" },
+        summary_template: "{result}",
+      };
+    }
+    const platform = target === "facebook" ? "messenger" : target === "twitter" ? "x" : target;
+    return {
+      intent: isEnable ? "social_enable_platform" : "social_disable_platform",
+      tool_name: "social_auto_responder",
+      arguments: { action: isEnable ? "enable_platform" : "disable_platform", platform },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:open|show)\s+(?:social\s+(?:media\s+)?(?:auto[\s-]*responder|messages|hub)|auto[\s-]*responder)$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "open_os_assistant",
+      tool_name: "ui_mode_switch",
+      arguments: { target: "os_assistant", tab: "os_assistant" },
+      summary_template: "Opening Social Auto-Responder & OS Assistant Suite.",
+      ui_action: "open_os_assistant",
+    };
+  }
+
   if (/^(?:jarvis\s+)?mute\s+(?:my\s+)?(?:mic|microphone)$/i.test(text)) {
     return {
       intent: "mute_mic",

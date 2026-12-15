@@ -53,41 +53,144 @@ export function ModelStudio3DView({
 
   // Parametric Blender Studio state
   const [modelName, setModelName] = useState("jarvis_turbine_core");
-  const [parts, setParts] = useState<StudioPartSpec[]>([
-    {
-      id: "p1",
-      name: "CoreHousing",
-      shape: "cylinder",
-      dimensions: [0.65, 1.2, 0.65],
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      color: "#00E5FF",
-    },
-    {
-      id: "p2",
-      name: "MagneticRing",
-      shape: "torus",
-      dimensions: [0.95, 0.08, 0.08],
-      position: [0, 0.1, 0],
-      rotation: [Math.PI / 2, 0, 0],
-      color: "#F59E0B",
-    },
-    {
-      id: "p3",
-      name: "UpperEmitter",
-      shape: "cone",
-      dimensions: [0.45, 0.6, 0.45],
-      position: [0, 0.9, 0],
-      rotation: [0, 0, 0],
-      color: "#38BDF8",
-    },
-  ]);
-  const [selectedPartId, setSelectedPartId] = useState<string>("p1");
+  const [parts, setParts] = useState<StudioPartSpec[]>([]);
+  const [selectedPartId, setSelectedPartId] = useState<string>("");
   const [bpyOutput, setBpyOutput] = useState<string>("");
+  const studioLoadedRef = useRef(false);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneGroupRef = useRef<THREE.Group | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const persistStudioState = useCallback(
+    async (next: { modelName?: string; parts?: StudioPartSpec[]; wireframe?: boolean }) => {
+      try {
+        await fetch("/api/models3d/studio", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: next.modelName,
+            wireframe_only: next.wireframe,
+            parts: (next.parts || []).map((p) => ({
+              id: p.id,
+              name: p.name,
+              subsystem: "jarvis_studio",
+              description: "Studio part",
+              shape: p.shape,
+              dimensions: p.dimensions,
+              basePosition: p.position,
+              baseRotation: p.rotation,
+              explodeVector: [0, 0.8, 0],
+              color: p.color,
+              wireframeColor: "#ffffff",
+              metalness: 0.7,
+              roughness: 0.25,
+              opacity: 0.92,
+              telemetryLabel: p.shape.toUpperCase(),
+              telemetryValue: "LIVE",
+              visible: true,
+              scale: 1,
+            })),
+          }),
+        });
+      } catch {
+        // ignore transient errors
+      }
+    },
+    []
+  );
+
+  const applySyncedStudio = useCallback(
+    (scene: {
+      title?: string;
+      model_name?: string;
+      wireframe_only?: boolean;
+      wireframe?: boolean;
+      last_bpy_script?: string;
+      parts?: Array<Record<string, unknown>>;
+    }) => {
+      const nextTitle = scene.title ?? scene.model_name;
+      if (typeof nextTitle === "string" && nextTitle.trim()) setModelName(nextTitle);
+      if (typeof scene.wireframe_only === "boolean") setWireframe(scene.wireframe_only);
+      else if (typeof scene.wireframe === "boolean") setWireframe(scene.wireframe);
+      if (typeof scene.last_bpy_script === "string") setBpyOutput(scene.last_bpy_script);
+      if (Array.isArray(scene.parts)) {
+        const normalized: StudioPartSpec[] = scene.parts.map((raw, idx) => {
+          const rawShape = String(raw.shape || "box");
+          const shape: StudioPartSpec["shape"] =
+            rawShape === "sphere" ||
+            rawShape === "cylinder" ||
+            rawShape === "cone" ||
+            rawShape === "torus"
+              ? rawShape
+              : rawShape === "ring"
+              ? "torus"
+              : "box";
+          const pos = (Array.isArray(raw.basePosition)
+            ? raw.basePosition
+            : Array.isArray(raw.position)
+            ? raw.position
+            : [0, 0, 0]) as [number, number, number];
+          const rot = (Array.isArray(raw.baseRotation)
+            ? raw.baseRotation
+            : Array.isArray(raw.rotation)
+            ? raw.rotation
+            : [0, 0, 0]) as [number, number, number];
+          const dims = (Array.isArray(raw.dimensions) && raw.dimensions.length === 3
+            ? raw.dimensions
+            : [0.8, 0.8, 0.8]) as [number, number, number];
+          return {
+            id: String(raw.id || `p-${idx}`),
+            name: String(raw.name || `Mesh_${idx + 1}`),
+            shape,
+            dimensions: [Number(dims[0]) || 0.8, Number(dims[1]) || 0.8, Number(dims[2]) || 0.8],
+            position: [Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0],
+            rotation: [Number(rot[0]) || 0, Number(rot[1]) || 0, Number(rot[2]) || 0],
+            color: String(raw.color || "#00E5FF"),
+          };
+        });
+        setParts(normalized);
+        setSelectedPartId((prev) =>
+          normalized.some((p) => p.id === prev) ? prev : normalized[0]?.id || ""
+        );
+      }
+      studioLoadedRef.current = true;
+    },
+    []
+  );
+
+  useEffect(() => {
+    void fetch("/api/models3d/studio")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.scene) applySyncedStudio(d.scene);
+      })
+      .catch(() => {});
+
+    const onStudioUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        title?: string;
+        model_name?: string;
+        parts?: Array<Record<string, unknown>>;
+        wireframe_only?: boolean;
+        wireframe?: boolean;
+        last_bpy_script?: string;
+      } | undefined>).detail;
+      if (detail) {
+        applySyncedStudio(detail);
+        setStatusMsg(`JARVIS AI updated 3D Studio (${detail.parts?.length ?? 0} meshes)`);
+      } else {
+        void fetch("/api/models3d/studio")
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.scene) applySyncedStudio(d.scene);
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("jarvis-studio-3d-updated", onStudioUpdated);
+    return () => window.removeEventListener("jarvis-studio-3d-updated", onStudioUpdated);
+  }, [applySyncedStudio]);
 
   const scanFolder = useCallback(async (targetPath?: string) => {
     try {
@@ -242,7 +345,32 @@ export function ModelStudio3DView({
 
   useEffect(() => {
     rebuildParametricScene();
-  }, [rebuildParametricScene]);
+    if (studioLoadedRef.current) {
+      void persistStudioState({ modelName, parts, wireframe });
+    }
+  }, [rebuildParametricScene, modelName, parts, wireframe, persistStudioState]);
+
+  const handleClearEverything = async () => {
+    try {
+      const resp = await fetch("/api/models3d/studio", { method: "DELETE" });
+      if (resp.ok) {
+        const d = await resp.json();
+        if (d.scene) applySyncedStudio(d.scene);
+      } else {
+        setParts([]);
+        setSelectedPartId("");
+        setBpyOutput("");
+      }
+      setBlendReport(null);
+      clearSceneGroup();
+      setStatusMsg("3D Studio cleared — scene is empty (0 meshes)");
+    } catch {
+      setParts([]);
+      setSelectedPartId("");
+      setBpyOutput("");
+      clearSceneGroup();
+    }
+  };
 
   const load3DArrayBufferOrUrl = async (ext: string, url: string, label: string, rawBytes?: ArrayBuffer) => {
     const group = sceneGroupRef.current;
@@ -451,17 +579,30 @@ export function ModelStudio3DView({
 
           <div className="max-h-48 overflow-y-auto space-y-1">
             {models3d.map((f) => (
-              <button
-                key={f.relPath}
-                type="button"
-                onClick={() =>
-                  void load3DArrayBufferOrUrl(f.ext, `/api/models3d/file?rel=${encodeURIComponent(f.relPath)}`, f.name)
-                }
-                className="w-full text-left px-2.5 py-1.5 rounded border border-cyan-500/25 bg-cyan-950/20 text-[11px] font-mono text-cyan-100 hover:bg-cyan-900/30 flex items-center justify-between"
-              >
-                <span className="truncate">{f.relPath}</span>
-                <span className="text-[10px] text-cyan-400 shrink-0 ml-2">{f.ext.toUpperCase()}</span>
-              </button>
+              <div key={f.relPath} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void load3DArrayBufferOrUrl(f.ext, `/api/models3d/file?rel=${encodeURIComponent(f.relPath)}`, f.name)
+                  }
+                  className="flex-1 min-w-0 text-left px-2.5 py-1.5 rounded border border-cyan-500/25 bg-cyan-950/20 text-[11px] font-mono text-cyan-100 hover:bg-cyan-900/30 flex items-center justify-between"
+                >
+                  <span className="truncate">{f.relPath}</span>
+                  <span className="text-[10px] text-cyan-400 shrink-0 ml-2">{f.ext.toUpperCase()}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${f.name}`}
+                  onClick={async () => {
+                    await fetch(`/api/models3d/files/${encodeURIComponent(f.name)}`, { method: "DELETE" });
+                    void scanFolder();
+                  }}
+                  className="p-1.5 rounded border border-rose-500/30 text-rose-300 hover:bg-rose-950/30"
+                  title="Delete model file"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
             ))}
             {files.slice(0, 20).map((f) => (
               <div key={`f-${f.relPath}`} className="flex items-center justify-between px-2 py-1 text-[10px] font-mono text-slate-400">
@@ -585,9 +726,10 @@ export function ModelStudio3DView({
                   >
                     <Copy className="w-3 h-3 text-cyan-400" /> Duplicate
                   </button>
-                  {parts.length > 1 && (
+                  {parts.length >= 1 && (
                     <button
                       type="button"
+                      data-testid="studio-delete-part-btn"
                       onClick={() => {
                         const remaining = parts.filter((p) => p.id !== selectedPart.id);
                         setParts(remaining);
@@ -710,6 +852,14 @@ export function ModelStudio3DView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-testid="studio-clear-all-btn"
+                onClick={() => void handleClearEverything()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-500/40 bg-rose-950/25 text-[11px] text-rose-300 hover:bg-rose-950/45"
+              >
+                <Trash2 className="w-3 h-3" /> Clear All
+              </button>
+              <button
+                type="button"
                 onClick={() => setWireframe((v) => !v)}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/15 text-[11px]"
               >
@@ -720,7 +870,7 @@ export function ModelStudio3DView({
                 onClick={rebuildParametricScene}
                 className="px-2 py-1 rounded border border-white/15 text-[11px]"
               >
-                Reset Modeler Mesh
+                Refresh Viewport
               </button>
             </div>
           </div>

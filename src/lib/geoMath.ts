@@ -83,3 +83,71 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+export interface ParsedCoordinatesResult {
+  lat: number;
+  lon: number;
+  label: string;
+}
+
+function dmsToDecimal(deg: number, min: number, sec: number, hemi: string): number {
+  const abs = Math.abs(deg) + Math.abs(min) / 60 + Math.abs(sec) / 3600;
+  const sign = /[SW]/i.test(hemi) || deg < 0 ? -1 : 1;
+  return sign * abs;
+}
+
+export function parseCoordinatesQuery(raw: string): ParsedCoordinatesResult | null {
+  const q = String(raw || "").trim();
+  if (!q || q.length > 96) return null;
+
+  const normalizePair = (lat: number, lon: number): ParsedCoordinatesResult | null => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    const rLat = Number(lat.toFixed(6));
+    const rLon = Number(lon.toFixed(6));
+    return {
+      lat: rLat,
+      lon: rLon,
+      label: `${rLat.toFixed(4)}°, ${rLon.toFixed(4)}°`,
+    };
+  };
+
+  // 1. DMS format e.g. 33°34'23.1"N 7°35'23.2"W or 33° 34' N, 7° 35' W
+  const dmsRegex =
+    /(-?\d{1,3})\s*[°d]\s*(\d{1,2})\s*(?:['′m]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″s])?)?\s*([NS])[\s,;]+(-?\d{1,3})\s*[°d]\s*(\d{1,2})\s*(?:['′m]\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″s])?)?\s*([EW])/i;
+  const dms = q.match(dmsRegex);
+  if (dms) {
+    const lat = dmsToDecimal(Number(dms[1]), Number(dms[2]), Number(dms[3] || 0), dms[4]);
+    const lon = dmsToDecimal(Number(dms[5]), Number(dms[6]), Number(dms[7] || 0), dms[8]);
+    return normalizePair(lat, lon);
+  }
+
+  // 2. Cardinal decimal e.g. 33.5731 N, 7.5898 W or 33.57°N 7.59°W
+  const cardRegex =
+    /^\s*(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s]+\s*(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])\s*$/i;
+  const card = q.match(cardRegex);
+  if (card) {
+    const lat = Number(card[1]) * (/S/i.test(card[2]) ? -1 : 1);
+    const lon = Number(card[3]) * (/W/i.test(card[4]) ? -1 : 1);
+    return normalizePair(lat, lon);
+  }
+
+  // 3. Tagged decimal e.g. lat: 33.57 lon: -7.59 or lat=33.57, lng=-7.59
+  const taggedRegex =
+    /^\s*(?:lat(?:itude)?)\s*[:=]\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?[\s,;]+(?:lon(?:gitude)?|lng)\s*[:=]\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*$/i;
+  const tagged = q.match(taggedRegex);
+  if (tagged) {
+    return normalizePair(Number(tagged[1]), Number(tagged[2]));
+  }
+
+  // 4. Plain decimal pair e.g. 33.5731, -7.5898 or 33.5731 -7.5898
+  const plainRegex =
+    /^\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s]\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*$/;
+  const plain = q.match(plainRegex);
+  if (plain) {
+    return normalizePair(Number(plain[1]), Number(plain[2]));
+  }
+
+  return null;
+}
+
