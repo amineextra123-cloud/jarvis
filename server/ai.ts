@@ -206,17 +206,29 @@ export class CognitiveRouterService {
 
   private async computeProvidersStatus() {
     const cfg = this.storage.getConfig();
+    const hasApiKey = isValidCloudApiKey(process.env.GEMINI_API_KEY);
+    const offlineProbeFallback = (provider: string, endpoint: string): LocalProviderProbe => ({
+      available: false,
+      provider,
+      endpoint,
+      models: [],
+    });
+
+    const skipLocalProbes = cfg.providers.routing_mode === "online_only" && hasApiKey && !cfg.providers.simulate_offline;
     const [bionic, lmStudio, networkOnline] = await Promise.all([
-      this.probeLocalEndpoint(cfg.providers.bionic_base_url, "Bionic LLM Studio"),
-      this.probeLocalEndpoint(cfg.providers.lm_studio_base_url, "LM Studio"),
-      this.probeInternetConnectivity(),
+      skipLocalProbes
+        ? Promise.resolve(offlineProbeFallback("Bionic LLM Studio", cfg.providers.bionic_base_url))
+        : this.probeLocalEndpoint(cfg.providers.bionic_base_url, "Bionic LLM Studio"),
+      skipLocalProbes
+        ? Promise.resolve(offlineProbeFallback("LM Studio", cfg.providers.lm_studio_base_url))
+        : this.probeLocalEndpoint(cfg.providers.lm_studio_base_url, "LM Studio"),
+      cfg.providers.simulate_offline ? Promise.resolve(false) : this.probeInternetConnectivity(),
     ]);
     const primaryLocal =
       cfg.providers.active_local_backend === "bionic" ? bionic : lmStudio;
     const secondaryLocal =
       cfg.providers.active_local_backend === "bionic" ? lmStudio : bionic;
     const activeLocal = primaryLocal.available ? primaryLocal : secondaryLocal;
-    const hasApiKey = isValidCloudApiKey(process.env.GEMINI_API_KEY);
 
     const decision = selectInferenceTierWithReason({
       mode: cfg.providers.routing_mode,
@@ -241,7 +253,7 @@ export class CognitiveRouterService {
       lm_studio: lmStudio,
       cloud_gemini: {
         configured: hasApiKey,
-        model: cfg.providers.gemini_model || "gemini-4-hydrogen",
+        model: cfg.providers.gemini_model || "gemini-3.5-flash-lite",
       },
     };
   }
@@ -260,7 +272,7 @@ export class CognitiveRouterService {
       cfg.providers.preferred_cloud_provider || "gemini",
     ].join("|");
 
-    const cacheTtl = this.cachedStatus?.network_online ? 25000 : 1500;
+    const cacheTtl = this.cachedStatus?.network_online ? 45000 : 4000;
     if (
       !force &&
       this.cachedStatus &&
@@ -1041,11 +1053,11 @@ export class CognitiveRouterService {
       : [];
 
     const contents: Array<{ role: "user" | "model"; parts: Array<Record<string, unknown>> }> =
-      buildGeminiConversationContents(history, 14);
+      buildGeminiConversationContents(history, 10);
     const lastUserText =
       String(history.filter((h) => h.role === "user").slice(-1)[0]?.content || "");
     const needsDeeperThinking =
-      /\b(github|repo|repository|code|debug|fix|why|explain|compare|analyze|plan|write|build|architecture)\b/i.test(
+      /\b(architect|algorithm|prove|derive|analyze codebase|multi-step|write full)\b/i.test(
         lastUserText
       );
 
@@ -1061,13 +1073,7 @@ export class CognitiveRouterService {
           systemInstruction: systemPrompt,
           ...(abortSignal ? { abortSignal } : {}),
           ...(declarations.length ? { tools: [{ functionDeclarations: declarations }] } : {}),
-          ...(model.startsWith("gemini-4-")
-            ? {
-                thinkingConfig: {
-                  thinkingLevel: needsDeeperThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
-                },
-              }
-            : model === "gemini-3.5-flash-lite"
+          ...(model.startsWith("gemini-4-") || model === "gemini-3.5-flash-lite" || model.startsWith("gemini-3")
             ? {
                 thinkingConfig: {
                   thinkingLevel: needsDeeperThinking ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,

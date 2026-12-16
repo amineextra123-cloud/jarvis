@@ -132,3 +132,67 @@ export function assessModelHardwareFit(params: {
     summary,
   };
 }
+
+export interface ClientHardwareOverride {
+  ramGb?: number;
+  vramGb?: number;
+  gpuName?: string;
+}
+
+export function applyClientHardwareOverride(
+  base: HardwareFitProfile,
+  override?: ClientHardwareOverride
+): HardwareFitProfile {
+  if (!override) return base;
+  const hasRam = typeof override.ramGb === "number" && Number.isFinite(override.ramGb) && override.ramGb > 0;
+  const hasVram = typeof override.vramGb === "number" && Number.isFinite(override.vramGb) && override.vramGb >= 0;
+  const cleanGpuName = typeof override.gpuName === "string" ? override.gpuName.trim().slice(0, 80) : "";
+
+  if (!hasRam && !hasVram && !cleanGpuName) return base;
+
+  const systemRamGb = hasRam
+    ? Number(Math.min(2048, Math.max(2, override.ramGb!)).toFixed(2))
+    : base.system_ram_gb;
+  const freeRamGb = hasRam
+    ? Number(Math.max(1, systemRamGb * 0.72).toFixed(2))
+    : base.free_ram_gb;
+
+  let gpuPresent = base.gpu_present;
+  let gpuVramGb = base.gpu_vram_gb;
+  let gpuName = base.gpu_name;
+
+  if (hasVram) {
+    const clampedVram = Number(Math.min(512, Math.max(0, override.vramGb!)).toFixed(2));
+    gpuVramGb = clampedVram;
+    gpuPresent = clampedVram > 0;
+    if (cleanGpuName) {
+      gpuName = cleanGpuName;
+    } else if (gpuPresent && (!gpuName || /integrated|cpu only/i.test(gpuName))) {
+      gpuName = "Dedicated Desktop GPU";
+    } else if (!gpuPresent) {
+      gpuName = "Integrated / CPU Only";
+    }
+  } else if (cleanGpuName) {
+    gpuName = cleanGpuName;
+  }
+
+  const unifiedMemoryGb = gpuPresent
+    ? 0
+    : Math.min(systemRamGb, systemRamGb >= 16 ? Number((systemRamGb * 0.5).toFixed(2)) : 0);
+
+  const rec = gpuPresent
+    ? `${gpuName} (${gpuVramGb.toFixed(1)} GB VRAM) · ${systemRamGb.toFixed(0)} GB RAM — CUDA/Vulkan GPU offload ready.`
+    : `System RAM (${systemRamGb.toFixed(1)} GB) / ${base.cpu_cores} CPU threads — recommend Q4_K_M models <= ${Math.max(2, Math.floor(systemRamGb * 0.5))} GB.`;
+
+  return {
+    ...base,
+    gpu_present: gpuPresent,
+    gpu_name: gpuName,
+    gpu_vram_gb: gpuVramGb,
+    unified_memory_gb: Number(unifiedMemoryGb.toFixed(2)),
+    system_ram_gb: systemRamGb,
+    free_ram_gb: freeRamGb,
+    backend_recommendation: rec,
+  };
+}
+

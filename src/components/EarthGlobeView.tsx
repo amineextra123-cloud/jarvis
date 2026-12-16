@@ -8,7 +8,6 @@ import type { Topology, GeometryCollection } from "topojson-specification";
 import countries50m from "world-atlas/countries-50m.json";
 import {
   Compass,
-  Download,
   Globe,
   HardDrive,
   Home,
@@ -46,7 +45,23 @@ interface EarthGlobeViewProps {
 
 type GlobeViewMode = "3d" | "2d";
 type TacticalMapStyle = "tactical" | "satellite" | "street" | "terrain";
-type CachedTileLayerStyle = TacticalMapStyle | "labels";
+type CachedTileLayerStyle = TacticalMapStyle | "labels" | "roads";
+
+function UtcClockDisplay() {
+  const [utcNow, setUtcNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) setUtcNow(new Date());
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="text-base font-bold tracking-tight text-white tabular-nums">
+      {utcNow.toISOString().slice(11, 16)}{" "}
+      <span className="text-[11px] font-normal text-zinc-400">UTC</span>
+    </div>
+  );
+}
 
 interface ProjectedPlace {
   place: GeoPlace;
@@ -664,14 +679,18 @@ function createLeafletTacticalGridLayer(strokeHex: string): L.GridLayer {
   return new (Grid as unknown as new (opts?: L.GridLayerOptions) => L.GridLayer)({ zIndex: 1 });
 }
 
-const MAP_BROWSER_CACHE_NAME = "jarvis-satellite-map-v2";
+const MAP_BROWSER_CACHE_NAME = "jarvis-satellite-map-v3";
 
-const STYLE_ATTRIBUTIONS: Record<CachedTileLayerStyle, { attribution: string; maxZoom: number; zIndex: number }> = {
-  tactical: { attribution: "JARVIS Offline Cache · Tactical", maxZoom: 16, zIndex: 10 },
-  satellite: { attribution: "JARVIS Offline Cache · Satellite Imagery", maxZoom: 18, zIndex: 10 },
-  street: { attribution: "JARVIS Offline Cache · Street Map", maxZoom: 18, zIndex: 10 },
-  terrain: { attribution: "JARVIS Offline Cache · Terrain Relief", maxZoom: 17, zIndex: 10 },
-  labels: { attribution: "Streets & Cities", maxZoom: 18, zIndex: 45 },
+const STYLE_ATTRIBUTIONS: Record<
+  CachedTileLayerStyle,
+  { attribution: string; minZoom?: number; maxZoom: number; zIndex: number }
+> = {
+  tactical: { attribution: "JARVIS Offline World · Tactical", maxZoom: 16, zIndex: 10 },
+  satellite: { attribution: "JARVIS Offline World · Satellite", maxZoom: 18, zIndex: 10 },
+  street: { attribution: "JARVIS Offline World · Street", maxZoom: 18, zIndex: 10 },
+  terrain: { attribution: "JARVIS Offline World · Terrain", maxZoom: 17, zIndex: 10 },
+  roads: { attribution: "", minZoom: 9, maxZoom: 18, zIndex: 44 },
+  labels: { attribution: "Streets & Cities", maxZoom: 18, zIndex: 46 },
 };
 
 function createOfflineCachedTileLayer(style: CachedTileLayerStyle): L.TileLayer {
@@ -711,17 +730,19 @@ function createOfflineCachedTileLayer(style: CachedTileLayerStyle): L.TileLayer 
             const cachedResp = await cache.match(tileUrl);
             if (cachedResp && cachedResp.ok) {
               const blob = await cachedResp.blob();
-              if (blob.size > 64) {
+              if (blob.size > 100 && blob.type.startsWith("image/")) {
                 assignBlob(blob);
                 return;
               }
             }
             const netResp = await fetch(tileUrl);
             if (netResp.ok) {
-              void cache.put(tileUrl, netResp.clone()).catch(() => {});
               const blob = await netResp.blob();
-              assignBlob(blob);
-              return;
+              if (blob.size > 100 && blob.type.startsWith("image/")) {
+                void cache.put(tileUrl, new Response(blob, { headers: { "Content-Type": blob.type } })).catch(() => {});
+                assignBlob(blob);
+                return;
+              }
             }
           }
         } catch {
@@ -749,9 +770,9 @@ function createOfflineCachedTileLayer(style: CachedTileLayerStyle): L.TileLayer 
     {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
-      minZoom: 1,
+      minZoom: cfg.minZoom ?? 1,
       zIndex: cfg.zIndex,
-      ...(style === "labels" ? { pane: "overlayPane" } : {}),
+      ...(style === "labels" || style === "roads" ? { pane: "overlayPane" } : {}),
     }
   );
 }
@@ -767,7 +788,6 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const [autoOrbit, setAutoOrbit] = useState(true);
   const [nightMode, setNightMode] = useState(false);
   const [zoomDist, setZoomDist] = useState(DEFAULT_ZOOM_DIST);
-  const [utcNow, setUtcNow] = useState(() => new Date());
 
   const [viewMode, setViewMode] = useState<GlobeViewMode>("3d");
   const [mapStyle, setMapStyle] = useState<TacticalMapStyle>("satellite");
@@ -782,6 +802,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     labelTiles?: number;
     totalBytes: number;
     globalBaseReady: boolean;
+    worldPackReady?: boolean;
   } | null>(null);
   const [precachingArea, setPrecachingArea] = useState(false);
 
@@ -815,6 +836,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   const leafletMapRef = useRef<L.Map | null>(null);
   const leafletTileRef = useRef<L.TileLayer | null>(null);
   const leafletLabelsRef = useRef<L.TileLayer | null>(null);
+  const leafletRoadsRef = useRef<L.TileLayer | null>(null);
   const leafletMarkerRef = useRef<L.Marker | null>(null);
   const leafletRingRef = useRef<L.Circle | null>(null);
   const lastHandledFocusQueryRef = useRef<string>("");
@@ -835,8 +857,10 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         const data = (await resp.json()) as {
           cachedTiles: number;
           satelliteTiles: number;
+          labelTiles?: number;
           totalBytes: number;
           globalBaseReady: boolean;
+          worldPackReady?: boolean;
         };
         setCacheStats(data);
       }
@@ -871,6 +895,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               labelTiles?: number;
               totalBytes: number;
               globalBaseReady: boolean;
+              worldPackReady?: boolean;
             };
           };
           if (data.stats) setCacheStats(data.stats);
@@ -885,9 +910,11 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   );
 
   useEffect(() => {
-    const t = setInterval(() => setUtcNow(new Date()), 1000);
+    if (typeof caches !== "undefined") {
+      void caches.delete("jarvis-satellite-map-v1").catch(() => {});
+      void caches.delete("jarvis-satellite-map-v2").catch(() => {});
+    }
     void refreshCacheStatus();
-    return () => clearInterval(t);
   }, [refreshCacheStatus]);
 
   const getCenterCameraCoords = useCallback((): { lat: number; lon: number } | null => {
@@ -1009,11 +1036,9 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       if (options?.openMap !== false) {
         setZoomDist(Math.min(tierDist, 2.2));
         setViewMode("2d");
-        // Automatically warm local offline satellite tiles around the zoomed target
-        void precacheRegionOffline(place.lat, place.lon, mapStyle, 10, 1);
       }
     },
-    [mapStyle, placeBeaconOnGlobe, precacheRegionOffline, syncLeafletToPlace]
+    [placeBeaconOnGlobe, syncLeafletToPlace]
   );
 
   const reverseLookupCoords = useCallback(
@@ -1164,31 +1189,67 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
   }, [viewMode]);
 
   useEffect(() => {
-    if (!handRotationOffset) return;
-    const prev = prevHandOffsetRef.current;
-    prevHandOffsetRef.current = handRotationOffset;
-    if (!prev || !earthGroupRef.current) return;
+    const applyTransform = (next: { yaw: number; pitch: number; zoom: number }) => {
+      const prev = prevHandOffsetRef.current;
+      prevHandOffsetRef.current = next;
+      if (!prev || !earthGroupRef.current) return;
 
-    const dYaw = handRotationOffset.yaw - prev.yaw;
-    const dPitch = handRotationOffset.pitch - prev.pitch;
-    if (Math.abs(dYaw) > 0.0001 || Math.abs(dPitch) > 0.0001) {
-      flyAnimRef.current = null;
-      earthGroupRef.current.rotation.y += dYaw * 1.35;
-      earthGroupRef.current.rotation.x = Math.max(
-        -1.05,
-        Math.min(1.05, earthGroupRef.current.rotation.x + dPitch * 0.85)
-      );
-    }
-    if (cameraRef.current && Math.abs(handRotationOffset.zoom - prev.zoom) > 0.002) {
-      flyAnimRef.current = null;
-      const nextDist = Math.max(
-        MIN_ZOOM_DIST,
-        Math.min(MAX_ZOOM_DIST, DEFAULT_ZOOM_DIST - (handRotationOffset.zoom - 1) * 2.2)
-      );
-      setZoomDist(nextDist);
-      cameraRef.current.position.setLength(nextDist);
+      const dYaw = next.yaw - prev.yaw;
+      const dPitch = next.pitch - prev.pitch;
+      if (Math.abs(dYaw) > 0.0001 || Math.abs(dPitch) > 0.0001) {
+        flyAnimRef.current = null;
+        earthGroupRef.current.rotation.y += dYaw * 1.35;
+        earthGroupRef.current.rotation.x = Math.max(
+          -1.05,
+          Math.min(1.05, earthGroupRef.current.rotation.x + dPitch * 0.85)
+        );
+      }
+      if (cameraRef.current && Math.abs(next.zoom - prev.zoom) > 0.002) {
+        flyAnimRef.current = null;
+        const nextDist = Math.max(
+          MIN_ZOOM_DIST,
+          Math.min(MAX_ZOOM_DIST, DEFAULT_ZOOM_DIST - (next.zoom - 1) * 2.2)
+        );
+        setZoomDist(nextDist);
+        cameraRef.current.position.setLength(nextDist);
+      }
+    };
+
+    if (handRotationOffset) {
+      applyTransform(handRotationOffset);
     }
   }, [handRotationOffset]);
+
+  useEffect(() => {
+    const onHandTransform = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ yaw: number; pitch: number; zoom: number }>).detail;
+      if (!detail || !earthGroupRef.current) return;
+      const prev = prevHandOffsetRef.current;
+      prevHandOffsetRef.current = detail;
+      if (!prev) return;
+      const dYaw = detail.yaw - prev.yaw;
+      const dPitch = detail.pitch - prev.pitch;
+      if (Math.abs(dYaw) > 0.0001 || Math.abs(dPitch) > 0.0001) {
+        flyAnimRef.current = null;
+        earthGroupRef.current.rotation.y += dYaw * 1.35;
+        earthGroupRef.current.rotation.x = Math.max(
+          -1.05,
+          Math.min(1.05, earthGroupRef.current.rotation.x + dPitch * 0.85)
+        );
+      }
+      if (cameraRef.current && Math.abs(detail.zoom - prev.zoom) > 0.002) {
+        flyAnimRef.current = null;
+        const nextDist = Math.max(
+          MIN_ZOOM_DIST,
+          Math.min(MAX_ZOOM_DIST, DEFAULT_ZOOM_DIST - (detail.zoom - 1) * 2.2)
+        );
+        setZoomDist(nextDist);
+        cameraRef.current.position.setLength(nextDist);
+      }
+    };
+    window.addEventListener("jarvis-hand-transform", onHandTransform);
+    return () => window.removeEventListener("jarvis-hand-transform", onHandTransform);
+  }, []);
 
   useEffect(() => {
     nightUniformRef.current.value = nightMode ? 1.0 : 0.0;
@@ -1221,6 +1282,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         leafletMapRef.current = null;
         leafletTileRef.current = null;
         leafletLabelsRef.current = null;
+        leafletRoadsRef.current = null;
         leafletMarkerRef.current = null;
         leafletRingRef.current = null;
       }
@@ -1260,6 +1322,10 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     leafletTileRef.current = tileLayer;
 
     if (showLabelsRef.current && activeStyle !== "street") {
+      const roadsLayer = createOfflineCachedTileLayer("roads");
+      roadsLayer.addTo(map);
+      leafletRoadsRef.current = roadsLayer;
+
       const labelsLayer = createOfflineCachedTileLayer("labels");
       labelsLayer.addTo(map);
       leafletLabelsRef.current = labelsLayer;
@@ -1374,6 +1440,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         leafletMapRef.current = null;
         leafletTileRef.current = null;
         leafletLabelsRef.current = null;
+        leafletRoadsRef.current = null;
         leafletMarkerRef.current = null;
         leafletRingRef.current = null;
       }
@@ -1388,6 +1455,10 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
       map.removeLayer(leafletTileRef.current);
       leafletTileRef.current = null;
     }
+    if (leafletRoadsRef.current) {
+      map.removeLayer(leafletRoadsRef.current);
+      leafletRoadsRef.current = null;
+    }
     if (leafletLabelsRef.current) {
       map.removeLayer(leafletLabelsRef.current);
       leafletLabelsRef.current = null;
@@ -1397,6 +1468,10 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
     leafletTileRef.current = nextLayer;
 
     if (showLabels && mapStyle !== "street") {
+      const nextRoads = createOfflineCachedTileLayer("roads");
+      nextRoads.addTo(map);
+      leafletRoadsRef.current = nextRoads;
+
       const nextLabels = createOfflineCachedTileLayer("labels");
       nextLabels.addTo(map);
       leafletLabelsRef.current = nextLabels;
@@ -1838,6 +1913,13 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
 
     const tick = () => {
       if (disposed) return;
+      if (document.hidden || viewModeRef.current === "2d") {
+        last = performance.now();
+        timerId = window.setTimeout(() => {
+          if (!disposed) rafId = requestAnimationFrame(tick);
+        }, 160);
+        return;
+      }
       const now = performance.now();
       const dt = Math.min(0.08, (now - last) / 1000);
       last = now;
@@ -1892,10 +1974,17 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
         rafId = requestAnimationFrame(tick);
       }
     };
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        last = performance.now();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     rafId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       ro.disconnect();
@@ -2161,10 +2250,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
             className="absolute top-3 left-3 z-20 rounded-xl border px-3 py-2 space-y-0.5 font-mono"
             style={{ backgroundColor: "rgba(6, 6, 8, 0.9)", borderColor: theme.borderStrong }}
           >
-            <div className="text-base font-bold tracking-tight text-white tabular-nums">
-              {utcNow.toISOString().slice(11, 16)}{" "}
-              <span className="text-[11px] font-normal text-zinc-400">UTC</span>
-            </div>
+            <UtcClockDisplay />
             <div className="text-[10px] text-zinc-400">
               {selectedPlace.lat.toFixed(4)}, {selectedPlace.lon.toFixed(4)}
             </div>
@@ -2281,7 +2367,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                   const curZ = leafletMapRef.current?.getZoom() ?? 10;
                   void precacheRegionOffline(lat, lon, mapStyle, Math.max(12, Math.min(14, curZ + 2)), 2);
                 }}
-                title="Pre-download surrounding satellite + street/city label tiles into local offline cache"
+                title="Offline global map pack is stored locally on disk. Click to download extra ultra-zoom tiles for this area."
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-mono hover:brightness-110 disabled:opacity-60"
                 style={{
                   backgroundColor: "rgba(6, 6, 8, 0.94)",
@@ -2292,13 +2378,18 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
                 {precachingArea ? (
                   <Loader2 className="w-3 h-3 animate-spin" style={{ color: theme.accent }} />
                 ) : (
-                  <Download className="w-3 h-3" style={{ color: theme.accent }} />
+                  <HardDrive className="w-3 h-3 text-emerald-400" />
                 )}
-                <span>{precachingArea ? "CACHING AREA..." : "CACHE AREA OFFLINE"}</span>
+                <span>
+                  {precachingArea
+                    ? "DOWNLOADING DETAIL..."
+                    : cacheStats?.worldPackReady
+                    ? "WORLD OFFLINE READY"
+                    : "OFFLINE WORLD"}
+                </span>
                 {cacheStats && (
-                  <span className="inline-flex items-center gap-0.5 text-[9px] text-emerald-400">
-                    <HardDrive className="w-2.5 h-2.5" />
-                    {cacheStats.cachedTiles}
+                  <span className="inline-flex items-center gap-0.5 text-[9px] text-emerald-400 tabular-nums">
+                    · {cacheStats.cachedTiles.toLocaleString("en-US")}
                   </span>
                 )}
               </button>
@@ -2349,7 +2440,7 @@ export function EarthGlobeView({ theme, handRotationOffset, focusQuery, onClose 
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-white truncate">{selectedPlace.name}</span>
                 <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
-                  OFFLINE CACHE
+                  {cacheStats?.worldPackReady ? "WORLD OFFLINE" : "OFFLINE CACHE"}
                 </span>
               </div>
               <div className="text-[10px] font-mono text-zinc-400 truncate">

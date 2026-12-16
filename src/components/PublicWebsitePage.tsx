@@ -1,26 +1,23 @@
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import {
   ArrowUpRight,
+  Bug,
   CheckCircle2,
   Cpu,
   Download,
-  ExternalLink,
-  FolderGit2,
   Globe,
   HardDrive,
-  Lock,
   Mic,
   Monitor,
   Moon,
   Package,
-  Scale,
   Shield,
   Smartphone,
   Sun,
   Terminal,
+  X,
 } from "lucide-react";
 import { getHudTheme } from "../lib/themes";
-import type { JarvisConfig } from "../types/jarvis";
 import heroRenderImg from "../assets/images/jarvis_monochrome_hero_1796898293024.jpg";
 import archNodesImg from "../assets/images/jarvis_architecture_nodes_1796898296211.jpg";
 
@@ -30,7 +27,7 @@ async function probeHealthOrigin(baseOrigin: string): Promise<boolean> {
   try {
     const res = await fetch(`${baseOrigin}/api/health`, {
       method: "GET",
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(6000),
       cache: "no-store",
     });
     return res.ok;
@@ -40,17 +37,10 @@ async function probeHealthOrigin(baseOrigin: string): Promise<boolean> {
 }
 
 interface RepoInfo {
-  license: string;
-  github_repo_url: string;
-  private_visibility: boolean;
-  git_initialized: boolean;
-  commit_sha: string;
-  branch: string;
   windows_size_kb: number;
   linux_size_kb: number;
   android_exists?: boolean;
   android_apk_size_kb?: number;
-  has_server_token: boolean;
 }
 
 export function PublicWebsitePage() {
@@ -60,12 +50,18 @@ export function PublicWebsitePage() {
     return window.localStorage.getItem("jarvis_website_light") === "1";
   });
 
-  const [config, setConfig] = useState<JarvisConfig | null>(null);
   const [repoInfo, setRepoInfo] = useState<RepoInfo | null>(null);
-  const [buildingTarget, setBuildingTarget] = useState<"linux" | "windows" | "android" | null>(null);
   const [downloadBase, setDownloadBase] = useState<string>("");
   const [mirrorStatus, setMirrorStatus] = useState<"checking" | "primary" | "mirror" | "offline">("checking");
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [bugTarget, setBugTarget] = useState("linux_appimage");
+  const [bugTitle, setBugTitle] = useState("");
+  const [bugDetails, setBugDetails] = useState("");
+  const [bugContact, setBugContact] = useState("");
+  const [bugSubmitting, setBugSubmitting] = useState(false);
+  const [bugFeedback, setBugFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const theme = getHudTheme(lightMode ? "minimal_light_paper" : "pure_black_and_white");
   const primaryBtnText = lightMode ? "#FFFFFF" : "#000000";
@@ -93,6 +89,11 @@ export function PublicWebsitePage() {
       setMirrorStatus("mirror");
       return MIRROR_ORIGIN;
     }
+    if (typeof window !== "undefined" && /^https?:$/i.test(window.location.protocol)) {
+      setDownloadBase("");
+      setMirrorStatus("primary");
+      return "";
+    }
     setMirrorStatus("offline");
     return null;
   }, []);
@@ -103,12 +104,8 @@ export function PublicWebsitePage() {
       try {
         const activeBase = await resolveActiveBase();
         const prefix = activeBase ?? "";
-        const [cfgR, repoR] = await Promise.all([
-          fetch(`${prefix}/api/config`),
-          fetch(`${prefix}/api/repo/info`),
-        ]);
+        const repoR = await fetch(`${prefix}/api/repo/info`);
         if (!alive) return;
-        if (cfgR.ok) setConfig((await cfgR.json()) as JarvisConfig);
         if (repoR.ok) setRepoInfo((await repoR.json()) as RepoInfo);
       } catch {
         // Fallback smoothly with static showcase copy
@@ -119,35 +116,47 @@ export function PublicWebsitePage() {
     };
   }, [resolveActiveBase]);
 
-  const refreshRepoInfo = async (prefixOverride?: string) => {
-    try {
-      const prefix = prefixOverride ?? downloadBase;
-      const r = await fetch(`${prefix}/api/repo/info`);
-      if (r.ok) setRepoInfo((await r.json()) as RepoInfo);
-    } catch {
-      // ignore
-    }
+  const openBugModal = (target: string) => {
+    setBugTarget(target);
+    setBugFeedback(null);
+    setBugModalOpen(true);
   };
 
-  const handleBuildPackage = async (target: "linux" | "windows" | "android") => {
-    setBuildingTarget(target);
-    setDownloadNotice(null);
+  const handleSubmitBug = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!bugTitle.trim() || !bugDetails.trim()) {
+      setBugFeedback({ ok: false, text: "Please describe the bug summary and steps to reproduce." });
+      return;
+    }
+    setBugSubmitting(true);
+    setBugFeedback(null);
     try {
-      const activeBase = await resolveActiveBase();
-      if (activeBase === null) {
-        setDownloadNotice("Both primary and 24/7 mirror servers are temporarily restarting. Retrying automatically...");
-        return;
+      const activeBase = (await resolveActiveBase()) ?? "";
+      const resp = await fetch(`${activeBase}/api/bugs/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: bugTarget,
+          title: bugTitle.trim(),
+          details: bugDetails.trim(),
+          contact: bugContact.trim(),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.error) {
+        setBugFeedback({ ok: false, text: data.error || "Unable to submit bug report right now." });
+      } else {
+        setBugFeedback({
+          ok: true,
+          text: `Report ${data.report?.id || "saved"} received. Thank you — the engineering log has stored it.`,
+        });
+        setBugTitle("");
+        setBugDetails("");
       }
-      const endpoint =
-        target === "linux"
-          ? "/api/packaging/appimage/build"
-          : target === "windows"
-          ? "/api/packaging/windows/build"
-          : "/api/packaging/android/build";
-      await fetch(`${activeBase}${endpoint}`, { method: "POST" });
-      await refreshRepoInfo(activeBase);
+    } catch (err) {
+      setBugFeedback({ ok: false, text: `Submission error: ${String(err)}` });
     } finally {
-      setBuildingTarget(null);
+      setBugSubmitting(false);
     }
   };
 
@@ -160,9 +169,7 @@ export function PublicWebsitePage() {
     setDownloadNotice(null);
     const activeBase = await resolveActiveBase();
     if (activeBase === null) {
-      setDownloadNotice(
-        "Download server is waking up. Please retry in a few seconds or launch from the live published URL."
-      );
+      setDownloadNotice("Download server is reconnecting. Please retry in a few seconds.");
       return;
     }
     const resolvedUrl = `${activeBase}${apiPath}`;
@@ -173,11 +180,6 @@ export function PublicWebsitePage() {
     link.click();
     link.remove();
   };
-
-  const githubUrl =
-    repoInfo?.github_repo_url?.trim() ||
-    config?.ui.github_repo_url?.trim() ||
-    "https://github.com/new?name=jarvis-mark-lvi&visibility=private";
 
   return (
     <div
@@ -216,14 +218,15 @@ export function PublicWebsitePage() {
               Architecture
             </a>
             <a href="#downloads" className="whitespace-nowrap hover:opacity-100 transition-opacity">
-              Windows & Linux
+              Windows, Linux & Android
             </a>
-            <a href="#source-mit" className="whitespace-nowrap hover:opacity-100 transition-opacity">
-              MIT & GitHub
-            </a>
-            <a href="#telemetry" className="whitespace-nowrap hover:opacity-100 transition-opacity">
-              Core Specs
-            </a>
+            <button
+              type="button"
+              onClick={() => openBugModal("general")}
+              className="whitespace-nowrap hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              Report Any Bugs
+            </button>
           </nav>
 
           <a
@@ -242,7 +245,7 @@ export function PublicWebsitePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-6">
             <div className="text-xs font-mono uppercase tracking-[0.22em]" style={{ color: theme.textMuted }}>
-              Sovereign Desktop AI · Linux AppImage & Windows x64 · MIT License
+              Sovereign Desktop AI · Linux AppImage, Windows x64 & Android APK
             </div>
             <h1
               className="font-display text-4xl sm:text-5xl lg:text-[3.4rem] font-bold leading-[1.06] tracking-tight"
@@ -251,7 +254,7 @@ export function PublicWebsitePage() {
               Private Intelligence. Native OS Control. Zero Noise.
             </h1>
             <p className="text-base sm:text-lg leading-relaxed max-w-xl" style={{ color: theme.textMuted }}>
-              Built for uninterrupted voice dialogue, local GGUF inference, isolated sandbox scripting, and silent system-tray operation across Linux and Windows.
+              Built for uninterrupted voice dialogue, local GGUF inference, isolated sandbox scripting, and silent system-tray operation across Linux, Windows, and Android.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -263,11 +266,10 @@ export function PublicWebsitePage() {
                 <Download className="w-4 h-4" />
                 Download Installers
               </a>
-              <a
-                href={githubUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="website-open-github-btn"
+              <button
+                type="button"
+                data-testid="website-hero-report-bug-btn"
+                onClick={() => openBugModal("general")}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-md border text-xs font-semibold transition-colors hover:opacity-85"
                 style={{
                   borderColor: theme.borderStrong,
@@ -275,10 +277,9 @@ export function PublicWebsitePage() {
                   color: theme.textPrimary,
                 }}
               >
-                <FolderGit2 className="w-4 h-4" />
-                Open GitHub Page
-                <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-              </a>
+                <Bug className="w-4 h-4" />
+                Report Any Bugs
+              </button>
             </div>
           </div>
 
@@ -484,12 +485,13 @@ export function PublicWebsitePage() {
               </a>
               <button
                 type="button"
-                onClick={() => void handleBuildPackage("windows")}
-                disabled={buildingTarget === "windows"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                data-testid="report-bug-windows-btn"
+                onClick={() => openBugModal("windows_bundle")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
                 style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
               >
-                {buildingTarget === "windows" ? "Building..." : "Rebuild Package"}
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
               </button>
             </div>
           </div>
@@ -509,7 +511,7 @@ export function PublicWebsitePage() {
                 </span>
               </div>
               <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
-                Portable Linux <code className="font-mono">.AppImage</code> pairing the local Express engine with PySide6 QtWebEngine system tray integration and <code className="font-mono">--background</code> mode.
+                Portable Linux <code className="font-mono">.AppImage</code> shipping a native compiled C++17 X11/Cairo desktop application (<code className="font-mono">jarvis-desktop</code>) and PulseAudio mic bridge—zero WebKit or browser dependencies, built for Ubuntu &amp; Arch Linux with <code className="font-mono">--background</code> mode.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
@@ -526,12 +528,13 @@ export function PublicWebsitePage() {
               </a>
               <button
                 type="button"
-                onClick={() => void handleBuildPackage("linux")}
-                disabled={buildingTarget === "linux"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                data-testid="report-bug-appimage-btn"
+                onClick={() => openBugModal("linux_appimage")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
                 style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
               >
-                {buildingTarget === "linux" ? "Building..." : "Rebuild Package"}
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
               </button>
             </div>
           </div>
@@ -568,12 +571,13 @@ export function PublicWebsitePage() {
               </a>
               <button
                 type="button"
-                onClick={() => void handleBuildPackage("android")}
-                disabled={buildingTarget === "android"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                data-testid="report-bug-apk-btn"
+                onClick={() => openBugModal("android_apk")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
                 style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
               >
-                {buildingTarget === "android" ? "Building..." : "Rebuild .APK"}
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
               </button>
             </div>
           </div>
@@ -613,88 +617,16 @@ export function PublicWebsitePage() {
                   <Download className="w-3.5 h-3.5" />
                   Userscript (.user.js)
                 </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Private GitHub Registration, MIT License & Complete Source Code */}
-      <section
-        id="source-mit"
-        className="max-w-7xl mx-auto px-6 py-20 border-b space-y-8"
-        style={{ borderColor: theme.border }}
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em]" style={{ color: theme.textMuted }}>
-              <Lock className="w-3.5 h-3.5" />
-              Private Repository · MIT License
-            </div>
-            <h2 className="font-display text-3xl font-bold tracking-tight">
-              Full source code licensed under MIT, ready for private GitHub hosting.
-            </h2>
-            <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
-              Includes the React + TypeScript HUD, Express server, Phase 1 Python <code className="font-mono">jarvis_core</code> package (<code className="font-mono">pyproject.toml</code>), packaging manifests, and root <code className="font-mono">LICENSE</code> file.
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <a
-                href={githubUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-xs font-semibold"
-                style={{ backgroundColor: theme.accent, color: primaryBtnText }}
-              >
-                <FolderGit2 className="w-4 h-4" />
-                Open GitHub Page
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              <a
-                href={`${downloadBase}/api/source-zip`}
-                download="jarvis-source-code.zip"
-                data-testid="download-source-zip-btn"
-                onClick={(e) => void handleVerifiedDownload(e, "/api/source-zip", "jarvis-source-code.zip")}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md border text-xs font-semibold"
-                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
-              >
-                <Download className="w-4 h-4" />
-                Download Complete Source (.zip)
-              </a>
-            </div>
-          </div>
-
-          <div
-            id="telemetry"
-            className="lg:col-span-5 rounded-xl border p-6 space-y-4 font-mono text-xs"
-            style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
-          >
-            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: theme.border }}>
-              <span className="font-semibold">REPOSITORY MANIFEST</span>
-              <span className="inline-flex items-center gap-1" style={{ color: theme.textMuted }}>
-                <Scale className="w-3.5 h-3.5" />
-                {repoInfo?.license || "MIT"}
-              </span>
-            </div>
-            <div className="space-y-2.5">
-              <div className="flex justify-between gap-4">
-                <span style={{ color: theme.textMuted }}>Visibility</span>
-                <span>Private Repository</span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span style={{ color: theme.textMuted }}>Python Core</span>
-                <span>jarvis_core (pyproject.toml)</span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span style={{ color: theme.textMuted }}>Git Branch / SHA</span>
-                <span className="tabular-nums">
-                  {repoInfo?.git_initialized
-                    ? `${repoInfo.branch} (${repoInfo.commit_sha.slice(0, 7)})`
-                    : "Initialized cleanly"}
-                </span>
-              </div>
-              <div className="flex justify-between gap-4">
-                <span style={{ color: theme.textMuted }}>OS Support</span>
-                <span>Linux x86_64 · Windows x64</span>
+                <button
+                  type="button"
+                  data-testid="report-bug-companion-btn"
+                  onClick={() => openBugModal("browser_companion")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
+                >
+                  <Bug className="w-3.5 h-3.5" />
+                  Report Any Bugs
+                </button>
               </div>
             </div>
           </div>
@@ -704,20 +636,153 @@ export function PublicWebsitePage() {
       {/* Editorial Footer */}
       <footer className="py-8 px-6" style={{ backgroundColor: theme.bgPanel }}>
         <div
-          className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs font-mono"
+          className="max-w-7xl mx-auto pr-24 flex flex-wrap items-center justify-between gap-4 text-xs font-mono"
           style={{ color: theme.textMuted }}
         >
-          <span>JARVIS MARK LVI · MIT LICENSE · PURE BLACK & DAYLIGHT MONOCHROME</span>
+          <span>JARVIS MARK LVI · SOVEREIGN WORKSPACE · PURE BLACK & DAYLIGHT MONOCHROME</span>
           <div className="flex items-center gap-5">
-            <a href={githubUrl} target="_blank" rel="noopener noreferrer" className="hover:underline" style={{ color: theme.textPrimary }}>
-              GitHub Page
-            </a>
+            <button
+              type="button"
+              onClick={() => openBugModal("general")}
+              className="hover:underline cursor-pointer"
+              style={{ color: theme.textPrimary }}
+            >
+              Report Any Bugs
+            </button>
             <a href="/" className="hover:underline" style={{ color: theme.textPrimary }}>
               Launch HUD
             </a>
           </div>
         </div>
       </footer>
+
+      {/* Bug Report Modal */}
+      {bugModalOpen && (
+        <div
+          data-testid="bug-report-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
+          <div
+            className="w-full max-w-lg rounded-xl border p-6 space-y-4 shadow-2xl"
+            style={{ backgroundColor: theme.bgPanel, borderColor: theme.borderStrong, color: theme.textPrimary }}
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: theme.border }}>
+              <div className="flex items-center gap-2 font-display text-base font-semibold">
+                <Bug className="w-4 h-4" />
+                Report Any Bugs
+              </div>
+              <button
+                type="button"
+                aria-label="Close bug report modal"
+                onClick={() => setBugModalOpen(false)}
+                className="p-1 rounded hover:opacity-75"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSubmitBug(e)} className="space-y-3">
+              <div className="space-y-1">
+                <label htmlFor="bug-target" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Affected Installer / Area
+                </label>
+                <select
+                  id="bug-target"
+                  value={bugTarget}
+                  onChange={(e) => setBugTarget(e.target.value)}
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                >
+                  <option value="linux_appimage">Linux x86_64 (.AppImage)</option>
+                  <option value="windows_bundle">Windows x64 Bundle (.zip / .exe)</option>
+                  <option value="android_apk">Android Mobile (.apk)</option>
+                  <option value="browser_companion">Browser Companion Extension</option>
+                  <option value="general">Live HUD / Voice / Map / Tracking</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="bug-title" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Short Summary
+                </label>
+                <input
+                  id="bug-title"
+                  type="text"
+                  value={bugTitle}
+                  onChange={(e) => setBugTitle(e.target.value)}
+                  placeholder="What went wrong?"
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="bug-details" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Steps to Reproduce & Device Info
+                </label>
+                <textarea
+                  id="bug-details"
+                  rows={4}
+                  value={bugDetails}
+                  onChange={(e) => setBugDetails(e.target.value)}
+                  placeholder="Describe what happened, your OS/browser, and any error message..."
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="bug-contact" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Contact / Handle (optional)
+                </label>
+                <input
+                  id="bug-contact"
+                  type="text"
+                  value={bugContact}
+                  onChange={(e) => setBugContact(e.target.value)}
+                  placeholder="Email or username"
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                />
+              </div>
+
+              {bugFeedback && (
+                <div
+                  data-testid="bug-report-feedback"
+                  className="rounded-md border px-3 py-2 text-xs font-mono"
+                  style={{
+                    borderColor: bugFeedback.ok ? "#10b981" : "#f43f5e",
+                    backgroundColor: theme.bgCard,
+                    color: bugFeedback.ok ? "#34d399" : "#fb7185",
+                  }}
+                >
+                  {bugFeedback.text}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBugModalOpen(false)}
+                  className="px-4 py-2 rounded-md border text-xs font-semibold"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  data-testid="bug-report-submit-btn"
+                  disabled={bugSubmitting}
+                  className="px-4 py-2 rounded-md text-xs font-semibold disabled:opacity-50"
+                  style={{ backgroundColor: theme.accent, color: primaryBtnText }}
+                >
+                  {bugSubmitting ? "Sending..." : "Submit Bug Report"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Small Fixed Corner Theme Toggle Button (Switches Pure Black <-> Daylight Monochrome) */}
       <button

@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import {
+  CheckCircle2,
   Cloud,
   CloudDownload,
   CloudUpload,
   Download,
+  KeyRound,
+  Link2,
   LogOut,
+  MessageSquare,
   Plus,
   Search,
+  Send,
   Trash2,
+  Unplug,
 } from "lucide-react";
 import {
   deleteDriveSyncFile,
@@ -22,7 +28,14 @@ import {
   type DriveAuthState,
   type DriveFileEntry,
 } from "../lib/googleDriveSync";
-import type { JarvisConfig, MemoryItem, SystemTelemetry } from "../types/jarvis";
+import type {
+  JarvisConfig,
+  MemoryItem,
+  SocialMessageRecord,
+  SocialPlatformId,
+  SocialResponderConfig,
+  SystemTelemetry,
+} from "../types/jarvis";
 
 interface SettingsSyncViewProps {
   config: JarvisConfig;
@@ -59,16 +72,156 @@ export function SettingsSyncView({
     | null
   >(null);
 
+  // Connected Social Accounts & Auto-Responder state
+  const [socialConfig, setSocialConfig] = useState<SocialResponderConfig | null>(
+    config.social_responder || null
+  );
+  const [socialMessages, setSocialMessages] = useState<SocialMessageRecord[]>([]);
+  const [testPlatform, setTestPlatform] = useState<SocialPlatformId>("whatsapp");
+  const [testSender, setTestSender] = useState("Alex");
+  const [testText, setTestText] = useState("Hey, are you free for the sprint call in 10 minutes?");
+  const [sendingSocialTest, setSendingSocialTest] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState<string | null>(null);
+  const [connectModalPlatform, setConnectModalPlatform] = useState<SocialPlatformId | null>(null);
+  const [connectHandle, setConnectHandle] = useState("");
+  const [connectAuthMethod, setConnectAuthMethod] = useState<"cloud_api" | "bot_token" | "webhook" | "bridge">("cloud_api");
+  const [connectToken, setConnectToken] = useState("");
+  const [connectingPlatform, setConnectingPlatform] = useState(false);
+
   const loadMemories = async (q = memSearch) => {
     const resp = await fetch(`/api/memories?q=${encodeURIComponent(q)}`);
     const data = await resp.json();
     setMemories(data.memories || []);
   };
 
+  const loadSocialState = async () => {
+    try {
+      const resp = await fetch("/api/social/messages");
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          config?: SocialResponderConfig;
+          messages?: SocialMessageRecord[];
+        };
+        if (data.config) setSocialConfig(data.config);
+        if (Array.isArray(data.messages)) setSocialMessages(data.messages);
+      }
+    } catch {
+      // ignore transient error
+    }
+  };
+
   useEffect(() => {
     void loadMemories("");
+    void loadSocialState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (config.social_responder) {
+      setSocialConfig(config.social_responder);
+    }
+  }, [config.social_responder]);
+
+  const updateSocialConfig = async (patch: Partial<SocialResponderConfig>) => {
+    const resp = await fetch("/api/social/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { config?: SocialResponderConfig };
+      if (data.config) {
+        setSocialConfig(data.config);
+        void onUpdateConfig({ social_responder: data.config });
+      }
+    }
+  };
+
+  const handleOpenConnectPlatform = (plat: SocialPlatformId) => {
+    const ch = socialConfig?.channels?.[plat];
+    setConnectModalPlatform(plat);
+    setConnectHandle(ch?.account_handle || "");
+    setConnectAuthMethod(
+      ch?.auth_method || (plat === "discord" || plat === "telegram" ? "bot_token" : plat === "sms" ? "bridge" : "cloud_api")
+    );
+    setConnectToken("");
+  };
+
+  const handleSubmitConnectPlatform = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!connectModalPlatform) return;
+    if (!connectHandle.trim() || (connectAuthMethod !== "bridge" && !connectToken.trim())) {
+      setSyncError("Enter your account handle/phone and credential token before connecting.");
+      return;
+    }
+    setConnectingPlatform(true);
+    setSyncError("");
+    try {
+      const resp = await fetch("/api/social/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: connectModalPlatform,
+          account_handle: connectHandle.trim(),
+          auth_method: connectAuthMethod,
+          token: connectToken.trim(),
+        }),
+      });
+      const data = (await resp.json()) as { config?: SocialResponderConfig; error?: string };
+      if (!resp.ok) {
+        setSyncError(data.error || "Failed to connect account.");
+        return;
+      }
+      if (data.config) {
+        setSocialConfig(data.config);
+        void onUpdateConfig({ social_responder: data.config });
+      }
+      setSyncMessage(`Connected ${connectModalPlatform.toUpperCase()} (${connectHandle.trim()}).`);
+      setConnectModalPlatform(null);
+      setConnectToken("");
+    } finally {
+      setConnectingPlatform(false);
+    }
+  };
+
+  const handleDisconnectPlatform = async (plat: SocialPlatformId) => {
+    const resp = await fetch("/api/social/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: plat }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { config?: SocialResponderConfig };
+      if (data.config) {
+        setSocialConfig(data.config);
+        void onUpdateConfig({ social_responder: data.config });
+      }
+      setSyncMessage(`Disconnected ${plat.toUpperCase()}.`);
+    }
+  };
+
+  const handleSimulateSocialIncoming = async () => {
+    if (!testText.trim()) return;
+    setSendingSocialTest(true);
+    try {
+      const resp = await fetch("/api/social/incoming", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: testPlatform,
+          sender: testSender.trim() || "Contact",
+          incoming_text: testText.trim(),
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { messages?: SocialMessageRecord[] };
+        if (Array.isArray(data.messages)) setSocialMessages(data.messages);
+        setTestText("");
+      }
+    } finally {
+      setSendingSocialTest(false);
+    }
+  };
 
   const refreshDriveWorkspace = async () => {
     setSyncError("");
@@ -230,12 +383,106 @@ export function SettingsSyncView({
     <div className="p-5 space-y-5 overflow-y-auto h-full max-w-6xl mx-auto">
       <div className="border-b border-cyan-500/20 pb-4">
         <h1 className="text-xl font-semibold text-cyan-50 tracking-wide">
-          Google Cloud Conversation Sync, Memory & HUD Appearance
+          Connected Apps, Social Auto-Responder &amp; Cloud Sync
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Sync all conversations to Google Drive, export encrypted local backups, manage long-term memory, and inspect diagnostics.
+          Connect messaging accounts for WhatsApp, Discord &amp; social platforms, sync conversations to Google Drive, and manage live memory.
         </p>
       </div>
+
+      {/* Account Connect Dialog for Social Messaging Platforms */}
+      {connectModalPlatform && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Connect ${connectModalPlatform}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <form
+            onSubmit={handleSubmitConnectPlatform}
+            className="max-w-md w-full rounded-xl border border-cyan-500/40 bg-[#07111F] p-5 space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-cyan-50 flex items-center gap-2 uppercase">
+                <Link2 className="w-4 h-4 text-cyan-400" />
+                Connect {connectModalPlatform}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setConnectModalPlatform(null)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="text-xs text-slate-400">
+              Provide your account handle or phone number and official API / bot / webhook token so JARVIS can authenticate real auto-replies.
+            </p>
+            <div className="space-y-1">
+              <label className="text-xs text-slate-300">Auth Method</label>
+              <select
+                value={connectAuthMethod}
+                onChange={(e) =>
+                  setConnectAuthMethod(
+                    e.target.value as "cloud_api" | "bot_token" | "webhook" | "bridge"
+                  )
+                }
+                className="w-full bg-[#040810] border border-cyan-500/25 rounded-lg px-3 py-1.5 text-xs text-slate-100"
+              >
+                <option value="cloud_api">Cloud API / Business Access Token</option>
+                <option value="bot_token">Bot Token (Discord / Telegram / Slack)</option>
+                <option value="webhook">Incoming Webhook + Secret</option>
+                <option value="bridge">Desktop / Android Notification Bridge</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-slate-300">Account Handle / Phone Number</label>
+              <input
+                type="text"
+                required
+                value={connectHandle}
+                onChange={(e) => setConnectHandle(e.target.value)}
+                placeholder={
+                  connectModalPlatform === "whatsapp" || connectModalPlatform === "sms"
+                    ? "+1 555 019 4820"
+                    : "@your_account"
+                }
+                className="w-full bg-[#040810] border border-cyan-500/25 rounded-lg px-3 py-1.5 text-xs text-slate-100 font-mono"
+              />
+            </div>
+            {connectAuthMethod !== "bridge" && (
+              <div className="space-y-1">
+                <label className="text-xs text-slate-300">API / Bot Token or Webhook Secret</label>
+                <input
+                  type="password"
+                  required
+                  value={connectToken}
+                  onChange={(e) => setConnectToken(e.target.value)}
+                  placeholder="Stored securely in server .jarvis-data"
+                  className="w-full bg-[#040810] border border-cyan-500/25 rounded-lg px-3 py-1.5 text-xs text-slate-100 font-mono"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConnectModalPlatform(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={connectingPlatform}
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-950"
+                style={{ backgroundColor: accentColor }}
+              >
+                {connectingPlatform ? "Connecting..." : "Save & Connect"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Explicit Confirmation Modal before modifying/deleting Google Drive files */}
       {pendingConfirm && (
@@ -285,6 +532,275 @@ export function SettingsSyncView({
           </div>
         </div>
       )}
+
+      {/* Connected Social Accounts & AI Auto-Responder (WhatsApp, Discord, All Platforms) */}
+      <section
+        data-setting-id="os-social-responder"
+        data-testid="social-auto-responder-card"
+        className="rounded-xl border border-cyan-500/25 bg-[#060E1B] p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-cyan-50">
+              <MessageSquare className="w-4 h-4" style={{ color: accentColor }} />
+              Connected Social Accounts &amp; Auto-Responder (WhatsApp, Discord, All Platforms)
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Connect each messaging account with real credentials or bridge auth, then configure live memory auto-replies.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={Boolean(socialConfig?.global_enabled)}
+                onChange={(e) => void updateSocialConfig({ global_enabled: e.target.checked })}
+                style={{ accentColor }}
+              />
+              Master Auto-Reply
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={socialConfig?.use_ai_smart_reply !== false}
+                onChange={(e) => void updateSocialConfig({ use_ai_smart_reply: e.target.checked })}
+                style={{ accentColor }}
+              />
+              AI Smart Reply
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <input
+                type="checkbox"
+                checked={socialConfig?.use_live_memory !== false}
+                onChange={(e) => void updateSocialConfig({ use_live_memory: e.target.checked })}
+                style={{ accentColor }}
+              />
+              Use Live Memory
+            </label>
+          </div>
+        </div>
+
+        {socialConfig?.channels && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {(
+              [
+                { id: "whatsapp", label: "WhatsApp" },
+                { id: "discord", label: "Discord" },
+                { id: "telegram", label: "Telegram" },
+                { id: "instagram", label: "Instagram" },
+                { id: "messenger", label: "Messenger" },
+                { id: "slack", label: "Slack" },
+                { id: "x", label: "X / Twitter" },
+                { id: "sms", label: "Phone SMS" },
+              ] as Array<{ id: SocialPlatformId; label: string }>
+            ).map((plat) => {
+              const ch = socialConfig.channels[plat.id];
+              if (!ch) return null;
+              const isConnected = Boolean(ch.connected);
+              const webhookPath = `/api/social/webhook/${plat.id}`;
+              return (
+                <div
+                  key={plat.id}
+                  data-testid={`social-channel-${plat.id}`}
+                  className="rounded-lg border p-2.5 space-y-2"
+                  style={{
+                    borderColor: isConnected
+                      ? `${accentColor}80`
+                      : ch.enabled && ch.auto_reply
+                      ? "rgba(255,255,255,0.18)"
+                      : "rgba(255,255,255,0.08)",
+                    backgroundColor: isConnected ? "rgba(6, 78, 59, 0.14)" : "rgba(4, 8, 16, 0.72)",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-100">{plat.label}</span>
+                    <input
+                      type="checkbox"
+                      aria-label={`Enable ${plat.label} auto reply`}
+                      checked={Boolean(ch.enabled && ch.auto_reply)}
+                      onChange={(e) =>
+                        void updateSocialConfig({
+                          channels: {
+                            ...socialConfig.channels,
+                            [plat.id]: {
+                              ...ch,
+                              enabled: e.target.checked,
+                              auto_reply: e.target.checked,
+                            },
+                          },
+                        })
+                      }
+                      style={{ accentColor }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
+                    {isConnected ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-300 truncate">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
+                        Connected · {ch.account_handle || ch.connected_handle}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-amber-300">
+                        <KeyRound className="w-3 h-3 shrink-0" />
+                        Not Connected
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`connect-social-${plat.id}`}
+                      onClick={() => handleOpenConnectPlatform(plat.id)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border text-[10px] font-mono hover:bg-white/10"
+                      style={{
+                        borderColor: isConnected ? "rgba(255,255,255,0.18)" : accentColor,
+                        color: isConnected ? "#E2E8F0" : accentColor,
+                      }}
+                    >
+                      <Link2 className="w-3 h-3" />
+                      {isConnected ? "Reconfigure" : "Connect Account"}
+                    </button>
+                    {isConnected && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDisconnectPlatform(plat.id)}
+                        aria-label={`Disconnect ${plat.label}`}
+                        className="px-2 py-1 rounded border border-rose-500/35 text-[10px] font-mono text-rose-300 hover:bg-rose-950/40"
+                      >
+                        <Unplug className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    value={ch.rule}
+                    aria-label={`${plat.label} reply rule`}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSocialConfig({
+                        ...socialConfig,
+                        channels: {
+                          ...socialConfig.channels,
+                          [plat.id]: { ...ch, rule: val },
+                        },
+                      });
+                    }}
+                    onBlur={(e) =>
+                      void updateSocialConfig({
+                        channels: {
+                          ...socialConfig.channels,
+                          [plat.id]: { ...ch, rule: e.target.value },
+                        },
+                      })
+                    }
+                    className="w-full bg-black/50 border border-white/10 rounded px-2 py-1 text-[10px] text-slate-300"
+                  />
+
+                  <div className="flex items-center justify-between text-[9px] font-mono text-slate-400">
+                    <span>{ch.auth_method || ch.tone_override || "webhook"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fullUrl = `${window.location.origin}${webhookPath}`;
+                        void navigator.clipboard?.writeText(fullUrl);
+                        setCopiedWebhook(plat.id);
+                        setTimeout(() => setCopiedWebhook(null), 1500);
+                      }}
+                      className="hover:underline"
+                      style={{ color: accentColor }}
+                    >
+                      {copiedWebhook === plat.id ? "Copied Webhook" : "Copy Webhook"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Incoming Social Message Tester & Live Transcript */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center pt-1">
+          <select
+            aria-label="Test social platform"
+            value={testPlatform}
+            onChange={(e) => setTestPlatform(e.target.value as SocialPlatformId)}
+            className="md:col-span-2 bg-[#040810] border border-cyan-500/25 rounded px-2 py-1.5 text-xs text-slate-100"
+          >
+            <option value="whatsapp">WhatsApp</option>
+            <option value="discord">Discord</option>
+            <option value="telegram">Telegram</option>
+            <option value="instagram">Instagram</option>
+            <option value="messenger">Messenger</option>
+            <option value="slack">Slack</option>
+            <option value="x">X / Twitter</option>
+            <option value="sms">Phone SMS</option>
+          </select>
+          <input
+            type="text"
+            value={testSender}
+            onChange={(e) => setTestSender(e.target.value)}
+            placeholder="Sender name"
+            className="md:col-span-2 bg-[#040810] border border-cyan-500/25 rounded px-2.5 py-1.5 text-xs text-slate-100"
+          />
+          <input
+            type="text"
+            value={testText}
+            onChange={(e) => setTestText(e.target.value)}
+            placeholder="Simulate incoming message..."
+            className="md:col-span-6 bg-[#040810] border border-cyan-500/25 rounded px-2.5 py-1.5 text-xs text-slate-100"
+          />
+          <button
+            type="button"
+            data-testid="test-social-reply-btn"
+            disabled={sendingSocialTest}
+            onClick={() => void handleSimulateSocialIncoming()}
+            className="md:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded text-xs font-semibold text-slate-950"
+            style={{ backgroundColor: accentColor }}
+          >
+            <Send className="w-3 h-3" />
+            {sendingSocialTest ? "Replying..." : "Test Reply"}
+          </button>
+        </div>
+
+        {socialMessages.length > 0 && (
+          <div className="space-y-1.5 border-t border-cyan-500/15 pt-2">
+            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <span>RECENT SOCIAL AUTO-REPLIES ({socialMessages.length})</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/social/messages", { method: "DELETE" });
+                  setSocialMessages([]);
+                }}
+                className="inline-flex items-center gap-1 text-rose-300 hover:underline"
+              >
+                <Trash2 className="w-3 h-3" /> Clear Log
+              </button>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1 text-[10px] font-mono">
+              {socialMessages.slice(0, 8).map((msg) => (
+                <div key={msg.id} className="rounded border border-white/10 bg-[#040810] p-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>
+                      <span className="uppercase font-bold" style={{ color: accentColor }}>
+                        [{msg.platform}]
+                      </span>{" "}
+                      {msg.sender}: {msg.incoming_text}
+                    </span>
+                    <span className="text-[9px] text-slate-500 shrink-0">{msg.status}</span>
+                  </div>
+                  {msg.reply_text && (
+                    <div className="text-emerald-300">Auto-Replied: {msg.reply_text}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 space-y-4">

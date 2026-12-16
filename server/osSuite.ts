@@ -433,7 +433,7 @@ const DEPENDENCY_CATALOG: DepDef[] = [
     id: "python3",
     name: "Python 3.11+ Runtime",
     binary: "python3",
-    purpose: "Native Qt/PySide6 AppImage launcher & scripting",
+    purpose: "JARVIS cognitive scripts, Whisper STT & local automation",
     versionArg: "--version",
     aptPkg: "python3",
     pacmanPkg: "python",

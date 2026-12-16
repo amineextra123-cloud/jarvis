@@ -8,6 +8,7 @@ import dotenv from "dotenv";
 import type { HologramBlueprint, HubModelEntry, ModelDownloadJob } from "./src/types/jarvis.ts";
 import { parseBlendHeaderAndBlocks } from "./src/lib/blendParser.ts";
 import {
+  applyClientHardwareOverride,
   assessModelHardwareFit,
   inferParamsBillionsFromName,
   inferQuantFromName,
@@ -77,7 +78,15 @@ import {
   type OfflinePlaceRecord,
 } from "./server/offlineMap.ts";
 import { installDroppedPlugin, type DroppedPluginFile } from "./server/plugins.ts";
-import { BACKUPS_DIR, MODELS_DIR, PLUGINS_DIR, JarvisStorage } from "./server/storage.ts";
+import {
+  BACKUPS_DIR,
+  DATA_DIR,
+  MODELS_DIR,
+  PLUGINS_DIR,
+  JarvisStorage,
+  decryptVaultBlob,
+  encryptVaultBlob,
+} from "./server/storage.ts";
 import { buildZipBuffer, type ZipEntryInput } from "./server/zipBuilder.ts";
 import {
   ProjectSummaryService,
@@ -89,6 +98,28 @@ import {
 import { BUILTIN_TOOLS, ToolExecutor, executeTerminalCommand } from "./server/tools.ts";
 
 dotenv.config();
+
+const RUNTIME_API_KEY_FILE = path.join(DATA_DIR, "runtime-key.json");
+const SOCIAL_SECRETS_FILE = path.join(DATA_DIR, "social-secrets.json");
+
+function loadSavedRuntimeApiKey(): void {
+  try {
+    if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length >= 24) {
+      return;
+    }
+    if (!fs.existsSync(RUNTIME_API_KEY_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(RUNTIME_API_KEY_FILE, "utf8")) as { encrypted?: string };
+    if (raw?.encrypted) {
+      const dec = decryptVaultBlob(raw.encrypted).trim();
+      if (dec.length >= 24) {
+        process.env.GEMINI_API_KEY = dec;
+      }
+    }
+  } catch {
+    // ignore corrupt/unreadable key cache
+  }
+}
+loadSavedRuntimeApiKey();
 
 let cachedKey = "";
 let cachedCloudAi: GoogleGenAI | null = null;
@@ -151,8 +182,8 @@ function normalizeQuietWavBuffer(buf: Buffer): Buffer {
     const abs = Math.abs(buf.readInt16LE(i));
     if (abs > maxAbs) maxAbs = abs;
   }
-  if (maxAbs < 6 || maxAbs >= 18000) return buf;
-  const gain = Math.min(24, 24000 / maxAbs);
+  if (maxAbs < 16 || maxAbs >= 18000) return buf;
+  const gain = Math.min(12, 22000 / maxAbs);
   if (gain <= 1.15) return buf;
   const out = Buffer.from(buf);
   for (let i = 44; i + 1 < out.length; i += 2) {
@@ -286,14 +317,14 @@ async function startServer() {
     return undefined;
   }
 
-  async function resolveHfAvatarUrl(author: string, modelId?: string): Promise<string | undefined> {
+  async function resolveHfAvatarUrl(author: string, _modelId?: string): Promise<string | undefined> {
     const key = author.trim();
     const cacheKey = key.toLowerCase();
     if (key) {
       const cached = hfAvatarCache.get(cacheKey);
-      if (cached !== undefined && cached !== "") return cached;
+      if (cached !== undefined) return cached || undefined;
 
-      // Query ONLY official Hugging Face organizations (never personal /api/users/* selfies)
+      // Query ONLY official Hugging Face organizations (never personal /api/users/* portraits or README images)
       try {
         const resp = await fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(key)}/overview`, {
           headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
@@ -308,34 +339,11 @@ async function startServer() {
           }
         }
       } catch {
-        // ignore and fall back to README org badge check
+        // ignore and fall back cleanly to SVG monogram
       }
-    }
-
-    // Fallback: inspect model README metadata for a hosted project/logo graphic if author is not an org
-    if (modelId && modelId.includes("/")) {
-      try {
-        const readmeResp = await fetch(`https://huggingface.co/${modelId}/raw/main/README.md`, {
-          headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
-          signal: AbortSignal.timeout(2500),
-        });
-        if (readmeResp.ok) {
-          const md = (await readmeResp.text()).slice(0, 4000);
-          const imgMatch =
-            md.match(/!\[[^\]]*\]\((https:\/\/(?:cdn-uploads\.huggingface\.co|huggingface\.co|raw\.githubusercontent\.com)[^)\s]+\.(?:png|jpg|jpeg|webp))/i) ||
-            md.match(/<img[^>]+src=["'](https:\/\/(?:cdn-uploads\.huggingface\.co|huggingface\.co|raw\.githubusercontent\.com)[^"']+\.(?:png|jpg|jpeg|webp))["']/i);
-          if (imgMatch?.[1]) {
-            return imgMatch[1];
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    if (key) {
       hfAvatarCache.set(cacheKey, "");
     }
+
     return undefined;
   }
 
@@ -1010,14 +1018,26 @@ async function startServer() {
     res.json({ backups: files.sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 30) });
   });
 
-  app.get("/api/hardware/fit", async (_req, res) => {
-    const hardware = await readHardwareFitProfile();
+  const resolveRequestHardwareProfile = async (query: Record<string, unknown>) => {
+    const base = await readHardwareFitProfile();
+    const ramRaw = query.ramGb !== undefined ? Number(query.ramGb) : undefined;
+    const vramRaw = query.vramGb !== undefined ? Number(query.vramGb) : undefined;
+    const gpuNameRaw = typeof query.gpuName === "string" ? query.gpuName : undefined;
+    return applyClientHardwareOverride(base, {
+      ramGb: ramRaw !== undefined && Number.isFinite(ramRaw) && ramRaw > 0 ? ramRaw : undefined,
+      vramGb: vramRaw !== undefined && Number.isFinite(vramRaw) && vramRaw >= 0 ? vramRaw : undefined,
+      gpuName: gpuNameRaw,
+    });
+  };
+
+  app.get("/api/hardware/fit", async (req, res) => {
+    const hardware = await resolveRequestHardwareProfile(req.query as Record<string, unknown>);
     res.json({ hardware });
   });
 
-  app.get("/api/models/local-scan", async (_req, res) => {
+  app.get("/api/models/local-scan", async (req, res) => {
     const cfg = storage.getConfig();
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query as Record<string, unknown>);
     const diskModels = scanLocalAiModels([cfg.ui.models_download_dir]).map((m) => ({
       ...m,
       fit: assessModelHardwareFit({
@@ -1074,7 +1094,7 @@ async function startServer() {
     const paramsMax = Number.parseFloat(String(req.query.paramsMax || "0")) || 0;
     const fitOnly = String(req.query.fitOnly || "false") === "true";
 
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query as Record<string, unknown>);
 
     type RawHfModel = {
       id?: string;
@@ -1307,7 +1327,7 @@ async function startServer() {
       return;
     }
     const cfg = storage.getConfig();
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query as Record<string, unknown>);
     const author = id.split("/")[0] || "";
     const paramsB = inferParamsBillionsFromName(id);
 
@@ -1726,6 +1746,124 @@ async function startServer() {
     res.json({ config: updated.social_responder });
   });
 
+  app.post("/api/social/connect", (req, res) => {
+    const {
+      platform = "",
+      account_handle = "",
+      auth_method = "webhook",
+      token = "",
+    } = (req.body || {}) as {
+      platform?: string;
+      account_handle?: string;
+      auth_method?: "webhook" | "token" | "bridge";
+      token?: string;
+    };
+    const key = String(platform).trim().toLowerCase();
+    const cleanHandle = String(account_handle).trim();
+    if (!key || !cleanHandle) {
+      res.status(400).json({ error: "Platform and account handle are required." });
+      return;
+    }
+
+    const cleanToken = String(token || "").trim();
+    const method: "webhook" | "token" | "bridge" =
+      auth_method === "token" || auth_method === "bridge" ? auth_method : "webhook";
+
+    if (method !== "bridge" && !cleanToken) {
+      // Allow keeping existing credential if already configured unless switching to token/webhook fresh
+      let existingHasSecret = false;
+      try {
+        if (fs.existsSync(SOCIAL_SECRETS_FILE)) {
+          const secrets = JSON.parse(fs.readFileSync(SOCIAL_SECRETS_FILE, "utf8")) as Record<string, string>;
+          existingHasSecret = Boolean(secrets[key]);
+        }
+      } catch {
+        existingHasSecret = false;
+      }
+      if (!existingHasSecret) {
+        res.status(400).json({
+          error: "Provide a webhook/API token for this platform, or choose Local Companion Bridge mode.",
+        });
+        return;
+      }
+    }
+
+    if (cleanToken) {
+      try {
+        const secrets: Record<string, string> = fs.existsSync(SOCIAL_SECRETS_FILE)
+          ? (JSON.parse(fs.readFileSync(SOCIAL_SECRETS_FILE, "utf8")) as Record<string, string>)
+          : {};
+        secrets[key] = encryptVaultBlob(cleanToken);
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(SOCIAL_SECRETS_FILE, JSON.stringify(secrets, null, 2), { mode: 0o600 });
+      } catch (err) {
+        res.status(500).json({ error: `Failed to store credential securely: ${String(err)}` });
+        return;
+      }
+    }
+
+    const currentChan = storage.getSocialResponderConfig().channels[key as keyof ReturnType<typeof storage.getSocialResponderConfig>["channels"]];
+    const updated = storage.updateConfig({
+      social_responder: {
+        channels: {
+          [key]: {
+            ...(currentChan || {
+              enabled: true,
+              auto_reply: true,
+              rule: "Respond concisely and clearly.",
+              tone_override: "default",
+            }),
+            enabled: true,
+            auto_reply: true,
+            connected: true,
+            account_handle: cleanHandle,
+            connected_handle: cleanHandle,
+            auth_method: method,
+            credential_configured: Boolean(cleanToken || method === "bridge" || currentChan?.credential_configured),
+          },
+        },
+      },
+    });
+    res.json({ ok: true, config: updated.social_responder });
+  });
+
+  app.post("/api/social/disconnect", (req, res) => {
+    const key = String(req.body?.platform || "").trim().toLowerCase();
+    if (!key) {
+      res.status(400).json({ error: "Platform is required." });
+      return;
+    }
+    try {
+      if (fs.existsSync(SOCIAL_SECRETS_FILE)) {
+        const secrets = JSON.parse(fs.readFileSync(SOCIAL_SECRETS_FILE, "utf8")) as Record<string, string>;
+        delete secrets[key];
+        fs.writeFileSync(SOCIAL_SECRETS_FILE, JSON.stringify(secrets, null, 2), { mode: 0o600 });
+      }
+    } catch {
+      // ignore secret cleanup error
+    }
+    const currentChan = storage.getSocialResponderConfig().channels[key as keyof ReturnType<typeof storage.getSocialResponderConfig>["channels"]];
+    const updated = storage.updateConfig({
+      social_responder: {
+        channels: {
+          [key]: {
+            ...(currentChan || {
+              enabled: false,
+              auto_reply: false,
+              rule: "",
+              tone_override: "default",
+            }),
+            connected: false,
+            account_handle: "",
+            connected_handle: "Not Connected",
+            credential_configured: false,
+          },
+        },
+      },
+    });
+    res.json({ ok: true, config: updated.social_responder });
+  });
+
   app.get("/api/social/messages", (req, res) => {
     const platform = String(req.query.platform || "");
     const limit = Math.min(200, Math.max(1, Number(req.query.limit || 60)));
@@ -2017,8 +2155,45 @@ async function startServer() {
           }
         }
       } catch {
-        // Local Whisper server not running; instruct browser speech fallback cleanly
+        // Local Whisper server not running; continue to local CLI check
       }
+      // Also probe local whisper.cpp / whisper-cli binary if installed on Linux/macOS host
+      if (finalMimeType.includes("wav")) {
+        try {
+          const bin = ["whisper-cli", "main"].find((b) => {
+            try {
+              execFileSync("which", [b], { stdio: "ignore", timeout: 800 });
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          if (bin) {
+            const tmpWav = `/tmp/jarvis-lcli-${crypto.randomUUID()}.wav`;
+            fs.writeFileSync(tmpWav, Buffer.from(audioBase64, "base64"));
+            const modelPath = [
+              path.join(MODELS_DIR, "ggml-base.en.bin"),
+              path.join(MODELS_DIR, "ggml-tiny.en.bin"),
+            ].find((m) => fs.existsSync(m));
+            if (modelPath) {
+              const outTxt = execFileSync(bin, ["-m", modelPath, "-f", tmpWav, "-nt", "--no-prints"], {
+                encoding: "utf8",
+                timeout: 4500,
+              }).trim();
+              fs.rmSync(tmpWav, { force: true });
+              if (outTxt) {
+                res.json({ text: outTxt, empty: false, model: "local-whisper-cli" });
+                return;
+              }
+            } else {
+              fs.rmSync(tmpWav, { force: true });
+            }
+          }
+        } catch {
+          // Ignore local CLI error
+        }
+      }
+
       res.json({
         text: "",
         empty: true,
@@ -2056,7 +2231,7 @@ async function startServer() {
                 },
               },
               {
-                text: `Transcribe EVERY spoken word completely and accurately in ${langHint}. Return ONLY the spoken transcript text without timestamps, labels, or commentary. If there is only silence, breathing, or background noise with no speech, respond with [SILENCE].`,
+                text: `Transcribe verbatim EVERY spoken word in ${langHint} in exact spoken order. Do not skip, alter, summarize, or invent words. Return ONLY the transcript text with zero timestamps or commentary. If there is only silence or background noise with no speech, respond with [SILENCE].`,
               },
             ],
           },
@@ -2451,9 +2626,62 @@ async function startServer() {
     res.send(zipBuf);
   });
 
+  // Save or update Cloud API key at runtime (encrypted on disk)
+  app.post("/api/config/api-key", (req, res) => {
+    const rawKey = String(req.body?.apiKey || "").trim();
+    if (!isValidGeminiApiKey(rawKey)) {
+      res.status(400).json({
+        error: "Invalid API key format. Provide a valid Gemini API key (at least 24 characters).",
+      });
+      return;
+    }
+    process.env.GEMINI_API_KEY = rawKey;
+    cachedKey = "";
+    cachedCloudAi = null;
+    cachedTtsAi = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(
+        RUNTIME_API_KEY_FILE,
+        JSON.stringify({ encrypted: encryptVaultBlob(rawKey), updated_at: new Date().toISOString() }, null, 2),
+        { mode: 0o600 }
+      );
+    } catch (err) {
+      res.status(500).json({ error: `Failed to persist encrypted API key: ${String(err)}` });
+      return;
+    }
+    const currentCfg = storage.getConfig();
+    storage.updateConfig({
+      providers: {
+        ...currentCfg.providers,
+        routing_mode:
+          currentCfg.providers.routing_mode === "offline_only"
+            ? "hybrid_auto"
+            : currentCfg.providers.routing_mode,
+        simulate_offline: false,
+      },
+    });
+    router.invalidateStatusCache();
+    res.json({
+      saved: true,
+      masked: `${rawKey.slice(0, 6)}...${rawKey.slice(-4)}`,
+      routing_mode: storage.getConfig().providers.routing_mode,
+    });
+  });
+
   // Remove API Key / Go Fully Offline
   app.post("/api/config/clear-api-key", (_req, res) => {
     delete process.env.GEMINI_API_KEY;
+    cachedKey = "";
+    cachedCloudAi = null;
+    cachedTtsAi = null;
+    try {
+      if (fs.existsSync(RUNTIME_API_KEY_FILE)) {
+        fs.unlinkSync(RUNTIME_API_KEY_FILE);
+      }
+    } catch {
+      // ignore unlink error
+    }
     storage.updateConfig({
       providers: {
         ...storage.getConfig().providers,
@@ -2465,11 +2693,86 @@ async function startServer() {
     res.json({ cleared: true, mode: "offline_only" });
   });
 
-  const sendArtifactDownload = (res: express.Response, filePath: string, downloadName: string, contentType: string) => {
+  const BUG_REPORTS_FILE = path.join(DATA_DIR, "bug-reports.json");
+
+  app.get("/api/bugs/reports", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    try {
+      const items = fs.existsSync(BUG_REPORTS_FILE)
+        ? (JSON.parse(fs.readFileSync(BUG_REPORTS_FILE, "utf8")) as unknown[])
+        : [];
+      res.json({ reports: items });
+    } catch {
+      res.json({ reports: [] });
+    }
+  });
+
+  app.post("/api/bugs/report", (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    const {
+      title = "",
+      target = "general",
+      details = "",
+      contact = "",
+    } = (req.body || {}) as {
+      title?: string;
+      target?: string;
+      details?: string;
+      contact?: string;
+    };
+    const cleanTitle = String(title).trim();
+    const cleanDetails = String(details).trim();
+    if (!cleanTitle || !cleanDetails) {
+      res.status(400).json({ error: "Please include both a bug summary and details." });
+      return;
+    }
+    const entry = {
+      id: `BUG-${Date.now().toString(36).toUpperCase()}`,
+      target: String(target || "general").trim().slice(0, 60),
+      title: cleanTitle.slice(0, 180),
+      details: cleanDetails.slice(0, 4000),
+      contact: String(contact || "").trim().slice(0, 120),
+      created_at: new Date().toISOString(),
+    };
+    try {
+      const existing: unknown[] = fs.existsSync(BUG_REPORTS_FILE)
+        ? (JSON.parse(fs.readFileSync(BUG_REPORTS_FILE, "utf8")) as unknown[])
+        : [];
+      existing.unshift(entry);
+      if (existing.length > 200) existing.length = 200;
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(BUG_REPORTS_FILE, JSON.stringify(existing, null, 2));
+      res.json({ ok: true, report: entry });
+    } catch (err) {
+      res.status(500).json({ error: `Failed to save bug report: ${String(err)}` });
+    }
+  });
+
+  const sendArtifactDownload = (
+    res: express.Response,
+    filePath: string,
+    downloadName: string,
+    contentType: string
+  ) => {
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: `Requested package ${downloadName} is not available yet.` });
+      return;
+    }
+    const stat = fs.statSync(filePath);
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Content-Type", contentType);
-    res.download(filePath, downloadName);
+    res.setHeader("Content-Length", String(stat.size));
+    res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+    const stream = fs.createReadStream(filePath);
+    stream.on("error", (err) => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: `Download stream failed: ${String(err)}` });
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
   };
 
   // Linux AppImage Builder & Artifact Download
@@ -2479,12 +2782,22 @@ async function startServer() {
   });
 
   app.post("/api/packaging/appimage/build", (_req, res) => {
-    res.json(buildLinuxAppImage());
+    try {
+      res.json(buildLinuxAppImage());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
   });
 
   app.get(["/api/packaging/appimage/download", `/downloads/${APPIMAGE_FILENAME}`], (_req, res) => {
-    const info = fs.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
-    sendArtifactDownload(res, info.path, APPIMAGE_FILENAME, "application/x-executable");
+    try {
+      if (!fs.existsSync(APPIMAGE_PATH)) {
+        buildLinuxAppImage();
+      }
+      sendArtifactDownload(res, APPIMAGE_PATH, APPIMAGE_FILENAME, "application/octet-stream");
+    } catch (err) {
+      res.status(500).json({ error: `AppImage download failed: ${String(err)}` });
+    }
   });
 
   // Windows Electron .exe Builder Bundle & Download
@@ -2494,12 +2807,22 @@ async function startServer() {
   });
 
   app.post("/api/packaging/windows/build", (_req, res) => {
-    res.json(buildWindowsBundle());
+    try {
+      res.json(buildWindowsBundle());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
   });
 
   app.get(["/api/packaging/windows/download", `/downloads/${WINDOWS_BUNDLE_FILENAME}`], (_req, res) => {
-    const info = fs.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
-    sendArtifactDownload(res, info.path, WINDOWS_BUNDLE_FILENAME, "application/zip");
+    try {
+      if (!fs.existsSync(WINDOWS_BUNDLE_PATH)) {
+        buildWindowsBundle();
+      }
+      sendArtifactDownload(res, WINDOWS_BUNDLE_PATH, WINDOWS_BUNDLE_FILENAME, "application/zip");
+    } catch (err) {
+      res.status(500).json({ error: `Windows bundle download failed: ${String(err)}` });
+    }
   });
 
   // Android Native Mobile APK Builder & Download
@@ -2517,8 +2840,14 @@ async function startServer() {
   });
 
   app.get(["/api/packaging/android/download", `/downloads/${APK_FILENAME}`], (_req, res) => {
-    const info = fs.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
-    sendArtifactDownload(res, info.path, APK_FILENAME, "application/vnd.android.package-archive");
+    try {
+      if (!fs.existsSync(APK_PATH)) {
+        buildAndroidApk();
+      }
+      sendArtifactDownload(res, APK_PATH, APK_FILENAME, "application/vnd.android.package-archive");
+    } catch (err) {
+      res.status(500).json({ error: `Android APK download failed: ${String(err)}` });
+    }
   });
 
   const collectSourceZipEntries = (): ZipEntryInput[] => {

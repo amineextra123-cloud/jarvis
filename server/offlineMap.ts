@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -5,13 +6,13 @@ import { createRequire } from "node:module";
 import { feature, mesh } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 
-const require = createRequire(import.meta.url);
-const countries50m = require("world-atlas/countries-50m.json") as Topology<{
+const offlineMapRequire = createRequire(import.meta.url);
+const countries50m = offlineMapRequire("world-atlas/countries-50m.json") as Topology<{
   countries: GeometryCollection;
   land: GeometryCollection;
 }>;
 
-export type MapTileStyle = "satellite" | "labels" | "tactical" | "street" | "terrain";
+export type MapTileStyle = "satellite" | "labels" | "roads" | "tactical" | "street" | "terrain";
 
 export interface OfflinePlaceRecord {
   id: string;
@@ -27,7 +28,19 @@ export const MAP_CACHE_ROOT = path.resolve(process.cwd(), ".jarvis-data", "map-c
 const GEOCODE_CACHE_PATH = path.join(MAP_CACHE_ROOT, "geocode-cache.json");
 const TILE_SIZE = 256;
 
-const VALID_STYLES = new Set<MapTileStyle>(["satellite", "labels", "tactical", "street", "terrain"]);
+const VALID_STYLES = new Set<MapTileStyle>([
+  "satellite",
+  "labels",
+  "roads",
+  "tactical",
+  "street",
+  "terrain",
+]);
+
+const KNOWN_ERROR_TILE_MD5 = new Set<string>([
+  // CartoDB "API KEY REQUIRED carto.com/basemaps/apikey" watermarked PNG
+  "15cb93f3963a637a2e7b76ce967835fc",
+]);
 
 export function sanitizeMapStyle(raw: string): MapTileStyle {
   const s = String(raw || "").trim().toLowerCase() as MapTileStyle;
@@ -46,6 +59,45 @@ export function detectTileMimeType(buf: Buffer): string {
 
 function isSynthesizedTileBuffer(buf: Buffer): boolean {
   return buf.includes(Buffer.from("jarvis-synth"));
+}
+
+export function isValidUpstreamTileBuffer(buf: Buffer): boolean {
+  if (!buf || buf.length < 100) return false;
+  const isPng =
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a;
+  const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp =
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50;
+  if (!isPng && !isJpg && !isWebp) return false;
+
+  if (
+    buf.includes(Buffer.from("API KEY REQUIRED")) ||
+    buf.includes(Buffer.from("carto.com/basemaps"))
+  ) {
+    return false;
+  }
+
+  const md5 = crypto.createHash("md5").update(buf).digest("hex");
+  if (KNOWN_ERROR_TILE_MD5.has(md5)) {
+    return false;
+  }
+  return true;
 }
 
 // --- Pure Node PNG Encoder with CRC32 + self-describing tEXt chunk ---
@@ -364,7 +416,7 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
 
   const vec = getVectorIndex();
 
-  if (style === "labels") {
+  if (style === "labels" || style === "roads") {
     const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
     const toPxOverlay = (lon: number, lat: number): [number, number] => [
       (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
@@ -380,8 +432,12 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
         drawTileLine(overlay, x0, y0, x1, y1, r, g, b, a);
       }
     };
-    drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
-    drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    if (style === "labels") {
+      drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
+      drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    } else if (safeZ >= 10) {
+      drawOverlaySegs(vec.coastSegments, 224, 242, 254, 0.25);
+    }
     return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
   }
 
@@ -596,13 +652,15 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
 function getUpstreamTileUrl(style: MapTileStyle, z: number, x: number, y: number): string {
   switch (style) {
     case "labels":
-      return `https://a.basemaps.cartocdn.com/rastertiles/dark_only_labels/${z}/${x}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`;
+    case "roads":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`;
     case "tactical":
       return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`;
     case "street":
-      return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`;
     case "terrain":
-      return `https://tile.opentopomap.org/${z}/${x}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`;
     case "satellite":
     default:
       return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
@@ -628,8 +686,16 @@ export async function getOrRenderMapTile(opts: {
   if (fs.existsSync(tilePath)) {
     try {
       const buf = fs.readFileSync(tilePath);
-      if (buf.length > 64) {
-        if (!opts.upgradeSynthesizedOnline || !isSynthesizedTileBuffer(buf)) {
+      const isSynth = isSynthesizedTileBuffer(buf);
+      if (!isSynth && !isValidUpstreamTileBuffer(buf)) {
+        // Purge corrupt or watermarked upstream tile (e.g. legacy Carto API KEY REQUIRED PNG)
+        try {
+          fs.unlinkSync(tilePath);
+        } catch {
+          // ignore
+        }
+      } else if (buf.length > 64) {
+        if (!opts.upgradeSynthesizedOnline || !isSynth) {
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
         }
         existingDiskBuf = buf;
@@ -644,15 +710,15 @@ export async function getOrRenderMapTile(opts: {
       const url = getUpstreamTileUrl(style, z, x, y);
       const resp = await fetch(url, {
         headers: {
-          "User-Agent": "JARVIS-MARK-LVI-OfflineMap/1.0",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JARVIS-MARK-LVI/1.0",
           Accept: "image/png,image/jpeg,image/webp,*/*",
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(5000),
       });
       if (resp.ok) {
         const arr = await resp.arrayBuffer();
         const buf = Buffer.from(arr);
-        if (buf.length > 100) {
+        if (isValidUpstreamTileBuffer(buf)) {
           fs.mkdirSync(path.dirname(tilePath), { recursive: true });
           fs.writeFileSync(tilePath, buf);
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
@@ -736,8 +802,11 @@ export async function precacheSatelliteArea(opts: {
   const tasks: Array<{ style: MapTileStyle; z: number; x: number; y: number }> = [];
   for (const c of coords) {
     tasks.push({ style, ...c });
-    if (includeLabels && style !== "labels") {
+    if (includeLabels && style !== "labels" && style !== "roads") {
       tasks.push({ style: "labels", ...c });
+      if (c.z >= 9) {
+        tasks.push({ style: "roads", ...c });
+      }
     }
   }
 
@@ -745,7 +814,7 @@ export async function precacheSatelliteArea(opts: {
   let diskHits = 0;
   let offlineSynthesized = 0;
 
-  const CONCURRENCY = opts.allowOnlineFetch ? 6 : 2;
+  const CONCURRENCY = opts.allowOnlineFetch ? 8 : 2;
   let cursor = 0;
   const worker = async () => {
     while (cursor < tasks.length) {
@@ -780,6 +849,7 @@ export function getMapCacheStats(): {
   labelTiles: number;
   totalBytes: number;
   globalBaseReady: boolean;
+  worldPackReady: boolean;
 } {
   let cachedTiles = 0;
   let satelliteTiles = 0;
@@ -796,7 +866,7 @@ export function getMapCacheStats(): {
       } else if (ent.isFile() && ent.name.endsWith(".png")) {
         cachedTiles += 1;
         if (rootStyle === "satellite") satelliteTiles += 1;
-        else if (rootStyle === "labels") labelTiles += 1;
+        else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
         try {
           totalBytes += fs.statSync(full).size;
         } catch {
@@ -808,6 +878,9 @@ export function getMapCacheStats(): {
 
   walk(MAP_CACHE_ROOT, "");
   const globalBaseReady = fs.existsSync(path.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
+  const worldPackReady =
+    fs.existsSync(path.join(MAP_CACHE_ROOT, "satellite", "5", "16", "12.png")) &&
+    fs.existsSync(path.join(MAP_CACHE_ROOT, "labels", "5", "16", "12.png"));
   return {
     cacheDir: MAP_CACHE_ROOT,
     cachedTiles,
@@ -815,6 +888,7 @@ export function getMapCacheStats(): {
     labelTiles,
     totalBytes,
     globalBaseReady,
+    worldPackReady,
   };
 }
 

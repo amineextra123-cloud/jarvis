@@ -53,6 +53,73 @@ interface ResolvedQuantOption {
   fit?: ModelFitAssessment;
 }
 
+interface ClientPcSpecs {
+  gpuName: string;
+  vramGb: string;
+  ramGb: string;
+}
+
+const PC_SPECS_STORAGE_KEY = "jarvis_pc_specs_v1";
+
+function inferVramFromGpuString(renderer: string): number {
+  const r = renderer.toLowerCase();
+  if (/4090|3090|5090|7900\s*xtx|w7900|a6000|a100|h100/.test(r)) return 24;
+  if (/5080|4080|7900\s*xt|4070\s*ti\s*super|6950|6900|6800|7800/.test(r)) return 16;
+  if (/4070|3080|3060(?!\s*ti)|7700|6750|6700|arc\s*a770/.test(r)) return 12;
+  if (/5060|4060|3070|3060\s*ti|2080|2070|7600|6650|6600|arc\s*a750/.test(r)) return 8;
+  if (/3050|2060|1660|1650|arc\s*a580/.test(r)) return 6;
+  if (/apple\s*m[1-9]/i.test(r)) return 16;
+  if (/nvidia|geforce|rtx|gtx|radeon\s*rx/i.test(r)) return 8;
+  return 0;
+}
+
+function detectInitialPcSpecs(): ClientPcSpecs {
+  if (typeof window !== "undefined") {
+    try {
+      const saved = window.localStorage.getItem(PC_SPECS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<ClientPcSpecs>;
+        if (parsed && (parsed.gpuName || parsed.vramGb || parsed.ramGb)) {
+          return {
+            gpuName: String(parsed.gpuName || ""),
+            vramGb: String(parsed.vramGb || ""),
+            ramGb: String(parsed.ramGb || ""),
+          };
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+      if (gl && "getExtension" in gl) {
+        const webgl = gl as WebGLRenderingContext;
+        const dbg = webgl.getExtension("WEBGL_debug_renderer_info");
+        const rawRenderer = dbg ? String(webgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+        const isSoftware = /swiftshader|llvmpipe|softpipe|mesa\s+offscreen|basic\s+render/i.test(rawRenderer);
+        if (rawRenderer && !isSoftware) {
+          const cleanName = rawRenderer
+            .replace(/^ANGLE\s*\([^,]+,\s*/i, "")
+            .replace(/\s*(Direct3D11|Vulkan|OpenGL|Metal).*$/i, "")
+            .replace(/\)$/, "")
+            .trim();
+          const estVram = inferVramFromGpuString(cleanName);
+          const navMem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+          return {
+            gpuName: cleanName,
+            vramGb: estVram > 0 ? String(estVram) : "",
+            ramGb: navMem && navMem >= 8 ? String(navMem >= 8 ? 16 : navMem) : "",
+          };
+        }
+      }
+    } catch {
+      // ignore WebGL probe failure
+    }
+  }
+  return { gpuName: "", vramGb: "", ramGb: "" };
+}
+
 function ModelAvatar({
   author,
   title,
@@ -76,14 +143,15 @@ function ModelAvatar({
 
   if (avatarUrl && !imgFailed) {
     return (
-      <div className={`${dim} relative shrink-0 overflow-hidden border border-white/15 bg-zinc-900`}>
+      <div className={`${dim} relative shrink-0 overflow-hidden border border-white/15 bg-zinc-900 p-0.5 flex items-center justify-center`}>
         <img
           src={avatarUrl}
           alt={`${author} — ${title}`}
           loading="lazy"
           decoding="async"
+          referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain rounded-lg"
         />
       </div>
     );
@@ -153,6 +221,10 @@ export function WebExplorerView({
   const [scanBusy, setScanBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [pcSpecs, setPcSpecs] = useState<ClientPcSpecs>(() => detectInitialPcSpecs());
+  const [appliedPcSpecs, setAppliedPcSpecs] = useState<ClientPcSpecs>(() => detectInitialPcSpecs());
+  const [detailRefreshSeq, setDetailRefreshSeq] = useState(0);
+  const [editingSpecs, setEditingSpecs] = useState(false);
 
   const onModelActivatedRef = useRef(onModelActivated);
   onModelActivatedRef.current = onModelActivated;
@@ -182,45 +254,79 @@ export function WebExplorerView({
   const pushNoticeRef = useRef(pushNotice);
   pushNoticeRef.current = pushNotice;
 
-  const fetchCatalog = useCallback(async (queryText: string) => {
-    setLoadingCatalog(true);
-    setHubError(null);
-    try {
-      const params = new URLSearchParams();
-      if (queryText.trim()) params.set("q", queryText.trim());
-      const resp = await fetch(`/api/models/hub-search?${params.toString()}`);
-      const d = await resp.json();
-      if (d.hardware) setHardware(d.hardware);
-      if (d.recommended_quick_id) setRecommendedQuickId(d.recommended_quick_id);
-      if (d.active_local_model) setCurrentActiveModel(d.active_local_model);
-      setHubOnline(d.online !== false);
-      if (d.error && d.online === false) {
-        setHubError("Live Hugging Face search unavailable — showing verified local-compatible catalog.");
-      }
-      if (Array.isArray(d.models)) {
-        setModels(d.models);
-        if (d.models.length > 0) {
-          setSelectedId((prev) => {
-            if (prev && d.models.some((m: HubModelEntry) => m.id === prev)) return prev;
-            const rec = d.recommended_quick_id;
-            return rec && d.models.some((m: HubModelEntry) => m.id === rec) ? rec : d.models[0].id;
-          });
+  const appendSpecsParams = useCallback(
+    (params: URLSearchParams, specsOverride?: ClientPcSpecs) => {
+      const s = specsOverride || appliedPcSpecs;
+      const ram = Number.parseFloat(s.ramGb);
+      const vram = Number.parseFloat(s.vramGb);
+      if (Number.isFinite(ram) && ram > 0) params.set("ramGb", String(ram));
+      if (s.vramGb.trim() !== "" && Number.isFinite(vram) && vram >= 0) params.set("vramGb", String(vram));
+      if (s.gpuName.trim()) params.set("gpuName", s.gpuName.trim());
+      return params;
+    },
+    [appliedPcSpecs]
+  );
+
+  const fetchCatalog = useCallback(
+    async (queryText: string, specsOverride?: ClientPcSpecs) => {
+      setLoadingCatalog(true);
+      setHubError(null);
+      try {
+        const params = new URLSearchParams();
+        if (queryText.trim()) params.set("q", queryText.trim());
+        appendSpecsParams(params, specsOverride);
+        const resp = await fetch(`/api/models/hub-search?${params.toString()}`);
+        const d = await resp.json();
+        if (d.hardware) setHardware(d.hardware);
+        if (d.recommended_quick_id) setRecommendedQuickId(d.recommended_quick_id);
+        if (d.active_local_model) setCurrentActiveModel(d.active_local_model);
+        setHubOnline(d.online !== false);
+        if (d.error && d.online === false) {
+          setHubError("Live Hugging Face search unavailable — showing verified local-compatible catalog.");
         }
+        if (Array.isArray(d.models)) {
+          setModels(d.models);
+          if (d.models.length > 0) {
+            setSelectedId((prev) => {
+              if (prev && d.models.some((m: HubModelEntry) => m.id === prev)) return prev;
+              const rec = d.recommended_quick_id;
+              return rec && d.models.some((m: HubModelEntry) => m.id === rec) ? rec : d.models[0].id;
+            });
+          }
+        }
+      } catch (err) {
+        setHubOnline(false);
+        setHubError(String(err));
+        pushNoticeRef.current("error", "Catalog Fetch Failed", "Unable to reach local model hub service.");
+      } finally {
+        setLoadingCatalog(false);
       }
-    } catch (err) {
-      setHubOnline(false);
-      setHubError(String(err));
-      pushNoticeRef.current("error", "Catalog Fetch Failed", "Unable to reach local model hub service.");
-    } finally {
-      setLoadingCatalog(false);
+    },
+    [appendSpecsParams]
+  );
+
+  const handleApplyPcSpecs = () => {
+    const nextSpecs = { ...pcSpecs };
+    try {
+      window.localStorage.setItem(PC_SPECS_STORAGE_KEY, JSON.stringify(nextSpecs));
+    } catch {
+      // ignore storage error
     }
-  }, []);
+    fetchedDetailsRef.current.clear();
+    setDetailCache({});
+    setAppliedPcSpecs(nextSpecs);
+    setDetailRefreshSeq((n) => n + 1);
+    setEditingSpecs(false);
+    void fetchCatalog(searchQuery, nextSpecs);
+    pushNotice("success", "PC Specs Updated", "Model fit compatibility recalculated for your hardware.");
+  };
 
   // Initial load + local hardware + download completion auto-switch polling (mounted once; never resets on parent re-renders)
   useEffect(() => {
     void fetchCatalog("");
 
-    fetch("/api/models/local-scan")
+    const scanParams = appendSpecsParams(new URLSearchParams());
+    fetch(`/api/models/local-scan?${scanParams.toString()}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.hardware) setHardware(d.hardware);
@@ -260,7 +366,7 @@ export function WebExplorerView({
     fetchJobs();
     const timer = setInterval(fetchJobs, 2500);
     return () => clearInterval(timer);
-  }, [fetchCatalog]);
+  }, [fetchCatalog, appendSpecsParams]);
 
   // Debounced live Hugging Face search
   useEffect(() => {
@@ -278,7 +384,8 @@ export function WebExplorerView({
     fetchedDetailsRef.current.add(selectedId);
     let cancelled = false;
     setLoadingDetail(true);
-    fetch(`/api/models/hub-detail?id=${encodeURIComponent(selectedId)}`)
+    const detailParams = appendSpecsParams(new URLSearchParams({ id: selectedId }));
+    fetch(`/api/models/hub-detail?${detailParams.toString()}`)
       .then((r) => r.json())
       .then((d) => {
         if (cancelled || !d || d.error) {
@@ -306,7 +413,7 @@ export function WebExplorerView({
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, appendSpecsParams, detailRefreshSeq]);
 
   const handleAutoScan = async () => {
     setScanBusy(true);
@@ -512,15 +619,23 @@ export function WebExplorerView({
         className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b shrink-0"
         style={{ backgroundColor: bgBase, borderColor: borderCol }}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span className="text-sm font-semibold tracking-wide text-zinc-100 whitespace-nowrap">
             Local AI Web Explorer
           </span>
-          <span className="text-xs text-zinc-400 font-mono truncate hidden sm:inline">
+          <span data-testid="explorer-hardware-summary" className="text-xs text-zinc-400 font-mono truncate hidden sm:inline">
             {hardware
               ? `${hardware.gpu_present ? `${hardware.gpu_name} (${hardware.gpu_vram_gb.toFixed(1)} GB VRAM)` : "CPU Mode"} · ${hardware.system_ram_gb.toFixed(0)} GB RAM`
               : "Scanning host hardware..."}
           </span>
+          <button
+            type="button"
+            data-testid="explorer-edit-specs-btn"
+            onClick={() => setEditingSpecs((v) => !v)}
+            className="px-2 py-0.5 rounded border border-zinc-700 bg-zinc-900/80 hover:bg-zinc-800 text-[11px] font-mono text-zinc-200 shrink-0"
+          >
+            {editingSpecs ? "Close Specs" : "Your PC Specs"}
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -565,6 +680,70 @@ export function WebExplorerView({
           </button>
         </div>
       </header>
+
+      {/* Editable Your PC Specs Bar */}
+      {editingSpecs && (
+        <div
+          data-testid="explorer-pc-specs-panel"
+          className="px-5 py-3 border-b flex flex-wrap items-end gap-3 text-xs shrink-0"
+          style={{ backgroundColor: bgCard, borderColor: borderCol }}
+        >
+          <div className="space-y-1 flex-1 min-w-[180px]">
+            <label htmlFor="pc-spec-gpu" className="text-[11px] font-mono text-zinc-400">
+              Your GPU Model (Auto-detected via WebGL or custom)
+            </label>
+            <input
+              id="pc-spec-gpu"
+              type="text"
+              value={pcSpecs.gpuName}
+              onChange={(e) => setPcSpecs((s) => ({ ...s, gpuName: e.target.value }))}
+              placeholder="e.g. NVIDIA GeForce RTX 4070"
+              className="w-full bg-black/50 border border-zinc-700 rounded-md px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
+            />
+          </div>
+          <div className="space-y-1 w-28">
+            <label htmlFor="pc-spec-vram" className="text-[11px] font-mono text-zinc-400">
+              GPU VRAM (GB)
+            </label>
+            <input
+              id="pc-spec-vram"
+              type="number"
+              min={0}
+              max={256}
+              step={1}
+              value={pcSpecs.vramGb}
+              onChange={(e) => setPcSpecs((s) => ({ ...s, vramGb: e.target.value }))}
+              placeholder="e.g. 12"
+              className="w-full bg-black/50 border border-zinc-700 rounded-md px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
+            />
+          </div>
+          <div className="space-y-1 w-28">
+            <label htmlFor="pc-spec-ram" className="text-[11px] font-mono text-zinc-400">
+              System RAM (GB)
+            </label>
+            <input
+              id="pc-spec-ram"
+              type="number"
+              min={4}
+              max={1024}
+              step={4}
+              value={pcSpecs.ramGb}
+              onChange={(e) => setPcSpecs((s) => ({ ...s, ramGb: e.target.value }))}
+              placeholder="e.g. 32"
+              className="w-full bg-black/50 border border-zinc-700 rounded-md px-2.5 py-1.5 text-xs text-zinc-100 font-mono"
+            />
+          </div>
+          <button
+            type="button"
+            data-testid="explorer-apply-specs-btn"
+            onClick={handleApplyPcSpecs}
+            className="px-3.5 py-1.5 rounded-md text-xs font-semibold text-slate-950"
+            style={{ backgroundColor: accent }}
+          >
+            Apply Specs
+          </button>
+        </div>
+      )}
 
       {/* Recommended Quickest & Default Active Model Strip */}
       <div

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Activity,
-  Box,
   Check,
   Cloud,
   Cpu,
@@ -33,7 +32,6 @@ import {
   type AudioInputDeviceInfo,
   type AudioSampleState,
 } from "../lib/audioEngine";
-import type { DeviceEdition, DevicePreference } from "../lib/deviceMode";
 import { SUPPORTED_LANGUAGES } from "../lib/i18n";
 import { HUD_THEMES, type HudTheme } from "../lib/themes";
 import type { HandTrackingFrame } from "../lib/handTracking";
@@ -48,7 +46,6 @@ import type {
   SystemTelemetry,
   VoiceChangerPreset,
 } from "../types/jarvis";
-import { ModelStudio3DView } from "./ModelStudio3DView";
 import { OsAssistantView } from "./OsAssistantView";
 import { PermissionsView } from "./PermissionsView";
 import { PluginsView } from "./PluginsView";
@@ -65,8 +62,6 @@ interface SettingsModalProps {
   config: JarvisConfig;
   theme: HudTheme;
   telemetry: SystemTelemetry | null;
-  deviceEdition?: DeviceEdition;
-  detectedEdition?: DeviceEdition;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onUpdateConfig: (patch: Record<string, unknown>) => Promise<void>;
@@ -89,7 +84,7 @@ const SETTINGS_NAV: Array<{
   {
     id: "general",
     label: "General",
-    keywords: "startup language darija french arabic fullscreen brief website github source mit zip phone tablet pc layout edition",
+    keywords: "startup language darija french arabic fullscreen brief website github source mit zip",
     icon: Settings2,
   },
   {
@@ -109,12 +104,6 @@ const SETTINGS_NAV: Array<{
     label: "Hand Tracking & Hologram",
     keywords: "camera gesture mediapipe one euro spread pinch hologram",
     icon: Hand,
-  },
-  {
-    id: "studio_3d",
-    label: "3D & Blender Studio",
-    keywords: "blend glb obj stl fbx ply folder connected 3d model viewer blender",
-    icon: Box,
   },
   {
     id: "os_assistant",
@@ -158,8 +147,6 @@ export function SettingsModal({
   config,
   theme,
   telemetry,
-  deviceEdition = "pc",
-  detectedEdition = "pc",
   isFullscreen,
   onToggleFullscreen,
   onUpdateConfig,
@@ -577,41 +564,11 @@ export function SettingsModal({
                   </div>
                 </div>
 
-                {/* Device Edition (Auto / PC / Tablet / Phone) & Language */}
+                {/* Interface & AI Language */}
                 <div
                   className="rounded-xl border divide-y"
                   style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
                 >
-                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-semibold text-slate-100">Device Layout Edition</div>
-                      <div className="text-xs mt-0.5" style={{ color: theme.textMuted }}>
-                        Auto-detected: <span className="font-mono font-semibold" style={{ color: theme.accent }}>{detectedEdition.toUpperCase()}</span> · Active: <span className="font-mono" style={{ color: theme.accent }}>{deviceEdition.toUpperCase()}</span>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {(["auto", "pc", "tablet", "phone"] as DevicePreference[]).map((opt) => {
-                        const active = (config.ui.device_edition || "auto") === opt;
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            data-testid={`device-edition-${opt}`}
-                            onClick={() => void updateUi({ device_edition: opt })}
-                            className="min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-mono uppercase transition-colors"
-                            style={{
-                              borderColor: active ? theme.accent : theme.border,
-                              backgroundColor: active ? theme.accentSoft : theme.bgCard,
-                              color: active ? theme.accent : theme.textMuted,
-                            }}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
                   <div className="p-4 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <div className="text-sm font-semibold text-slate-100">Interface & AI Language</div>
@@ -1616,18 +1573,6 @@ export function SettingsModal({
                 onHandFrame={onHandFrame}
                 onTriggerMacro={onTriggerMacro}
                 accentColor={theme.accent}
-              />
-            )}
-
-            {activeTab === "studio_3d" && (
-              <ModelStudio3DView
-                config={config}
-                accentColor={theme.accent}
-                onUpdateConfig={onUpdateConfig}
-                onSendPromptToAi={(prompt) => {
-                  onClose();
-                  onTriggerMacro(prompt);
-                }}
               />
             )}
 

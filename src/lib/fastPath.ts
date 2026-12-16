@@ -255,28 +255,6 @@ export function matchFastPath(prompt: string): FastPathMatch | null {
     };
   }
 
-  // Instant Device Edition Switching ("switch to phone edition", "tablet mode", "pc edition", "auto layout")
-  const editionMatch = text.match(
-    /^(?:jarvis\s+)?(?:please\s+)?(?:switch|change|set|use)\s+(?:to\s+)?(phone|mobile|tablet|pc|desktop|auto)(?:\s+(?:mode|edition|layout|ui))?[!?.]*$/i
-  );
-  if (editionMatch) {
-    const rawEd = editionMatch[1].toLowerCase();
-    const deviceEdition =
-      rawEd === "mobile" || rawEd === "phone"
-        ? "phone"
-        : rawEd === "desktop" || rawEd === "pc"
-        ? "pc"
-        : rawEd === "tablet"
-        ? "tablet"
-        : "auto";
-    return {
-      intent: "switch_device_edition",
-      tool_name: "update_jarvis_settings",
-      arguments: { device_edition: deviceEdition },
-      summary_template: "{result}",
-    };
-  }
-
   // Instant Downloads ("download source code", "download linux appimage", "download windows bundle")
   if (
     /^(?:jarvis\s+)?(?:please\s+)?download\s+(?:the\s+)?(?:source\s+code|repo|repository|zip|jarvis\s+source)[!?.]*$/i.test(

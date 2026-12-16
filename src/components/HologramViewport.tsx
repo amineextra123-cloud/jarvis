@@ -297,6 +297,15 @@ export function HologramViewport({
     paused,
   };
 
+  const handTransformRef = useRef<{ yaw: number; pitch: number; zoom: number }>(
+    handRotationOffset || { yaw: 0, pitch: 0, zoom: 1 }
+  );
+  useEffect(() => {
+    if (handRotationOffset) {
+      handTransformRef.current = handRotationOffset;
+    }
+  }, [handRotationOffset]);
+
   useEffect(() => {
     const onCursorMove = (evt: Event) => {
       const detail = (evt as CustomEvent<{ x: number; y: number; active: boolean }>).detail;
@@ -305,8 +314,18 @@ export function HologramViewport({
       el.style.left = `${detail.x * 100}%`;
       el.style.top = `${detail.y * 100}%`;
     };
+    const onTransformMove = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ yaw: number; pitch: number; zoom: number }>).detail;
+      if (detail) {
+        handTransformRef.current = detail;
+      }
+    };
     window.addEventListener("jarvis-hand-cursor", onCursorMove);
-    return () => window.removeEventListener("jarvis-hand-cursor", onCursorMove);
+    window.addEventListener("jarvis-hand-transform", onTransformMove);
+    return () => {
+      window.removeEventListener("jarvis-hand-cursor", onCursorMove);
+      window.removeEventListener("jarvis-hand-transform", onTransformMove);
+    };
   }, []);
 
   const sampleAudioRef = useRef(sampleAudio);
@@ -364,6 +383,10 @@ export function HologramViewport({
 
     const drawRain = () => {
       if (disposed) return;
+      if (document.hidden || stateRef.current.paused) {
+        timerId = window.setTimeout(drawRain, 240);
+        return;
+      }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const rainColor = stateRef.current.micMuted
         ? "#F43F5E"
@@ -483,26 +506,10 @@ export function HologramViewport({
     // Distinct custom orb cores (Green 2013 dial, Modern Jarvis Blue dial, Serious Purple Eyes plasma)
     const customOrbs = createDistinctOrbCores(coreGroup, renderer.capabilities.getMaxAnisotropy());
 
-    // Invisible sphere surface target for accurate cursor raycast -> hover micro-orb
     const coreHitGeo = new THREE.SphereGeometry(CORE_RADIUS * 1.12, 24, 24);
     const coreHitMat = new THREE.MeshBasicMaterial({ visible: false });
     const coreHitMesh = new THREE.Mesh(coreHitGeo, coreHitMat);
     coreGroup.add(coreHitMesh);
-
-    // Localized cursor-following sub-orb cluster (used in classic mode)
-    const hoverSubOrbGroup = new THREE.Group();
-    hoverSubOrbGroup.visible = false;
-    const hoverSubOrbWire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(0.18, 1)),
-      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.85 })
-    );
-    const hoverSubOrbCore = new THREE.Mesh(
-      new THREE.SphereGeometry(0.08, 14, 14),
-      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.55 })
-    );
-    hoverSubOrbGroup.add(hoverSubOrbWire);
-    hoverSubOrbGroup.add(hoverSubOrbCore);
-    classicOrbGroup.add(hoverSubOrbGroup);
 
     // Speaking Acoustic Crystal Spikes Overlay (classic mode)
     const spikeBaseGraph = buildGeodesicGraph(CORE_RADIUS * 1.02, 2);
@@ -695,15 +702,22 @@ export function HologramViewport({
 
     let lastMode: HologramViewportMode = stateRef.current.mode;
 
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        lastTime = performance.now();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
       const s = stateRef.current;
-      if (s.paused) {
+      if (s.paused || document.hidden) {
         lastTime = now;
         timerId = window.setTimeout(() => {
           if (!disposed) rafId = requestAnimationFrame(tick);
-        }, 120);
+        }, 140);
         return;
       }
       const dt = Math.min(0.1, (now - lastTime) / 1000);
@@ -755,10 +769,11 @@ export function HologramViewport({
         }
       }
 
-      if (s.handRotationOffset && (Math.abs(s.handRotationOffset.yaw) > 0.001 || Math.abs(s.handRotationOffset.pitch) > 0.001)) {
+      const liveHandRot = handTransformRef.current;
+      if (Math.abs(liveHandRot.yaw) > 0.001 || Math.abs(liveHandRot.pitch) > 0.001) {
         const targetGroup = isProject ? projectRoot : coreGroup;
-        targetGroup.rotation.y = THREE.MathUtils.damp(targetGroup.rotation.y, s.handRotationOffset.yaw, 5, dt);
-        targetGroup.rotation.x = THREE.MathUtils.damp(targetGroup.rotation.x, s.handRotationOffset.pitch, 5, dt);
+        targetGroup.rotation.y = THREE.MathUtils.damp(targetGroup.rotation.y, liveHandRot.yaw, 5, dt);
+        targetGroup.rotation.x = THREE.MathUtils.damp(targetGroup.rotation.x, liveHandRot.pitch, 5, dt);
       }
 
       if (!isProject) {
@@ -788,16 +803,6 @@ export function HologramViewport({
 
           outerOrbitDots.rotation.y += dt * (dotsActive ? 0.65 + currentEnergy * 1.4 : 0.14);
           outerOrbitDots.rotation.z = Math.sin(now * 0.0005) * 0.06;
-
-          if (hoverStrength > 0.02) {
-            hoverSubOrbGroup.visible = true;
-            hoverSubOrbGroup.position.copy(_hoverCurrentLocal).multiplyScalar(1.06);
-            hoverSubOrbGroup.scale.setScalar(0.55 + hoverStrength * 0.55);
-            hoverSubOrbWire.rotation.y += dt * 1.6;
-            hoverSubOrbWire.rotation.x += dt * 0.9;
-          } else {
-            hoverSubOrbGroup.visible = false;
-          }
 
           if (dotsActive || speakStrength > 0.08) {
             soundSpinPhase += dt * (0.85 + currentEnergy * 1.45 + speakStrength * 0.65);
@@ -878,7 +883,7 @@ export function HologramViewport({
             spikeLines.visible = false;
             crystalCoreMesh.visible = false;
           }
-        } else if (!s.handRotationOffset || (Math.abs(s.handRotationOffset.yaw) <= 0.001 && Math.abs(s.handRotationOffset.pitch) <= 0.001)) {
+        } else if (Math.abs(liveHandRot.yaw) <= 0.001 && Math.abs(liveHandRot.pitch) <= 0.001) {
           // Return coreGroup smoothly to default orientation when hand tracking isn't rotating it
           coreGroup.rotation.x = THREE.MathUtils.damp(coreGroup.rotation.x, 0, 8, dt);
           coreGroup.rotation.y = THREE.MathUtils.damp(coreGroup.rotation.y, 0, 8, dt);
@@ -896,8 +901,8 @@ export function HologramViewport({
           bands: audio.bands,
           hoverStrength,
           hoverLocal: _hoverCurrentLocal,
-          handYaw: s.handRotationOffset?.yaw || 0,
-          handPitch: s.handRotationOffset?.pitch || 0,
+          handYaw: liveHandRot.yaw || 0,
+          handPitch: liveHandRot.pitch || 0,
         });
       } else {
         // Project Hologram Mode
@@ -905,7 +910,7 @@ export function HologramViewport({
         retRingMat.color.set(s.theme.accent);
         retRing.rotation.z += dt * 0.25;
 
-        if (s.autoRotate && !s.handRotationOffset?.yaw) {
+        if (s.autoRotate && !liveHandRot.yaw) {
           projectRoot.rotation.y += dt * 0.22;
         }
         const nextCallouts: ProjectedCallout[] = [];
@@ -1000,7 +1005,7 @@ export function HologramViewport({
         micMuted: s.micMuted,
         audioEnergy: Number(currentEnergy.toFixed(3)),
         speakStrength: Number(speakStrength.toFixed(2)),
-        hoverSubOrbActive: hoverActive,
+        hoverSubOrbActive: false,
         dotsMoving: dotsActive,
         explodeFactor: Number(s.explodeFactor.toFixed(2)),
         selectedPartId: s.selectedPartId,
@@ -1043,6 +1048,7 @@ export function HologramViewport({
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
       ro.disconnect();
@@ -1054,10 +1060,6 @@ export function HologramViewport({
       customOrbs.dispose();
       coreHitGeo.dispose();
       coreHitMat.dispose();
-      hoverSubOrbWire.geometry.dispose();
-      (hoverSubOrbWire.material as THREE.Material).dispose();
-      hoverSubOrbCore.geometry.dispose();
-      (hoverSubOrbCore.material as THREE.Material).dispose();
       spikeLineGeo.dispose();
       spikeLineMat.dispose();
       crystalCoreGeo.dispose();

@@ -14,14 +14,21 @@ import {
   selectInferenceTierWithReason,
 } from "./routerLogic.ts";
 import { buildProjectHologramBlueprint } from "./hologramBlueprints.ts";
-import { OneEuroFilter, analyzeSkinMotionFrame, findMatchingCustomRule } from "./handTracking.ts";
+import {
+  OneEuroFilter,
+  analyzeSkinMotionFrame,
+  findMatchingCustomRule,
+  shouldRunVideoInference,
+} from "./handTracking.ts";
 import {
   ContinuousAudioEngine,
   applyNoiseGate,
   encodePcm16ToWav,
+  getSpeechErrorTriggersFailover,
   resampleLinearTo16k,
   sanitizeSpeechText,
 } from "./audioEngine.ts";
+import { SETTINGS_SEARCH_INDEX } from "./settingsSearch.ts";
 import { HUD_THEMES, getHudTheme } from "./themes.ts";
 import { isProtectedWorkspacePath } from "../../server/telemetry.ts";
 import { DEFAULT_CONFIG, type JarvisStorage } from "../../server/storage.ts";
@@ -1080,8 +1087,11 @@ test("fast-path routes voice persona, theme, edition, settings tabs, and artifac
   assert.equal(resolveHudThemeQuery(String(tBack?.arguments.theme))?.id, "pure_black_and_white");
 
   const phoneEd = matchFastPath("switch to phone edition");
-  assert.equal(phoneEd?.tool_name, "update_jarvis_settings");
-  assert.equal(phoneEd?.arguments.device_edition, "phone");
+  assert.equal(phoneEd, null);
+  assert.equal(
+    SETTINGS_SEARCH_INDEX.some((item) => item.id === "general-device-edition"),
+    false
+  );
 
   const dlSrc = matchFastPath("download source code");
   assert.equal(dlSrc?.tool_name, "download_artifact");
@@ -1286,9 +1296,13 @@ test("pre-cached official AI model logos resolve accurately without random user 
 });
 
 import {
+  LandmarkSmootherPool,
   computeHandTrackingDetails,
   computePoseTrackingDetails,
+  stabilizeHandLandmarks,
+  stabilizePoseLandmarks,
 } from "./handTracking.ts";
+import { applyClientHardwareOverride } from "./hardwareFit.ts";
 import { searchSettingsIndex } from "./settingsSearch.ts";
 import { clearStudioScene, modifyStudioScene } from "../../server/models3d.ts";
 import { deepMergeConfig } from "../../server/storage.ts";
@@ -1310,20 +1324,21 @@ test("hand and full-body kinematics compute detailed finger extension, wrist rol
   assert.ok(Number.isFinite(bodyDetails.torsoLeanDeg));
 });
 
-test("granular settings search finds individual controls across tabs", () => {
+test("granular settings search finds individual controls across restructured tabs", () => {
   const autoStart = searchSettingsIndex("auto start");
   assert.ok(autoStart.length > 0);
   assert.equal(autoStart[0].id, "general-auto-start");
   assert.equal(autoStart[0].tab, "general");
 
   const whatsapp = searchSettingsIndex("whatsapp");
-  assert.ok(whatsapp.some((x) => x.id === "os-social-responder" && x.tab === "os_assistant"));
+  assert.ok(whatsapp.some((x) => x.id === "os-social-responder" && x.tab === "connected_apps"));
 
   const f4 = searchSettingsIndex("f4");
   assert.ok(f4.some((x) => x.id === "voice-mic-mute" && x.tab === "voice_audio"));
 
+  // 3D & Blender Studio intentionally removed from Settings (opened only via voice/chat command)
   const studio = searchSettingsIndex("3d studio");
-  assert.ok(studio.some((x) => x.id === "studio-3d-modeler" && x.tab === "studio_3d"));
+  assert.equal(studio.some((x) => x.id === "studio-3d-modeler"), false);
 
   const body = searchSettingsIndex("full body");
   assert.ok(body.some((x) => x.id === "vision-tracking-mode" && x.tab === "hand_tracking"));
@@ -1383,8 +1398,197 @@ test("social_responder defaults and deepMergeConfig preserve multi-platform chan
   assert.equal(matchFastPath("add a blue cube to 3d studio")?.tool_name, "manage_3d_studio");
 });
 
+import { isValidUpstreamTileBuffer } from "../../server/offlineMap.ts";
+import {
+  assignDualHandTracks,
+  computeAdaptiveInferenceIntervalMs,
+  createInitialDualHandState,
+} from "./handTracking.ts";
 
+test("isValidUpstreamTileBuffer rejects Carto API key watermark PNGs and invalid payloads while accepting real tiles", () => {
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const validPng = Buffer.concat([pngSig, Buffer.alloc(160, 0x42)]);
+  assert.equal(isValidUpstreamTileBuffer(validPng), true);
 
+  const jpgSig = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  const validJpg = Buffer.concat([jpgSig, Buffer.alloc(160, 0x24)]);
+  assert.equal(isValidUpstreamTileBuffer(validJpg), true);
+
+  const watermarked = Buffer.concat([
+    pngSig,
+    Buffer.from("IHDR...API KEY REQUIRED carto.com/basemaps/apikey...IEND"),
+    Buffer.alloc(120, 0x11),
+  ]);
+  assert.equal(isValidUpstreamTileBuffer(watermarked), false);
+  assert.equal(isValidUpstreamTileBuffer(Buffer.from("<html><body>403 Forbidden</body></html>")), false);
+  assert.equal(isValidUpstreamTileBuffer(Buffer.alloc(32, 0x89)), false);
+});
+
+test("assignDualHandTracks preserves hand identity without swapping and keeps close-overlap second hand anchored", () => {
+  const mkHand = (cx: number, cy: number) =>
+    Array.from({ length: 21 }, (_, idx) => ({
+      x: cx + (idx === 9 ? 0 : 0.01),
+      y: cy + (idx === 9 ? 0 : 0.01),
+      z: 0,
+    }));
+
+  const state0 = createInitialDualHandState();
+  const hLeft = mkHand(0.35, 0.5);
+  const hRight = mkHand(0.65, 0.5);
+
+  const f1 = assignDualHandTracks([hLeft, hRight], ["left", "right"], state0, 1000);
+  assert.ok(f1.secondary);
+  assert.ok(Math.abs(f1.primary[9].x - 0.35) < 1e-6);
+  assert.ok(Math.abs(f1.secondary[9].x - 0.65) < 1e-6);
+
+  // Swap raw array order from MediaPipe as hands approach — identity stays locked without swapping
+  const hLeftMoved = mkHand(0.46, 0.5);
+  const hRightMoved = mkHand(0.54, 0.5);
+  const f2 = assignDualHandTracks([hRightMoved, hLeftMoved], ["right", "left"], f1.nextState, 1035);
+  assert.ok(f2.secondary);
+  assert.ok(Math.abs(f2.primary[9].x - 0.46) < 1e-6);
+  assert.ok(Math.abs(f2.secondary[9].x - 0.54) < 1e-6);
+
+  // Overlapping hands temporarily drop to 1 box — secondary hand follows cleanly beside primary
+  const hLeftOverlap = mkHand(0.49, 0.52);
+  const f3 = assignDualHandTracks([hLeftOverlap], ["left"], f2.nextState, 1100);
+  assert.ok(f3.secondary);
+  assert.ok(Math.abs(f3.secondary[9].x - 0.57) < 0.01);
+  assert.ok(Math.abs(f3.secondary[9].y - 0.52) < 0.01);
+});
+
+test("computeAdaptiveInferenceIntervalMs paces heavy inference frames cleanly within interactive limits", () => {
+  assert.equal(computeAdaptiveInferenceIntervalMs(5, "hands"), 28);
+  assert.equal(computeAdaptiveInferenceIntervalMs(10, "full_body"), 38);
+  assert.equal(computeAdaptiveInferenceIntervalMs(50, "hands"), 73);
+  assert.equal(computeAdaptiveInferenceIntervalMs(180, "full_body"), 140);
+});
+
+import { classifyMediaPipeStderr } from "./consoleFilter.ts";
+
+test("classifyMediaPipeStderr routes benign TFLite XNNPACK INFO messages to info while preserving real errors", () => {
+  assert.equal(
+    classifyMediaPipeStderr(["INFO: Created TensorFlow Lite XNNPACK delegate for CPU."]),
+    "info"
+  );
+  assert.equal(
+    classifyMediaPipeStderr(["I1216 09:08:21.505999 2333264 gl_context.cc:408] GL version: 3.0"]),
+    "info"
+  );
+  assert.equal(
+    classifyMediaPipeStderr(["W1216 09:08:21.508999 2333264 gl_context.cc:1136] OpenGL error checking is disabled"]),
+    "warn"
+  );
+  assert.equal(
+    classifyMediaPipeStderr([new TypeError("Cannot read properties of undefined")]),
+    "error"
+  );
+  assert.equal(
+    classifyMediaPipeStderr(["ERROR: Failed to allocate tensor"]),
+    "error"
+  );
+});
+
+test("hand/pose anatomical stabilization and One-Euro smoother clamp broken-finger glitches without collapsing valid joints", () => {
+  const baseHand = buildFakeOpenHand(0, 0, false);
+  const glitched = baseHand.map((pt, idx) =>
+    idx === 8 ? { x: pt.x + 0.45, y: pt.y - 0.4, z: pt.z } : { ...pt }
+  );
+  const stabilized = stabilizeHandLandmarks(glitched, baseHand);
+  // Broken/glitched fingertip jump should be clamped close to previous & anatomical bone length
+  assert.ok(Math.hypot(stabilized[8].x - baseHand[8].x, stabilized[8].y - baseHand[8].y) < 0.16);
+  // Stationary pose points pass stabilization smoothly
+  const body = buildSyntheticBodyLandmarks("open_palm", 0.5, 0.45, 0.7);
+  const bodyStab = stabilizePoseLandmarks(body, body);
+  assert.equal(bodyStab.length, 33);
+
+  const pool = new LandmarkSmootherPool(21, 1.2, 0.04);
+  const s1 = pool.smooth(baseHand, 100);
+  const s2 = pool.smooth(baseHand, 133);
+  assert.equal(s1.length, 21);
+  assert.ok(Math.hypot(s2[8].x - baseHand[8].x, s2[8].y - baseHand[8].y) < 0.01);
+});
+
+test("applyClientHardwareOverride overrides container hardware so desktop GPUs unlock compatible local models", () => {
+  const containerHw = {
+    gpu_present: false,
+    gpu_name: "Integrated / CPU Only",
+    gpu_vram_gb: 0,
+    unified_memory_gb: 0,
+    system_ram_gb: 4,
+    free_ram_gb: 2,
+    cpu_cores: 2,
+    backend_recommendation: "CPU Mode",
+  };
+  const before = assessModelHardwareFit({
+    modelName: "Qwen/Qwen2.5-7B-Instruct-GGUF",
+    paramsB: 7.6,
+    quantization: "Q4_K_M",
+    hardware: containerHw,
+  });
+  assert.equal(before.tier, "too_heavy");
+
+  const desktopHw = applyClientHardwareOverride(containerHw, {
+    gpuName: "NVIDIA GeForce RTX 4070",
+    vramGb: 12,
+    ramGb: 32,
+  });
+  assert.equal(desktopHw.gpu_present, true);
+  assert.equal(desktopHw.gpu_vram_gb, 12);
+  assert.equal(desktopHw.system_ram_gb, 32);
+
+  const after = assessModelHardwareFit({
+    modelName: "Qwen/Qwen2.5-7B-Instruct-GGUF",
+    paramsB: 7.6,
+    quantization: "Q4_K_M",
+    hardware: desktopHw,
+  });
+  assert.equal(after.tier, "full_gpu");
+});
+
+test("stabilizeHandLandmarks preserves extended finger span even when palm tilts toward camera in 3D", () => {
+  const tilted = Array.from({ length: 21 }, (_, idx) => ({ x: 0.5, y: 0.5, z: 0 }));
+  // Wrist & Middle MCP foreshortened in 2D (0.03 apart) while Z depth & knuckle width remain large
+  tilted[0] = { x: 0.5, y: 0.52, z: 0.1 };
+  tilted[5] = { x: 0.42, y: 0.5, z: -0.02 };
+  tilted[9] = { x: 0.5, y: 0.49, z: -0.05 };
+  tilted[17] = { x: 0.58, y: 0.5, z: -0.02 };
+  // Index finger clearly extended downward/outward
+  tilted[6] = { x: 0.42, y: 0.44, z: -0.05 };
+  tilted[7] = { x: 0.42, y: 0.39, z: -0.07 };
+  tilted[8] = { x: 0.42, y: 0.34, z: -0.09 };
+
+  const res = stabilizeHandLandmarks(tilted, null);
+  assert.ok(Math.hypot(res[8].x - res[5].x, res[8].y - res[5].y) > 0.14);
+});
+
+test("shouldRunVideoInference infers cleanly even if video.currentTime stalls on live streams", () => {
+  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 950), true);
+  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 985), false);
+  assert.equal(shouldRunVideoInference(1.04, 1.0, 1000, 900, 995), true);
+  assert.equal(shouldRunVideoInference(1.04, 1.0, 900, 1000, 800), false);
+});
+
+test("getSpeechErrorTriggersFailover immediately swaps to PCM+MediaRecorder on network or permission error", () => {
+  assert.equal(getSpeechErrorTriggersFailover("network", 1), true);
+  assert.equal(getSpeechErrorTriggersFailover("service-not-allowed", 0), true);
+  assert.equal(getSpeechErrorTriggersFailover("not-allowed", 0), true);
+  assert.equal(getSpeechErrorTriggersFailover("aborted", 1), true);
+  assert.equal(getSpeechErrorTriggersFailover("no-speech", 0), false);
+});
+
+test("Linux AppImage packaging uses native C++ X11/Cairo ELF binary with zero WebKit or browser fallback", () => {
+  const root = process.cwd();
+  const appRun = fs.readFileSync(path.join(root, "packaging/linux/AppRun"), "utf8");
+  const buildSh = fs.readFileSync(path.join(root, "packaging/linux/build_appimage.sh"), "utf8");
+  const nativeCpp = fs.readFileSync(path.join(root, "packaging/linux/native_desktop.cpp"), "utf8");
+
+  assert.match(appRun, /jarvis-desktop/);
+  assert.doesNotMatch(appRun, /PySide6|QtWebEngine|WebKit|xdg-open|google-chrome|chromium/i);
+  assert.match(buildSh, /native_desktop\.cpp/);
+  assert.match(nativeCpp, /libX11\.so\.6/);
+  assert.match(nativeCpp, /libcairo\.so\.2/);
+});
 
 
 

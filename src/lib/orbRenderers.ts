@@ -233,20 +233,32 @@ export function createDistinctOrbCores(
   const greenCoreRimSphere = new THREE.Mesh(greenCoreRimGeo, greenCoreRimMat);
   greenGroup.add(greenCoreRimSphere);
 
-  // Clean high-contrast radial dial: fine ticks + bright luminous cyan-teal segmented equalizer blocks
+  // Clean high-contrast radial dial: curved holographic orbital ring + circular beads + floating harmonic pearls
   const greenDialGroup = new THREE.Group();
   greenGroup.add(greenDialGroup);
 
-  const tickPinGeo = register(new THREE.BoxGeometry(0.05, 0.01, 0.02));
+  const greenDialTrackGeo = register(new THREE.TorusGeometry(0.56, 0.0045, 10, 108));
+  const greenDialTrackMat = register(
+    new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const greenDialTrack = new THREE.Mesh(greenDialTrackGeo, greenDialTrackMat);
+  greenDialGroup.add(greenDialTrack);
+
+  const tickPinGeo = register(new THREE.SphereGeometry(0.011, 8, 8));
   const tickPinMat = register(
     new THREE.MeshBasicMaterial({
       color: 0x5eead4,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.82,
       blending: THREE.AdditiveBlending,
     })
   );
-  const TICK_COUNT = 92;
+  const TICK_COUNT = 72;
   const greenTickMesh = new THREE.InstancedMesh(tickPinGeo, tickPinMat, TICK_COUNT);
   greenTickMesh.frustumCulled = false;
   for (let i = 0; i < TICK_COUNT; i++) {
@@ -254,19 +266,36 @@ export function createDistinctOrbCores(
     const r = 0.56;
     dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
     dummy.rotation.set(0, 0, a);
-    dummy.scale.set(i % 4 === 0 ? 1.32 : 0.9, 1, 1);
+    dummy.scale.setScalar(i % 6 === 0 ? 1.35 : 0.85);
     dummy.updateMatrix();
     greenTickMesh.setMatrixAt(i, dummy.matrix);
   }
   greenTickMesh.instanceMatrix.needsUpdate = true;
   greenDialGroup.add(greenTickMesh);
 
-  const meterBlockGeo = register(new THREE.BoxGeometry(0.11, 0.042, 0.052));
+  const greenArcGeo = register(new THREE.TorusGeometry(0.685, 0.0075, 12, 72, Math.PI * 0.34));
+  const greenArcMat = register(
+    new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const greenArcGroup = new THREE.Group();
+  for (let s = 0; s < 4; s++) {
+    const arc = new THREE.Mesh(greenArcGeo, greenArcMat);
+    arc.rotation.z = s * (Math.PI * 0.5) + 0.14;
+    greenArcGroup.add(arc);
+  }
+  greenDialGroup.add(greenArcGroup);
+
+  const meterBlockGeo = register(new THREE.SphereGeometry(0.019, 10, 10));
   const meterBlockMat = register(
     new THREE.MeshBasicMaterial({
-      color: 0x14b8a6,
+      color: 0x2dd4bf,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.86,
       blending: THREE.AdditiveBlending,
     })
   );
@@ -424,11 +453,22 @@ export function createDistinctOrbCores(
   innerArc2.rotation.z = Math.PI * 0.28;
   modernInnerArcGroup.add(innerArc1, innerArc2);
 
-  // Layer 2 (z = -0.025): Fine 3D degree ruler ticks
+  // Layer 2 (z = -0.025): Smooth orbital micro-beads & thin circular track
   const modernTickGroup = new THREE.Group();
   modernTickGroup.position.z = -0.025;
   modernGroup.add(modernTickGroup);
-  const modTickGeo = register(new THREE.BoxGeometry(0.052, 0.01, 0.024));
+  const modTrackGeo = register(new THREE.TorusGeometry(0.565, 0.0038, 10, 108));
+  const modTrackMat = register(
+    new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  modernTickGroup.add(new THREE.Mesh(modTrackGeo, modTrackMat));
+
+  const modTickGeo = register(new THREE.SphereGeometry(0.01, 8, 8));
   const modTickMat = register(
     new THREE.MeshBasicMaterial({
       color: 0x67e8f9,
@@ -437,7 +477,7 @@ export function createDistinctOrbCores(
       blending: THREE.AdditiveBlending,
     })
   );
-  const MOD_TICKS = 108;
+  const MOD_TICKS = 72;
   const modTickMesh = new THREE.InstancedMesh(modTickGeo, modTickMat, MOD_TICKS);
   modTickMesh.frustumCulled = false;
   for (let i = 0; i < MOD_TICKS; i++) {
@@ -445,19 +485,19 @@ export function createDistinctOrbCores(
     const r = 0.565;
     dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
     dummy.rotation.set(0, 0, a);
-    dummy.scale.set(i % 6 === 0 ? 1.45 : 0.85, 1, 1);
+    dummy.scale.setScalar(i % 6 === 0 ? 1.4 : 0.85);
     dummy.updateMatrix();
     modTickMesh.setMatrixAt(i, dummy.matrix);
   }
   modTickMesh.instanceMatrix.needsUpdate = true;
   modernTickGroup.add(modTickMesh);
 
-  // Layer 3 (z = +0.02): Mid 3D Equalizer Meter Blocks + 3D Hollow Oval Link Chains
+  // Layer 3 (z = +0.02): Smooth rounded Capsule Equalizer Filaments + 3D Hollow Oval Link Chains
   const modernMidGroup = new THREE.Group();
   modernMidGroup.position.z = 0.02;
   modernGroup.add(modernMidGroup);
 
-  const modBlockGeo = register(new THREE.BoxGeometry(0.07, 0.032, 0.05));
+  const modBlockGeo = register(new THREE.CapsuleGeometry(0.014, 0.044, 6, 10));
   const modBlockMat = register(
     new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -535,7 +575,7 @@ export function createDistinctOrbCores(
     modernOuterGroup.add(seg);
   }
 
-  const sqCubeGeo = register(new THREE.BoxGeometry(0.028, 0.028, 0.028));
+  const sqCubeGeo = register(new THREE.SphereGeometry(0.017, 12, 12));
   const sqCubeMat = register(
     new THREE.MeshBasicMaterial({
       color: 0x67e8f9,
@@ -836,21 +876,26 @@ export function createDistinctOrbCores(
         greenCoreRimMat.uniforms.uColor.value.set(micMuted ? "#fb7185" : "#ffffff");
         greenCoreRimMat.uniforms.uOpacity.value = Math.min(0.95, (0.88 + voicePulse * 0.1) * Math.max(0.7, glowIntensity));
 
+        greenDialTrackMat.color.set(micMuted ? "#fb7185" : "#2dd4bf");
         tickPinMat.color.set(micMuted ? "#fb7185" : "#5eead4");
         tickPinMat.opacity = Math.min(0.9, (0.7 + voicePulse * 0.18) * Math.max(0.65, glowIntensity));
         greenTickMesh.rotation.z += dt * (0.1 + voicePulse * 0.2);
 
-        meterBlockMat.color.set(micMuted ? "#fb7185" : "#14b8a6");
-        meterBlockMat.opacity = Math.min(0.95, 0.72 + voicePulse * 0.22);
+        greenArcMat.color.set(micMuted ? "#f43f5e" : "#2dd4bf");
+        greenArcMat.opacity = Math.min(0.9, 0.62 + voicePulse * 0.26);
+        greenArcGroup.rotation.z += dt * (0.14 + voicePulse * 0.22);
+
+        meterBlockMat.color.set(micMuted ? "#fb7185" : "#2dd4bf");
+        meterBlockMat.opacity = Math.min(0.95, 0.74 + voicePulse * 0.2);
 
         for (let i = 0; i < METER_BLOCKS; i++) {
           const a = (i / METER_BLOCKS) * Math.PI * 2;
           const bVal = bands[i % 28] ?? 0;
-          const rExtend = 1 + (dotsActive || speakStrength > 0.08 ? bVal * 0.32 + voicePulse * 0.14 : Math.sin(i * 0.5 + t * 1.4) * 0.04);
-          const r = 0.71 + (rExtend - 1) * 0.03;
-          dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+          const rExtend = 1 + (dotsActive || speakStrength > 0.08 ? bVal * 0.34 + voicePulse * 0.16 : Math.sin(i * 0.5 + t * 1.4) * 0.05);
+          const r = 0.725 + (rExtend - 1) * 0.055;
+          dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, Math.sin(a * 3 + t * 1.2) * 0.035);
           dummy.rotation.set(0, 0, a);
-          dummy.scale.set(rExtend, 1, 1 + voicePulse * 0.15);
+          dummy.scale.setScalar(0.85 + (rExtend - 1) * 1.15 + voicePulse * 0.18);
           dummy.updateMatrix();
           greenMeterBlocks.setMatrixAt(i, dummy.matrix);
         }
@@ -903,6 +948,7 @@ export function createDistinctOrbCores(
 
         arcNeonMat.color.set(micMuted ? "#fb7185" : "#22d3ee");
         arcNeonMat.opacity = Math.min(1, 0.82 + voicePulse * 0.16);
+        modTrackMat.color.set(micMuted ? "#fda4af" : "#67e8f9");
         modTickMat.color.set(micMuted ? "#fda4af" : "#67e8f9");
         modBlockMat.color.set(micMuted ? "#fb7185" : "#38bdf8");
         ovalMat.color.set(micMuted ? "#fecdd3" : "#a5f3fc");
@@ -920,8 +966,8 @@ export function createDistinctOrbCores(
           const rExtend = 1 + (dotsActive || speakStrength > 0.08 ? bVal * 0.32 + voicePulse * 0.12 : 0);
           const r = 0.665 + (rExtend - 1) * 0.025;
           dummy.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
-          dummy.rotation.set(0, 0, a);
-          dummy.scale.set(rExtend, 1, 1 + voicePulse * 0.15);
+          dummy.rotation.set(0, 0, a - Math.PI / 2);
+          dummy.scale.set(1, rExtend, 1 + voicePulse * 0.15);
           dummy.updateMatrix();
           modEqualizerBlocks.setMatrixAt(i, dummy.matrix);
         }

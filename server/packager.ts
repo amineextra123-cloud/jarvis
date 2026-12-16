@@ -61,7 +61,7 @@ export function getAppImageInfo(): AppImageBuildInfo {
   const pkgFiles = [
     "packaging/linux/AppRun",
     "packaging/linux/jarvis.desktop",
-    "packaging/linux/native_window.py",
+    "packaging/linux/native_desktop.cpp",
     "packaging/linux/build_appimage.sh",
   ].filter((f) => fs.existsSync(path.join(WORKSPACE_ROOT, f)));
 
@@ -92,8 +92,8 @@ export function getAppImageInfo(): AppImageBuildInfo {
 }
 
 /**
- * Packages the live workspace (AppRun + desktop + Python Qt shell + standalone dist/ & dist-server/)
- * into a genuine runnable Type-2 ELF Linux AppImage (`JARVIS-MARK-LVI-x86_64.AppImage`).
+ * Packages the live workspace (AppRun + desktop + compiled C++17 X11/Cairo ELF GUI + standalone dist/ & dist-server/)
+ * into a genuine runnable Linux AppImage (`JARVIS-MARK-LVI-x86_64.AppImage`) with zero WebKit/browser dependencies.
  */
 export function buildLinuxAppImage(): AppImageBuildInfo {
   fs.mkdirSync(DIST_LINUX_DIR, { recursive: true });
@@ -144,17 +144,17 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
         recursive: true,
         filter: (src) => {
           const norm = src.replace(/\\/g, "/");
-          return !norm.includes("packaging/android/.build") && !norm.includes("packaging/android/keystore");
+          return (
+            !norm.includes("packaging/android/.build") &&
+            !norm.includes("packaging/android/keystore") &&
+            !norm.endsWith("/public/jarvis-source-code.zip") &&
+            !norm.includes("/public/wasm") &&
+            !norm.includes("/public/models") &&
+            !norm.includes("/public/assets")
+          );
         },
       });
     }
-  }
-
-  const mediapipeWasmSrc = path.join(WORKSPACE_ROOT, "node_modules", "@mediapipe", "tasks-vision", "wasm");
-  if (fs.existsSync(mediapipeWasmSrc)) {
-    const wasmDest = path.join(shareDir, "public", "wasm", "mediapipe");
-    fs.mkdirSync(wasmDest, { recursive: true });
-    fs.cpSync(mediapipeWasmSrc, wasmDest, { recursive: true });
   }
 
   const appRunSrc = path.join(WORKSPACE_ROOT, "packaging", "linux", "AppRun");

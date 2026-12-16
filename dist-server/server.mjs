@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
+import { createRequire as __jarvisCreateRequire } from 'node:module'; const require = globalThis.require ?? __jarvisCreateRequire(import.meta.url);
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -11699,22 +11699,22 @@ var require_crypto2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NodeCrypto = void 0;
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     var NodeCrypto = class {
       async sha256DigestBase64(str) {
-        return crypto9.createHash("sha256").update(str).digest("base64");
+        return crypto10.createHash("sha256").update(str).digest("base64");
       }
       randomBytesBase64(count) {
-        return crypto9.randomBytes(count).toString("base64");
+        return crypto10.randomBytes(count).toString("base64");
       }
       async verify(pubkey, data, signature) {
-        const verifier = crypto9.createVerify("RSA-SHA256");
+        const verifier = crypto10.createVerify("RSA-SHA256");
         verifier.update(data);
         verifier.end();
         return verifier.verify(pubkey, signature, "base64");
       }
       async sign(privateKey, data) {
-        const signer = crypto9.createSign("RSA-SHA256");
+        const signer = crypto10.createSign("RSA-SHA256");
         signer.update(data);
         signer.end();
         return signer.sign(privateKey, "base64");
@@ -11732,7 +11732,7 @@ var require_crypto2 = __commonJS({
        *   string in hexadecimal encoding.
        */
       async sha256DigestHex(str) {
-        return crypto9.createHash("sha256").update(str).digest("hex");
+        return crypto10.createHash("sha256").update(str).digest("hex");
       }
       /**
        * Computes the HMAC hash of a message using the provided crypto key and the
@@ -11744,7 +11744,7 @@ var require_crypto2 = __commonJS({
        */
       async signWithHmacSha256(key, msg) {
         const cryptoKey = typeof key === "string" ? key : toBuffer(key);
-        return toArrayBuffer(crypto9.createHmac("sha256", cryptoKey).update(msg).digest());
+        return toArrayBuffer(crypto10.createHmac("sha256", cryptoKey).update(msg).digest());
       }
     };
     exports.NodeCrypto = NodeCrypto;
@@ -12657,10 +12657,10 @@ var require_oauth2client = __commonJS({
        * https://github.com/googleapis/google-auth-library-nodejs/blob/main/samples/oauth2-codeVerifier.js
        */
       async generateCodeVerifierAsync() {
-        const crypto9 = (0, crypto_1.createCrypto)();
-        const randomString = crypto9.randomBytesBase64(96);
+        const crypto10 = (0, crypto_1.createCrypto)();
+        const randomString = crypto10.randomBytesBase64(96);
         const codeVerifier = randomString.replace(/\+/g, "~").replace(/=/g, "_").replace(/\//g, "-");
-        const unencodedCodeChallenge = await crypto9.sha256DigestBase64(codeVerifier);
+        const unencodedCodeChallenge = await crypto10.sha256DigestBase64(codeVerifier);
         const codeChallenge = unencodedCodeChallenge.split("=")[0].replace(/\+/g, "-").replace(/\//g, "_");
         return { codeVerifier, codeChallenge };
       }
@@ -13101,7 +13101,7 @@ var require_oauth2client = __commonJS({
        * @return Returns a promise resolving to LoginTicket on verification.
        */
       async verifySignedJwtWithCertsAsync(jwt, certs, requiredAudience, issuers, maxExpiry) {
-        const crypto9 = (0, crypto_1.createCrypto)();
+        const crypto10 = (0, crypto_1.createCrypto)();
         if (!maxExpiry) {
           maxExpiry = _OAuth2Client.DEFAULT_MAX_TOKEN_LIFETIME_SECS_;
         }
@@ -13114,7 +13114,7 @@ var require_oauth2client = __commonJS({
         let envelope;
         let payload;
         try {
-          envelope = JSON.parse(crypto9.decodeBase64StringUtf8(segments[0]));
+          envelope = JSON.parse(crypto10.decodeBase64StringUtf8(segments[0]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
@@ -13125,7 +13125,7 @@ var require_oauth2client = __commonJS({
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
-          payload = JSON.parse(crypto9.decodeBase64StringUtf8(segments[1]));
+          payload = JSON.parse(crypto10.decodeBase64StringUtf8(segments[1]));
         } catch (err) {
           if (err instanceof Error) {
             err.message = `Can't parse token payload '${segments[0]}`;
@@ -13142,7 +13142,7 @@ var require_oauth2client = __commonJS({
         if (envelope.alg === "ES256") {
           signature = formatEcdsa.joseToDer(signature, "ES256").toString("base64");
         }
-        const verified = await crypto9.verify(cert, signed, signature);
+        const verified = await crypto10.verify(cert, signed, signature);
         if (!verified) {
           throw new Error("Invalid token signature: " + jwt);
         }
@@ -13517,14 +13517,14 @@ var require_buffer_equal_constant_time = __commonJS({
 var require_jwa = __commonJS({
   "node_modules/jwa/index.js"(exports, module) {
     var Buffer4 = require_safe_buffer().Buffer;
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     var formatEcdsa = require_ecdsa_sig_formatter();
     var util = __require("util");
     var MSG_INVALID_ALGORITHM = '"%s" is not a valid algorithm.\n  Supported algorithms are:\n  "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" and "none".';
     var MSG_INVALID_SECRET = "secret must be a string or buffer";
     var MSG_INVALID_VERIFIER_KEY = "key must be a string or a buffer";
     var MSG_INVALID_SIGNER_KEY = "key must be a string, a buffer or an object";
-    var supportsKeyObjects = typeof crypto9.createPublicKey === "function";
+    var supportsKeyObjects = typeof crypto10.createPublicKey === "function";
     if (supportsKeyObjects) {
       MSG_INVALID_VERIFIER_KEY += " or a KeyObject";
       MSG_INVALID_SECRET += "or a KeyObject";
@@ -13614,17 +13614,17 @@ var require_jwa = __commonJS({
       return function sign(thing, secret) {
         checkIsSecretKey(secret);
         thing = normalizeInput(thing);
-        var hmac = crypto9.createHmac("sha" + bits, secret);
+        var hmac = crypto10.createHmac("sha" + bits, secret);
         var sig = (hmac.update(thing), hmac.digest("base64"));
         return fromBase64(sig);
       };
     }
     var bufferEqual;
-    var timingSafeEqual = "timingSafeEqual" in crypto9 ? function timingSafeEqual2(a, b) {
+    var timingSafeEqual = "timingSafeEqual" in crypto10 ? function timingSafeEqual2(a, b) {
       if (a.byteLength !== b.byteLength) {
         return false;
       }
-      return crypto9.timingSafeEqual(a, b);
+      return crypto10.timingSafeEqual(a, b);
     } : function timingSafeEqual2(a, b) {
       if (!bufferEqual) {
         bufferEqual = require_buffer_equal_constant_time();
@@ -13641,7 +13641,7 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto9.createSign("RSA-SHA" + bits);
+        var signer = crypto10.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign(privateKey, "base64"));
         return fromBase64(sig);
       };
@@ -13651,7 +13651,7 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto9.createVerify("RSA-SHA" + bits);
+        var verifier = crypto10.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify(publicKey, signature, "base64");
       };
@@ -13660,11 +13660,11 @@ var require_jwa = __commonJS({
       return function sign(thing, privateKey) {
         checkIsPrivateKey(privateKey);
         thing = normalizeInput(thing);
-        var signer = crypto9.createSign("RSA-SHA" + bits);
+        var signer = crypto10.createSign("RSA-SHA" + bits);
         var sig = (signer.update(thing), signer.sign({
           key: privateKey,
-          padding: crypto9.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto9.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto10.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto10.constants.RSA_PSS_SALTLEN_DIGEST
         }, "base64"));
         return fromBase64(sig);
       };
@@ -13674,12 +13674,12 @@ var require_jwa = __commonJS({
         checkIsPublicKey(publicKey);
         thing = normalizeInput(thing);
         signature = toBase64(signature);
-        var verifier = crypto9.createVerify("RSA-SHA" + bits);
+        var verifier = crypto10.createVerify("RSA-SHA" + bits);
         verifier.update(thing);
         return verifier.verify({
           key: publicKey,
-          padding: crypto9.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: crypto9.constants.RSA_PSS_SALTLEN_DIGEST
+          padding: crypto10.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: crypto10.constants.RSA_PSS_SALTLEN_DIGEST
         }, signature, "base64");
       };
     }
@@ -16255,14 +16255,14 @@ var require_awsrequestsigner = __commonJS({
       }
     };
     exports.AwsRequestSigner = AwsRequestSigner;
-    async function sign(crypto9, key, msg) {
-      return await crypto9.signWithHmacSha256(key, msg);
+    async function sign(crypto10, key, msg) {
+      return await crypto10.signWithHmacSha256(key, msg);
     }
-    async function getSigningKey(crypto9, key, dateStamp, region, serviceName) {
-      const kDate = await sign(crypto9, `AWS4${key}`, dateStamp);
-      const kRegion = await sign(crypto9, kDate, region);
-      const kService = await sign(crypto9, kRegion, serviceName);
-      const kSigning = await sign(crypto9, kService, "aws4_request");
+    async function getSigningKey(crypto10, key, dateStamp, region, serviceName) {
+      const kDate = await sign(crypto10, `AWS4${key}`, dateStamp);
+      const kRegion = await sign(crypto10, kDate, region);
+      const kService = await sign(crypto10, kRegion, serviceName);
+      const kSigning = await sign(crypto10, kService, "aws4_request");
       return kSigning;
     }
     async function generateAuthenticationHeaderMap(options) {
@@ -17228,7 +17228,7 @@ var require_gdchclient = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GdchClient = exports.GDCH_SERVICE_ACCOUNT_TYPE = void 0;
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     var fs13 = __require("fs");
     var https2 = __require("https");
     var oauth2client_1 = require_oauth2client();
@@ -17419,7 +17419,7 @@ var require_gdchclient = __commonJS({
         const encodedHeader = this.base64UrlEncode(JSON.stringify(header));
         const encodedPayload = this.base64UrlEncode(JSON.stringify(payload));
         const signingInput = `${encodedHeader}.${encodedPayload}`;
-        const signature = crypto9.sign("sha256", Buffer.from(signingInput), {
+        const signature = crypto10.sign("sha256", Buffer.from(signingInput), {
           key: this.privateKey,
           dsaEncoding: "ieee-p1363"
         });
@@ -18282,24 +18282,24 @@ var require_googleauth = __commonJS({
           const signed = await client.sign(data);
           return signed.signedBlob;
         }
-        const crypto9 = (0, crypto_1.createCrypto)();
+        const crypto10 = (0, crypto_1.createCrypto)();
         if (client instanceof jwtclient_1.JWT && client.key) {
-          const sign = await crypto9.sign(client.key, data);
+          const sign = await crypto10.sign(client.key, data);
           return sign;
         }
         const creds = await this.getCredentials();
         if (!creds.client_email) {
           throw new Error("Cannot sign data without `client_email`.");
         }
-        return this.signBlob(crypto9, creds.client_email, data, endpoint);
+        return this.signBlob(crypto10, creds.client_email, data, endpoint);
       }
-      async signBlob(crypto9, emailOrUniqueId, data, endpoint) {
+      async signBlob(crypto10, emailOrUniqueId, data, endpoint) {
         const url = new URL(endpoint + `${emailOrUniqueId}:signBlob`);
         const res = await this.request({
           method: "POST",
           url: url.href,
           data: {
-            payload: crypto9.encodeBase64StringUtf8(data)
+            payload: crypto10.encodeBase64StringUtf8(data)
           },
           retry: true,
           retryConfig: {
@@ -41735,14 +41735,14 @@ var require_etag = __commonJS({
   "node_modules/etag/index.js"(exports, module) {
     "use strict";
     module.exports = etag;
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     var Stats = __require("fs").Stats;
     var toString = Object.prototype.toString;
     function entitytag(entity) {
       if (entity.length === 0) {
         return '"0-2jmj7l5rSw0yVb/vlWAYkK/YBwk"';
       }
-      var hash = crypto9.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
+      var hash = crypto10.createHash("sha1").update(entity, "utf8").digest("base64").substring(0, 27);
       var len = typeof entity === "string" ? Buffer.byteLength(entity, "utf8") : entity.length;
       return '"' + len.toString(16) + "-" + hash + '"';
     }
@@ -44651,11 +44651,11 @@ var require_request = __commonJS({
 // node_modules/cookie-signature/index.js
 var require_cookie_signature = __commonJS({
   "node_modules/cookie-signature/index.js"(exports) {
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     exports.sign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Cookie value must be provided as a string.");
       if (null == secret) throw new TypeError("Secret key must be provided.");
-      return val + "." + crypto9.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
+      return val + "." + crypto10.createHmac("sha256", secret).update(val).digest("base64").replace(/\=+$/, "");
     };
     exports.unsign = function(val, secret) {
       if ("string" !== typeof val) throw new TypeError("Signed cookie string must be provided.");
@@ -44664,7 +44664,7 @@ var require_cookie_signature = __commonJS({
       return sha1(mac) == sha1(val) ? str : false;
     };
     function sha1(str) {
-      return crypto9.createHash("sha1").update(str).digest("hex");
+      return crypto10.createHash("sha1").update(str).digest("hex");
     }
   }
 });
@@ -45638,7 +45638,7 @@ var require_main = __commonJS({
     var fs13 = __require("fs");
     var path11 = __require("path");
     var os5 = __require("os");
-    var crypto9 = __require("crypto");
+    var crypto10 = __require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -45882,7 +45882,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto9.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto10.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -46412,7 +46412,7 @@ var require_topojson_client = __commonJS({
 
 // server.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import crypto8 from "node:crypto";
+import crypto9 from "node:crypto";
 import fs12 from "node:fs";
 import path10 from "node:path";
 
@@ -74253,6 +74253,44 @@ function assessModelHardwareFit(params) {
     summary
   };
 }
+function applyClientHardwareOverride(base, override) {
+  if (!override) return base;
+  const hasRam = typeof override.ramGb === "number" && Number.isFinite(override.ramGb) && override.ramGb > 0;
+  const hasVram = typeof override.vramGb === "number" && Number.isFinite(override.vramGb) && override.vramGb >= 0;
+  const cleanGpuName = typeof override.gpuName === "string" ? override.gpuName.trim().slice(0, 80) : "";
+  if (!hasRam && !hasVram && !cleanGpuName) return base;
+  const systemRamGb = hasRam ? Number(Math.min(2048, Math.max(2, override.ramGb)).toFixed(2)) : base.system_ram_gb;
+  const freeRamGb = hasRam ? Number(Math.max(1, systemRamGb * 0.72).toFixed(2)) : base.free_ram_gb;
+  let gpuPresent = base.gpu_present;
+  let gpuVramGb = base.gpu_vram_gb;
+  let gpuName = base.gpu_name;
+  if (hasVram) {
+    const clampedVram = Number(Math.min(512, Math.max(0, override.vramGb)).toFixed(2));
+    gpuVramGb = clampedVram;
+    gpuPresent = clampedVram > 0;
+    if (cleanGpuName) {
+      gpuName = cleanGpuName;
+    } else if (gpuPresent && (!gpuName || /integrated|cpu only/i.test(gpuName))) {
+      gpuName = "Dedicated Desktop GPU";
+    } else if (!gpuPresent) {
+      gpuName = "Integrated / CPU Only";
+    }
+  } else if (cleanGpuName) {
+    gpuName = cleanGpuName;
+  }
+  const unifiedMemoryGb = gpuPresent ? 0 : Math.min(systemRamGb, systemRamGb >= 16 ? Number((systemRamGb * 0.5).toFixed(2)) : 0);
+  const rec = gpuPresent ? `${gpuName} (${gpuVramGb.toFixed(1)} GB VRAM) \xB7 ${systemRamGb.toFixed(0)} GB RAM \u2014 CUDA/Vulkan GPU offload ready.` : `System RAM (${systemRamGb.toFixed(1)} GB) / ${base.cpu_cores} CPU threads \u2014 recommend Q4_K_M models <= ${Math.max(2, Math.floor(systemRamGb * 0.5))} GB.`;
+  return {
+    ...base,
+    gpu_present: gpuPresent,
+    gpu_name: gpuName,
+    gpu_vram_gb: gpuVramGb,
+    unified_memory_gb: Number(unifiedMemoryGb.toFixed(2)),
+    system_ram_gb: systemRamGb,
+    free_ram_gb: freeRamGb,
+    backend_recommendation: rec
+  };
+}
 
 // src/lib/hologramBlueprints.ts
 function makePart(partial) {
@@ -74811,13 +74849,13 @@ function parseCoordinatesQuery(raw) {
 
 // src/lib/modelAvatars.ts
 var OFFICIAL_MODEL_AVATAR_MAP = [
-  { pattern: /\bqwen\b|qwen2|qwen3/i, file: "qwen.jpg", family: "Qwen" },
+  { pattern: /\bqwen\b|qwen\d|qwen2\.5|qwq/i, file: "qwen.jpg", family: "Qwen" },
   { pattern: /deepseek/i, file: "deepseek.png", family: "DeepSeek" },
-  { pattern: /gemma|google\/gemma/i, file: "gemma.png", family: "Gemma" },
-  { pattern: /llama|meta-llama|codellama/i, file: "llama.png", family: "Llama" },
-  { pattern: /mistral|mixtral|codestral|ministral|devstral/i, file: "mistral.png", family: "Mistral" },
+  { pattern: /gemma|google\/gemma|codegemma/i, file: "gemma.png", family: "Gemma" },
+  { pattern: /llama|meta-llama|codellama|dolphin.*llama|tinyllama/i, file: "llama.png", family: "Llama" },
+  { pattern: /mistral|mixtral|codestral|ministral|devstral|mathstral|pixtral/i, file: "mistral.png", family: "Mistral" },
   { pattern: /\bphi[-_.\s]?[1-9]|microsoft\/phi/i, file: "phi.png", family: "Phi" },
-  { pattern: /smollm|smolvlm|huggingface/i, file: "smollm.png", family: "SmolLM" },
+  { pattern: /smollm|smolvlm|huggingface|zephyr/i, file: "smollm.png", family: "SmolLM" },
   { pattern: /nvidia|nemotron/i, file: "nvidia.png", family: "NVIDIA" },
   { pattern: /cohere|aya-|c4ai|command-r/i, file: "cohere.png", family: "Cohere" },
   { pattern: /\byi[-_.\s]?\d|01-ai/i, file: "yi.png", family: "Yi" },
@@ -75220,19 +75258,6 @@ function matchFastPath(prompt) {
       intent: "switch_theme",
       tool_name: "update_jarvis_settings",
       arguments: { theme: themeQuery },
-      summary_template: "{result}"
-    };
-  }
-  const editionMatch = text.match(
-    /^(?:jarvis\s+)?(?:please\s+)?(?:switch|change|set|use)\s+(?:to\s+)?(phone|mobile|tablet|pc|desktop|auto)(?:\s+(?:mode|edition|layout|ui))?[!?.]*$/i
-  );
-  if (editionMatch) {
-    const rawEd = editionMatch[1].toLowerCase();
-    const deviceEdition = rawEd === "mobile" || rawEd === "phone" ? "phone" : rawEd === "desktop" || rawEd === "pc" ? "pc" : rawEd === "tablet" ? "tablet" : "auto";
-    return {
-      intent: "switch_device_edition",
-      tool_name: "update_jarvis_settings",
-      arguments: { device_edition: deviceEdition },
       summary_template: "{result}"
     };
   }
@@ -76259,56 +76284,88 @@ var DEFAULT_CONFIG = {
         auto_reply: true,
         rule: "Reply naturally using JARVIS live memory and mention availability clearly.",
         tone_override: "friendly",
-        connected_handle: "+1 (WhatsApp Cloud / Desktop Bridge)"
+        connected: false,
+        account_handle: "",
+        auth_method: "cloud_api",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       discord: {
         enabled: true,
         auto_reply: true,
         rule: "Respond concisely to DMs & mentions with technical accuracy.",
         tone_override: "default",
-        connected_handle: "JARVIS#5600"
+        connected: false,
+        account_handle: "",
+        auth_method: "bot_token",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       telegram: {
         enabled: true,
         auto_reply: true,
         rule: "Acknowledge fast and summarize urgent items.",
         tone_override: "brief",
-        connected_handle: "@jarvis_mark56_bot"
+        connected: false,
+        account_handle: "",
+        auth_method: "bot_token",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       instagram: {
         enabled: true,
         auto_reply: true,
         rule: "Warm casual reply; defer scheduling questions politely.",
         tone_override: "friendly",
-        connected_handle: "@jarvis.hud"
+        connected: false,
+        account_handle: "",
+        auth_method: "cloud_api",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       messenger: {
         enabled: true,
         auto_reply: true,
         rule: "Reply helpfully and remember contact details.",
         tone_override: "friendly",
-        connected_handle: "Facebook Messenger"
+        connected: false,
+        account_handle: "",
+        auth_method: "cloud_api",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       x: {
         enabled: false,
         auto_reply: false,
         rule: "Professional concise DM acknowledgement.",
         tone_override: "professional",
-        connected_handle: "@jarvis_copilot"
+        connected: false,
+        account_handle: "",
+        auth_method: "webhook",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       slack: {
         enabled: true,
         auto_reply: true,
         rule: "Workspace status update & blocker triage.",
         tone_override: "professional",
-        connected_handle: "#jarvis-ops"
+        connected: false,
+        account_handle: "",
+        auth_method: "webhook",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       },
       sms: {
         enabled: true,
         auto_reply: true,
         rule: "Short direct SMS auto-reply.",
         tone_override: "brief",
-        connected_handle: "Android SMS Bridge"
+        connected: false,
+        account_handle: "",
+        auth_method: "bridge",
+        credential_configured: false,
+        connected_handle: "Not Connected"
       }
     }
   }
@@ -78612,7 +78669,7 @@ function getAppImageInfo() {
   const pkgFiles = [
     "packaging/linux/AppRun",
     "packaging/linux/jarvis.desktop",
-    "packaging/linux/native_window.py",
+    "packaging/linux/native_desktop.cpp",
     "packaging/linux/build_appimage.sh"
   ].filter((f3) => fs6.existsSync(path5.join(WORKSPACE_ROOT, f3)));
   if (!fs6.existsSync(APPIMAGE_PATH)) {
@@ -78684,16 +78741,10 @@ function buildLinuxAppImage() {
         recursive: true,
         filter: (src) => {
           const norm = src.replace(/\\/g, "/");
-          return !norm.includes("packaging/android/.build") && !norm.includes("packaging/android/keystore");
+          return !norm.includes("packaging/android/.build") && !norm.includes("packaging/android/keystore") && !norm.endsWith("/public/jarvis-source-code.zip") && !norm.includes("/public/wasm") && !norm.includes("/public/models") && !norm.includes("/public/assets");
         }
       });
     }
-  }
-  const mediapipeWasmSrc = path5.join(WORKSPACE_ROOT, "node_modules", "@mediapipe", "tasks-vision", "wasm");
-  if (fs6.existsSync(mediapipeWasmSrc)) {
-    const wasmDest = path5.join(shareDir, "public", "wasm", "mediapipe");
-    fs6.mkdirSync(wasmDest, { recursive: true });
-    fs6.cpSync(mediapipeWasmSrc, wasmDest, { recursive: true });
   }
   const appRunSrc = path5.join(WORKSPACE_ROOT, "packaging", "linux", "AppRun");
   const desktopSrc = path5.join(WORKSPACE_ROOT, "packaging", "linux", "jarvis.desktop");
@@ -79249,7 +79300,7 @@ var DEPENDENCY_CATALOG = [
     id: "python3",
     name: "Python 3.11+ Runtime",
     binary: "python3",
-    purpose: "Native Qt/PySide6 AppImage launcher & scripting",
+    purpose: "JARVIS cognitive scripts, Whisper STT & local automation",
     versionArg: "--version",
     aptPkg: "python3",
     pacmanPkg: "python"
@@ -80182,7 +80233,7 @@ var BUILTIN_TOOLS = [
         },
         tab: {
           type: "string",
-          description: "Optional settings tab when target=settings (general, voice_audio, appearance, hand_tracking, studio_3d, os_assistant, providers, web_explorer, connected_apps, plugins, security, memory)."
+          description: "Optional settings tab when target=settings (general, voice_audio, appearance, hand_tracking, os_assistant, providers, web_explorer, connected_apps, plugins, security, memory)."
         }
       },
       required: ["target"]
@@ -80199,7 +80250,7 @@ var BUILTIN_TOOLS = [
   },
   {
     name: "update_jarvis_settings",
-    description: "Modify any JARVIS setting: theme, voice/gender, language, device_edition, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
+    description: "Modify any JARVIS setting: theme, voice/gender, language, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
     category: "telemetry",
     risk_tier: "T0",
     parameters: {
@@ -80210,7 +80261,6 @@ var BUILTIN_TOOLS = [
         voice_gender: { type: "string", enum: ["male", "female"] },
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
         language: { type: "string", enum: ["en", "ary", "fr", "ar", "es"] },
-        device_edition: { type: "string", enum: ["auto", "pc", "tablet", "phone"] },
         mic_muted: { type: "boolean" },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
@@ -80802,7 +80852,6 @@ Terminal=false
               },
               ui: {
                 language: cfg.ui.language,
-                device_edition: cfg.ui.device_edition || "auto",
                 orb_style: cfg.ui.orb_style,
                 show_matrix_rain: cfg.ui.show_matrix_rain,
                 core_only_fullscreen: cfg.ui.core_only_fullscreen
@@ -80860,10 +80909,6 @@ Terminal=false
           if (typeof args.language === "string" && ["en", "ary", "fr", "ar", "es"].includes(args.language)) {
             uiPatch.language = args.language;
             changes.push(`Language switched to ${args.language}`);
-          }
-          if (typeof args.device_edition === "string" && ["auto", "pc", "tablet", "phone"].includes(args.device_edition)) {
-            uiPatch.device_edition = args.device_edition;
-            changes.push(`Device layout edition set to ${args.device_edition}`);
           }
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;
@@ -81898,15 +81943,22 @@ var CognitiveRouterService = class {
   }
   async computeProvidersStatus() {
     const cfg = this.storage.getConfig();
+    const hasApiKey = isValidCloudApiKey(process.env.GEMINI_API_KEY);
+    const offlineProbeFallback = (provider, endpoint) => ({
+      available: false,
+      provider,
+      endpoint,
+      models: []
+    });
+    const skipLocalProbes = cfg.providers.routing_mode === "online_only" && hasApiKey && !cfg.providers.simulate_offline;
     const [bionic, lmStudio, networkOnline] = await Promise.all([
-      this.probeLocalEndpoint(cfg.providers.bionic_base_url, "Bionic LLM Studio"),
-      this.probeLocalEndpoint(cfg.providers.lm_studio_base_url, "LM Studio"),
-      this.probeInternetConnectivity()
+      skipLocalProbes ? Promise.resolve(offlineProbeFallback("Bionic LLM Studio", cfg.providers.bionic_base_url)) : this.probeLocalEndpoint(cfg.providers.bionic_base_url, "Bionic LLM Studio"),
+      skipLocalProbes ? Promise.resolve(offlineProbeFallback("LM Studio", cfg.providers.lm_studio_base_url)) : this.probeLocalEndpoint(cfg.providers.lm_studio_base_url, "LM Studio"),
+      cfg.providers.simulate_offline ? Promise.resolve(false) : this.probeInternetConnectivity()
     ]);
     const primaryLocal = cfg.providers.active_local_backend === "bionic" ? bionic : lmStudio;
     const secondaryLocal = cfg.providers.active_local_backend === "bionic" ? lmStudio : bionic;
     const activeLocal = primaryLocal.available ? primaryLocal : secondaryLocal;
-    const hasApiKey = isValidCloudApiKey(process.env.GEMINI_API_KEY);
     const decision = selectInferenceTierWithReason({
       mode: cfg.providers.routing_mode,
       prompt: "",
@@ -81929,7 +81981,7 @@ var CognitiveRouterService = class {
       lm_studio: lmStudio,
       cloud_gemini: {
         configured: hasApiKey,
-        model: cfg.providers.gemini_model || "gemini-4-hydrogen"
+        model: cfg.providers.gemini_model || "gemini-3.5-flash-lite"
       }
     };
   }
@@ -81946,7 +81998,7 @@ var CognitiveRouterService = class {
       cfg.providers.active_local_model || "",
       cfg.providers.preferred_cloud_provider || "gemini"
     ].join("|");
-    const cacheTtl = this.cachedStatus?.network_online ? 25e3 : 1500;
+    const cacheTtl = this.cachedStatus?.network_online ? 45e3 : 4e3;
     if (!force && this.cachedStatus && this.cachedStatusKey === fingerprint && Date.now() - this.cachedStatusAt < cacheTtl) {
       return this.cachedStatus;
     }
@@ -82564,9 +82616,9 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
       }
       return this.cachedDecls;
     })() : [];
-    const contents = buildGeminiConversationContents(history, 14);
+    const contents = buildGeminiConversationContents(history, 10);
     const lastUserText = String(history.filter((h2) => h2.role === "user").slice(-1)[0]?.content || "");
-    const needsDeeperThinking = /\b(github|repo|repository|code|debug|fix|why|explain|compare|analyze|plan|write|build|architecture)\b/i.test(
+    const needsDeeperThinking = /\b(architect|algorithm|prove|derive|analyze codebase|multi-step|write full)\b/i.test(
       lastUserText
     );
     let accumulated = "";
@@ -82580,11 +82632,7 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
           systemInstruction: systemPrompt,
           ...abortSignal ? { abortSignal } : {},
           ...declarations.length ? { tools: [{ functionDeclarations: declarations }] } : {},
-          ...model.startsWith("gemini-4-") ? {
-            thinkingConfig: {
-              thinkingLevel: needsDeeperThinking ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW
-            }
-          } : model === "gemini-3.5-flash-lite" ? {
+          ...model.startsWith("gemini-4-") || model === "gemini-3.5-flash-lite" || model.startsWith("gemini-3") ? {
             thinkingConfig: {
               thinkingLevel: needsDeeperThinking ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL
             }
@@ -83282,16 +83330,28 @@ a{display:inline-block;padding:6px 10px;background:#fff;color:#09090b;text-decor
 
 // server/offlineMap.ts
 var import_topojson_client = __toESM(require_topojson_client(), 1);
+import crypto8 from "node:crypto";
 import fs10 from "node:fs";
 import path8 from "node:path";
 import zlib3 from "node:zlib";
 import { createRequire } from "node:module";
-var require2 = createRequire(import.meta.url);
-var countries50m = require2("world-atlas/countries-50m.json");
+var offlineMapRequire = createRequire(import.meta.url);
+var countries50m = offlineMapRequire("world-atlas/countries-50m.json");
 var MAP_CACHE_ROOT = path8.resolve(process.cwd(), ".jarvis-data", "map-cache");
 var GEOCODE_CACHE_PATH = path8.join(MAP_CACHE_ROOT, "geocode-cache.json");
 var TILE_SIZE = 256;
-var VALID_STYLES = /* @__PURE__ */ new Set(["satellite", "labels", "tactical", "street", "terrain"]);
+var VALID_STYLES = /* @__PURE__ */ new Set([
+  "satellite",
+  "labels",
+  "roads",
+  "tactical",
+  "street",
+  "terrain"
+]);
+var KNOWN_ERROR_TILE_MD5 = /* @__PURE__ */ new Set([
+  // CartoDB "API KEY REQUIRED carto.com/basemaps/apikey" watermarked PNG
+  "15cb93f3963a637a2e7b76ce967835fc"
+]);
 function sanitizeMapStyle(raw) {
   const s2 = String(raw || "").trim().toLowerCase();
   return VALID_STYLES.has(s2) ? s2 : "satellite";
@@ -83307,6 +83367,21 @@ function detectTileMimeType(buf) {
 }
 function isSynthesizedTileBuffer(buf) {
   return buf.includes(Buffer.from("jarvis-synth"));
+}
+function isValidUpstreamTileBuffer(buf) {
+  if (!buf || buf.length < 100) return false;
+  const isPng = buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+  const isJpg = buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+  const isWebp = buf.length >= 12 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70 && buf[8] === 87 && buf[9] === 69 && buf[10] === 66 && buf[11] === 80;
+  if (!isPng && !isJpg && !isWebp) return false;
+  if (buf.includes(Buffer.from("API KEY REQUIRED")) || buf.includes(Buffer.from("carto.com/basemaps"))) {
+    return false;
+  }
+  const md5 = crypto8.createHash("md5").update(buf).digest("hex");
+  if (KNOWN_ERROR_TILE_MD5.has(md5)) {
+    return false;
+  }
+  return true;
 }
 var CRC_TABLE2 = (() => {
   const tbl = new Uint32Array(256);
@@ -83557,7 +83632,7 @@ function synthesizeOfflineMapTilePng(style, z, x2, y) {
   const latMax = tileYToLat(clampY, n);
   const latMin = tileYToLat(clampY + 1, n);
   const vec = getVectorIndex();
-  if (style === "labels") {
+  if (style === "labels" || style === "roads") {
     const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
     const toPxOverlay = (lon, lat) => [
       (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
@@ -83573,8 +83648,12 @@ function synthesizeOfflineMapTilePng(style, z, x2, y) {
         drawTileLine(overlay, x0, y0, x1, y1, r2, g, b, a);
       }
     };
-    drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
-    drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    if (style === "labels") {
+      drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
+      drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    } else if (safeZ >= 10) {
+      drawOverlaySegs(vec.coastSegments, 224, 242, 254, 0.25);
+    }
     return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
   }
   const tilePolys = vec.polygons.filter((p) => {
@@ -83763,13 +83842,15 @@ function synthesizeOfflineMapTilePng(style, z, x2, y) {
 function getUpstreamTileUrl(style, z, x2, y) {
   switch (style) {
     case "labels":
-      return `https://a.basemaps.cartocdn.com/rastertiles/dark_only_labels/${z}/${x2}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x2}`;
+    case "roads":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x2}`;
     case "tactical":
       return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x2}`;
     case "street":
-      return `https://tile.openstreetmap.org/${z}/${x2}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x2}`;
     case "terrain":
-      return `https://tile.opentopomap.org/${z}/${x2}/${y}.png`;
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x2}`;
     case "satellite":
     default:
       return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x2}`;
@@ -83786,8 +83867,14 @@ async function getOrRenderMapTile(opts) {
   if (fs10.existsSync(tilePath)) {
     try {
       const buf = fs10.readFileSync(tilePath);
-      if (buf.length > 64) {
-        if (!opts.upgradeSynthesizedOnline || !isSynthesizedTileBuffer(buf)) {
+      const isSynth = isSynthesizedTileBuffer(buf);
+      if (!isSynth && !isValidUpstreamTileBuffer(buf)) {
+        try {
+          fs10.unlinkSync(tilePath);
+        } catch {
+        }
+      } else if (buf.length > 64) {
+        if (!opts.upgradeSynthesizedOnline || !isSynth) {
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
         }
         existingDiskBuf = buf;
@@ -83801,15 +83888,15 @@ async function getOrRenderMapTile(opts) {
       const url = getUpstreamTileUrl(style, z, x2, y);
       const resp = await fetch(url, {
         headers: {
-          "User-Agent": "JARVIS-MARK-LVI-OfflineMap/1.0",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JARVIS-MARK-LVI/1.0",
           Accept: "image/png,image/jpeg,image/webp,*/*"
         },
-        signal: AbortSignal.timeout(4500)
+        signal: AbortSignal.timeout(5e3)
       });
       if (resp.ok) {
         const arr = await resp.arrayBuffer();
         const buf = Buffer.from(arr);
-        if (buf.length > 100) {
+        if (isValidUpstreamTileBuffer(buf)) {
           fs10.mkdirSync(path8.dirname(tilePath), { recursive: true });
           fs10.writeFileSync(tilePath, buf);
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
@@ -83869,14 +83956,17 @@ async function precacheSatelliteArea(opts) {
   const tasks = [];
   for (const c of coords) {
     tasks.push({ style, ...c });
-    if (includeLabels && style !== "labels") {
+    if (includeLabels && style !== "labels" && style !== "roads") {
       tasks.push({ style: "labels", ...c });
+      if (c.z >= 9) {
+        tasks.push({ style: "roads", ...c });
+      }
     }
   }
   let upstreamCached = 0;
   let diskHits = 0;
   let offlineSynthesized = 0;
-  const CONCURRENCY = opts.allowOnlineFetch ? 6 : 2;
+  const CONCURRENCY = opts.allowOnlineFetch ? 8 : 2;
   let cursor = 0;
   const worker = async () => {
     while (cursor < tasks.length) {
@@ -83917,7 +84007,7 @@ function getMapCacheStats() {
       } else if (ent.isFile() && ent.name.endsWith(".png")) {
         cachedTiles += 1;
         if (rootStyle === "satellite") satelliteTiles += 1;
-        else if (rootStyle === "labels") labelTiles += 1;
+        else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
         try {
           totalBytes += fs10.statSync(full).size;
         } catch {
@@ -83927,13 +84017,15 @@ function getMapCacheStats() {
   };
   walk(MAP_CACHE_ROOT, "");
   const globalBaseReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
+  const worldPackReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "5", "16", "12.png")) && fs10.existsSync(path8.join(MAP_CACHE_ROOT, "labels", "5", "16", "12.png"));
   return {
     cacheDir: MAP_CACHE_ROOT,
     cachedTiles,
     satelliteTiles,
     labelTiles,
     totalBytes,
-    globalBaseReady
+    globalBaseReady,
+    worldPackReady
   };
 }
 function readGeocodeCache() {
@@ -84210,6 +84302,25 @@ function installDroppedPlugin(rawFiles, storage, mcp) {
 
 // server.ts
 import_dotenv.default.config();
+var RUNTIME_API_KEY_FILE = path10.join(DATA_DIR, "runtime-key.json");
+var SOCIAL_SECRETS_FILE = path10.join(DATA_DIR, "social-secrets.json");
+function loadSavedRuntimeApiKey() {
+  try {
+    if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length >= 24) {
+      return;
+    }
+    if (!fs12.existsSync(RUNTIME_API_KEY_FILE)) return;
+    const raw = JSON.parse(fs12.readFileSync(RUNTIME_API_KEY_FILE, "utf8"));
+    if (raw?.encrypted) {
+      const dec = decryptVaultBlob(raw.encrypted).trim();
+      if (dec.length >= 24) {
+        process.env.GEMINI_API_KEY = dec;
+      }
+    }
+  } catch {
+  }
+}
+loadSavedRuntimeApiKey();
 var cachedKey = "";
 var cachedCloudAi = null;
 var cachedTtsAi = null;
@@ -84266,8 +84377,8 @@ function normalizeQuietWavBuffer(buf) {
     const abs = Math.abs(buf.readInt16LE(i2));
     if (abs > maxAbs) maxAbs = abs;
   }
-  if (maxAbs < 6 || maxAbs >= 18e3) return buf;
-  const gain = Math.min(24, 24e3 / maxAbs);
+  if (maxAbs < 16 || maxAbs >= 18e3) return buf;
+  const gain = Math.min(12, 22e3 / maxAbs);
   if (gain <= 1.15) return buf;
   const out = Buffer.from(buf);
   for (let i2 = 44; i2 + 1 < out.length; i2 += 2) {
@@ -84358,12 +84469,12 @@ async function startServer() {
     if (/^https:\/\//i.test(trimmed)) return trimmed;
     return void 0;
   }
-  async function resolveHfAvatarUrl(author, modelId) {
+  async function resolveHfAvatarUrl(author, _modelId) {
     const key = author.trim();
     const cacheKey = key.toLowerCase();
     if (key) {
       const cached = hfAvatarCache.get(cacheKey);
-      if (cached !== void 0 && cached !== "") return cached;
+      if (cached !== void 0) return cached || void 0;
       try {
         const resp = await fetch(`https://huggingface.co/api/organizations/${encodeURIComponent(key)}/overview`, {
           headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
@@ -84379,24 +84490,6 @@ async function startServer() {
         }
       } catch {
       }
-    }
-    if (modelId && modelId.includes("/")) {
-      try {
-        const readmeResp = await fetch(`https://huggingface.co/${modelId}/raw/main/README.md`, {
-          headers: { "User-Agent": "JARVIS-Model-Explorer/1.0" },
-          signal: AbortSignal.timeout(2500)
-        });
-        if (readmeResp.ok) {
-          const md = (await readmeResp.text()).slice(0, 4e3);
-          const imgMatch = md.match(/!\[[^\]]*\]\((https:\/\/(?:cdn-uploads\.huggingface\.co|huggingface\.co|raw\.githubusercontent\.com)[^)\s]+\.(?:png|jpg|jpeg|webp))/i) || md.match(/<img[^>]+src=["'](https:\/\/(?:cdn-uploads\.huggingface\.co|huggingface\.co|raw\.githubusercontent\.com)[^"']+\.(?:png|jpg|jpeg|webp))["']/i);
-          if (imgMatch?.[1]) {
-            return imgMatch[1];
-          }
-        }
-      } catch {
-      }
-    }
-    if (key) {
       hfAvatarCache.set(cacheKey, "");
     }
     return void 0;
@@ -84664,7 +84757,7 @@ async function startServer() {
         }
       }
       await new Promise((resolve) => outStream.end(() => resolve()));
-      const hash = crypto8.createHash("sha256");
+      const hash = crypto9.createHash("sha256");
       await new Promise((resolve, reject) => {
         const rs = fs12.createReadStream(job.destination);
         rs.on("data", (chunk) => hash.update(chunk));
@@ -84752,7 +84845,7 @@ async function startServer() {
     const safeName = matchedFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
     const dest = path10.join(MODELS_DIR, safeName);
     const job = {
-      id: crypto8.randomUUID(),
+      id: crypto9.randomUUID(),
       filename: safeName,
       url: validUrl.toString(),
       destination: dest,
@@ -84982,13 +85075,24 @@ async function startServer() {
     }) : [];
     res.json({ backups: files.sort((a, b) => b.mtime.localeCompare(a.mtime)).slice(0, 30) });
   });
-  app.get("/api/hardware/fit", async (_req, res) => {
-    const hardware = await readHardwareFitProfile();
+  const resolveRequestHardwareProfile = async (query) => {
+    const base = await readHardwareFitProfile();
+    const ramRaw = query.ramGb !== void 0 ? Number(query.ramGb) : void 0;
+    const vramRaw = query.vramGb !== void 0 ? Number(query.vramGb) : void 0;
+    const gpuNameRaw = typeof query.gpuName === "string" ? query.gpuName : void 0;
+    return applyClientHardwareOverride(base, {
+      ramGb: ramRaw !== void 0 && Number.isFinite(ramRaw) && ramRaw > 0 ? ramRaw : void 0,
+      vramGb: vramRaw !== void 0 && Number.isFinite(vramRaw) && vramRaw >= 0 ? vramRaw : void 0,
+      gpuName: gpuNameRaw
+    });
+  };
+  app.get("/api/hardware/fit", async (req, res) => {
+    const hardware = await resolveRequestHardwareProfile(req.query);
     res.json({ hardware });
   });
-  app.get("/api/models/local-scan", async (_req, res) => {
+  app.get("/api/models/local-scan", async (req, res) => {
     const cfg = storage.getConfig();
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query);
     const diskModels = scanLocalAiModels([cfg.ui.models_download_dir]).map((m2) => ({
       ...m2,
       fit: assessModelHardwareFit({
@@ -85041,7 +85145,7 @@ async function startServer() {
     const quantFilter = String(req.query.quant || "Q4_K_M").toUpperCase();
     const paramsMax = Number.parseFloat(String(req.query.paramsMax || "0")) || 0;
     const fitOnly = String(req.query.fitOnly || "false") === "true";
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query);
     const buildEntries = (rawList) => {
       return rawList.map((m2) => {
         const id = String(m2.id || "");
@@ -85203,7 +85307,7 @@ async function startServer() {
       return;
     }
     const cfg = storage.getConfig();
-    const hardware = await readHardwareFitProfile();
+    const hardware = await resolveRequestHardwareProfile(req.query);
     const author = id.split("/")[0] || "";
     const paramsB = inferParamsBillionsFromName(id);
     try {
@@ -85383,7 +85487,7 @@ async function startServer() {
       );
       const dest = path10.join(MODELS_DIR, safeName);
       const job = {
-        id: crypto8.randomUUID(),
+        id: crypto9.randomUUID(),
         filename: safeName,
         url: validUrl.toString(),
         destination: dest,
@@ -85558,6 +85662,108 @@ async function startServer() {
     const patch = req.body || {};
     const updated = storage.updateConfig({ social_responder: patch });
     res.json({ config: updated.social_responder });
+  });
+  app.post("/api/social/connect", (req, res) => {
+    const {
+      platform = "",
+      account_handle = "",
+      auth_method = "webhook",
+      token = ""
+    } = req.body || {};
+    const key = String(platform).trim().toLowerCase();
+    const cleanHandle = String(account_handle).trim();
+    if (!key || !cleanHandle) {
+      res.status(400).json({ error: "Platform and account handle are required." });
+      return;
+    }
+    const cleanToken = String(token || "").trim();
+    const method = auth_method === "token" || auth_method === "bridge" ? auth_method : "webhook";
+    if (method !== "bridge" && !cleanToken) {
+      let existingHasSecret = false;
+      try {
+        if (fs12.existsSync(SOCIAL_SECRETS_FILE)) {
+          const secrets = JSON.parse(fs12.readFileSync(SOCIAL_SECRETS_FILE, "utf8"));
+          existingHasSecret = Boolean(secrets[key]);
+        }
+      } catch {
+        existingHasSecret = false;
+      }
+      if (!existingHasSecret) {
+        res.status(400).json({
+          error: "Provide a webhook/API token for this platform, or choose Local Companion Bridge mode."
+        });
+        return;
+      }
+    }
+    if (cleanToken) {
+      try {
+        const secrets = fs12.existsSync(SOCIAL_SECRETS_FILE) ? JSON.parse(fs12.readFileSync(SOCIAL_SECRETS_FILE, "utf8")) : {};
+        secrets[key] = encryptVaultBlob(cleanToken);
+        fs12.mkdirSync(DATA_DIR, { recursive: true });
+        fs12.writeFileSync(SOCIAL_SECRETS_FILE, JSON.stringify(secrets, null, 2), { mode: 384 });
+      } catch (err) {
+        res.status(500).json({ error: `Failed to store credential securely: ${String(err)}` });
+        return;
+      }
+    }
+    const currentChan = storage.getSocialResponderConfig().channels[key];
+    const updated = storage.updateConfig({
+      social_responder: {
+        channels: {
+          [key]: {
+            ...currentChan || {
+              enabled: true,
+              auto_reply: true,
+              rule: "Respond concisely and clearly.",
+              tone_override: "default"
+            },
+            enabled: true,
+            auto_reply: true,
+            connected: true,
+            account_handle: cleanHandle,
+            connected_handle: cleanHandle,
+            auth_method: method,
+            credential_configured: Boolean(cleanToken || method === "bridge" || currentChan?.credential_configured)
+          }
+        }
+      }
+    });
+    res.json({ ok: true, config: updated.social_responder });
+  });
+  app.post("/api/social/disconnect", (req, res) => {
+    const key = String(req.body?.platform || "").trim().toLowerCase();
+    if (!key) {
+      res.status(400).json({ error: "Platform is required." });
+      return;
+    }
+    try {
+      if (fs12.existsSync(SOCIAL_SECRETS_FILE)) {
+        const secrets = JSON.parse(fs12.readFileSync(SOCIAL_SECRETS_FILE, "utf8"));
+        delete secrets[key];
+        fs12.writeFileSync(SOCIAL_SECRETS_FILE, JSON.stringify(secrets, null, 2), { mode: 384 });
+      }
+    } catch {
+    }
+    const currentChan = storage.getSocialResponderConfig().channels[key];
+    const updated = storage.updateConfig({
+      social_responder: {
+        channels: {
+          [key]: {
+            ...currentChan || {
+              enabled: false,
+              auto_reply: false,
+              rule: "",
+              tone_override: "default"
+            },
+            connected: false,
+            account_handle: "",
+            connected_handle: "Not Connected",
+            credential_configured: false
+          }
+        }
+      }
+    });
+    res.json({ ok: true, config: updated.social_responder });
   });
   app.get("/api/social/messages", (req, res) => {
     const platform = String(req.query.platform || "");
@@ -85748,8 +85954,8 @@ async function startServer() {
       audioBase64 = normalizeQuietWavBuffer(decodedBuf).toString("base64");
     } else if (!mimeType.includes("wav")) {
       try {
-        const tmpIn = `/tmp/jarvis-stt-${crypto8.randomUUID()}.bin`;
-        const tmpOut = `/tmp/jarvis-stt-${crypto8.randomUUID()}.wav`;
+        const tmpIn = `/tmp/jarvis-stt-${crypto9.randomUUID()}.bin`;
+        const tmpOut = `/tmp/jarvis-stt-${crypto9.randomUUID()}.wav`;
         fs12.writeFileSync(tmpIn, decodedBuf);
         execFileSync4(
           "ffmpeg",
@@ -85803,6 +86009,40 @@ async function startServer() {
         }
       } catch {
       }
+      if (finalMimeType.includes("wav")) {
+        try {
+          const bin = ["whisper-cli", "main"].find((b) => {
+            try {
+              execFileSync4("which", [b], { stdio: "ignore", timeout: 800 });
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          if (bin) {
+            const tmpWav = `/tmp/jarvis-lcli-${crypto9.randomUUID()}.wav`;
+            fs12.writeFileSync(tmpWav, Buffer.from(audioBase64, "base64"));
+            const modelPath = [
+              path10.join(MODELS_DIR, "ggml-base.en.bin"),
+              path10.join(MODELS_DIR, "ggml-tiny.en.bin")
+            ].find((m2) => fs12.existsSync(m2));
+            if (modelPath) {
+              const outTxt = execFileSync4(bin, ["-m", modelPath, "-f", tmpWav, "-nt", "--no-prints"], {
+                encoding: "utf8",
+                timeout: 4500
+              }).trim();
+              fs12.rmSync(tmpWav, { force: true });
+              if (outTxt) {
+                res.json({ text: outTxt, empty: false, model: "local-whisper-cli" });
+                return;
+              }
+            } else {
+              fs12.rmSync(tmpWav, { force: true });
+            }
+          }
+        } catch {
+        }
+      }
       res.json({
         text: "",
         empty: true,
@@ -85828,7 +86068,7 @@ async function startServer() {
                 }
               },
               {
-                text: `Transcribe EVERY spoken word completely and accurately in ${langHint}. Return ONLY the spoken transcript text without timestamps, labels, or commentary. If there is only silence, breathing, or background noise with no speech, respond with [SILENCE].`
+                text: `Transcribe verbatim EVERY spoken word in ${langHint} in exact spoken order. Do not skip, alter, summarize, or invent words. Return ONLY the transcript text with zero timestamps or commentary. If there is only silence or background noise with no speech, respond with [SILENCE].`
               }
             ]
           },
@@ -86149,8 +86389,55 @@ ${rawText.slice(0, 8e3)}`
     res.setHeader("Content-Disposition", 'attachment; filename="jarvis-chrome-companion.zip"');
     res.send(zipBuf);
   });
+  app.post("/api/config/api-key", (req, res) => {
+    const rawKey = String(req.body?.apiKey || "").trim();
+    if (!isValidGeminiApiKey(rawKey)) {
+      res.status(400).json({
+        error: "Invalid API key format. Provide a valid Gemini API key (at least 24 characters)."
+      });
+      return;
+    }
+    process.env.GEMINI_API_KEY = rawKey;
+    cachedKey = "";
+    cachedCloudAi = null;
+    cachedTtsAi = null;
+    try {
+      fs12.mkdirSync(DATA_DIR, { recursive: true });
+      fs12.writeFileSync(
+        RUNTIME_API_KEY_FILE,
+        JSON.stringify({ encrypted: encryptVaultBlob(rawKey), updated_at: (/* @__PURE__ */ new Date()).toISOString() }, null, 2),
+        { mode: 384 }
+      );
+    } catch (err) {
+      res.status(500).json({ error: `Failed to persist encrypted API key: ${String(err)}` });
+      return;
+    }
+    const currentCfg = storage.getConfig();
+    storage.updateConfig({
+      providers: {
+        ...currentCfg.providers,
+        routing_mode: currentCfg.providers.routing_mode === "offline_only" ? "hybrid_auto" : currentCfg.providers.routing_mode,
+        simulate_offline: false
+      }
+    });
+    router.invalidateStatusCache();
+    res.json({
+      saved: true,
+      masked: `${rawKey.slice(0, 6)}...${rawKey.slice(-4)}`,
+      routing_mode: storage.getConfig().providers.routing_mode
+    });
+  });
   app.post("/api/config/clear-api-key", (_req, res) => {
     delete process.env.GEMINI_API_KEY;
+    cachedKey = "";
+    cachedCloudAi = null;
+    cachedTtsAi = null;
+    try {
+      if (fs12.existsSync(RUNTIME_API_KEY_FILE)) {
+        fs12.unlinkSync(RUNTIME_API_KEY_FILE);
+      }
+    } catch {
+    }
     storage.updateConfig({
       providers: {
         ...storage.getConfig().providers,
@@ -86161,33 +86448,111 @@ ${rawText.slice(0, 8e3)}`
     router.invalidateStatusCache();
     res.json({ cleared: true, mode: "offline_only" });
   });
+  const BUG_REPORTS_FILE = path10.join(DATA_DIR, "bug-reports.json");
+  app.get("/api/bugs/reports", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    try {
+      const items = fs12.existsSync(BUG_REPORTS_FILE) ? JSON.parse(fs12.readFileSync(BUG_REPORTS_FILE, "utf8")) : [];
+      res.json({ reports: items });
+    } catch {
+      res.json({ reports: [] });
+    }
+  });
+  app.post("/api/bugs/report", (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    const {
+      title = "",
+      target = "general",
+      details = "",
+      contact = ""
+    } = req.body || {};
+    const cleanTitle = String(title).trim();
+    const cleanDetails = String(details).trim();
+    if (!cleanTitle || !cleanDetails) {
+      res.status(400).json({ error: "Please include both a bug summary and details." });
+      return;
+    }
+    const entry = {
+      id: `BUG-${Date.now().toString(36).toUpperCase()}`,
+      target: String(target || "general").trim().slice(0, 60),
+      title: cleanTitle.slice(0, 180),
+      details: cleanDetails.slice(0, 4e3),
+      contact: String(contact || "").trim().slice(0, 120),
+      created_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    try {
+      const existing = fs12.existsSync(BUG_REPORTS_FILE) ? JSON.parse(fs12.readFileSync(BUG_REPORTS_FILE, "utf8")) : [];
+      existing.unshift(entry);
+      if (existing.length > 200) existing.length = 200;
+      fs12.mkdirSync(DATA_DIR, { recursive: true });
+      fs12.writeFileSync(BUG_REPORTS_FILE, JSON.stringify(existing, null, 2));
+      res.json({ ok: true, report: entry });
+    } catch (err) {
+      res.status(500).json({ error: `Failed to save bug report: ${String(err)}` });
+    }
+  });
   const sendArtifactDownload = (res, filePath, downloadName, contentType) => {
+    if (!fs12.existsSync(filePath)) {
+      res.status(404).json({ error: `Requested package ${downloadName} is not available yet.` });
+      return;
+    }
+    const stat3 = fs12.statSync(filePath);
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Content-Type", contentType);
-    res.download(filePath, downloadName);
+    res.setHeader("Content-Length", String(stat3.size));
+    res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
+    const stream = fs12.createReadStream(filePath);
+    stream.on("error", (err) => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: `Download stream failed: ${String(err)}` });
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
   };
   app.get("/api/packaging/appimage/info", (_req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getAppImageInfo());
   });
   app.post("/api/packaging/appimage/build", (_req, res) => {
-    res.json(buildLinuxAppImage());
+    try {
+      res.json(buildLinuxAppImage());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
   });
   app.get(["/api/packaging/appimage/download", `/downloads/${APPIMAGE_FILENAME}`], (_req, res) => {
-    const info = fs12.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
-    sendArtifactDownload(res, info.path, APPIMAGE_FILENAME, "application/x-executable");
+    try {
+      if (!fs12.existsSync(APPIMAGE_PATH)) {
+        buildLinuxAppImage();
+      }
+      sendArtifactDownload(res, APPIMAGE_PATH, APPIMAGE_FILENAME, "application/octet-stream");
+    } catch (err) {
+      res.status(500).json({ error: `AppImage download failed: ${String(err)}` });
+    }
   });
   app.get("/api/packaging/windows/info", (_req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.json(getWindowsBundleInfo());
   });
   app.post("/api/packaging/windows/build", (_req, res) => {
-    res.json(buildWindowsBundle());
+    try {
+      res.json(buildWindowsBundle());
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
   });
   app.get(["/api/packaging/windows/download", `/downloads/${WINDOWS_BUNDLE_FILENAME}`], (_req, res) => {
-    const info = fs12.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
-    sendArtifactDownload(res, info.path, WINDOWS_BUNDLE_FILENAME, "application/zip");
+    try {
+      if (!fs12.existsSync(WINDOWS_BUNDLE_PATH)) {
+        buildWindowsBundle();
+      }
+      sendArtifactDownload(res, WINDOWS_BUNDLE_PATH, WINDOWS_BUNDLE_FILENAME, "application/zip");
+    } catch (err) {
+      res.status(500).json({ error: `Windows bundle download failed: ${String(err)}` });
+    }
   });
   app.get("/api/packaging/android/info", (_req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -86201,8 +86566,14 @@ ${rawText.slice(0, 8e3)}`
     }
   });
   app.get(["/api/packaging/android/download", `/downloads/${APK_FILENAME}`], (_req, res) => {
-    const info = fs12.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
-    sendArtifactDownload(res, info.path, APK_FILENAME, "application/vnd.android.package-archive");
+    try {
+      if (!fs12.existsSync(APK_PATH)) {
+        buildAndroidApk();
+      }
+      sendArtifactDownload(res, APK_PATH, APK_FILENAME, "application/vnd.android.package-archive");
+    } catch (err) {
+      res.status(500).json({ error: `Android APK download failed: ${String(err)}` });
+    }
   });
   const collectSourceZipEntries = () => {
     const root = process.cwd();

@@ -91,6 +91,7 @@ export function VisionStudioView({
   const trackerRef = useRef<RealtimeWebcamHandTracker | null>(null);
   const lastCooldownRef = useRef<Record<string, number>>({});
   const virtualTemporalRef = useRef(new GestureTemporalEngine());
+  const loopCleanupRef = useRef<(() => void) | null>(null);
 
   // One-Euro adaptive low-pass filters for virtual pad & smoothing
   const filterXRef = useRef(
@@ -274,8 +275,26 @@ export function VisionStudioView({
           }
         }
 
+        let timerId = 0;
+        const onVisibilityChange = () => {
+          if (!document.hidden) {
+            tracker.resetForVisibilityResume();
+            lastFrameTime = performance.now();
+            frameCounter = 0;
+          }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+
         const processFrame = () => {
           if (cancelled) return;
+          if (document.hidden) {
+            lastFrameTime = performance.now();
+            timerId = window.setTimeout(() => {
+              if (!cancelled) rafId = requestAnimationFrame(processFrame);
+            }, 180);
+            return;
+          }
+          const t0 = performance.now();
           const video = videoRef.current;
           const canvas = canvasRef.current;
           if (video && canvas && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
@@ -311,9 +330,21 @@ export function VisionStudioView({
             frameCounter = 0;
             lastFrameTime = now;
           }
-          rafId = requestAnimationFrame(processFrame);
+          const elapsed = now - t0;
+          if (elapsed > 14) {
+            timerId = window.setTimeout(() => {
+              if (!cancelled) rafId = requestAnimationFrame(processFrame);
+            }, 0);
+          } else {
+            rafId = requestAnimationFrame(processFrame);
+          }
         };
         rafId = requestAnimationFrame(processFrame);
+
+        loopCleanupRef.current = () => {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          window.clearTimeout(timerId);
+        };
       })
       .catch((err) => {
         if (!cancelled) {
@@ -325,6 +356,8 @@ export function VisionStudioView({
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      loopCleanupRef.current?.();
+      loopCleanupRef.current = null;
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       trackerRef.current = null;
@@ -403,8 +436,8 @@ export function VisionStudioView({
           <div className="inline-flex items-center rounded-lg border border-white/15 bg-black/40 p-0.5 text-xs font-mono">
             {(
               [
-                { id: "hands", label: "Hand Tracking" },
-                { id: "full_body", label: "Full Body Tracking" },
+                { id: "hands", label: "Hand & Dual-Hand" },
+                { id: "full_body", label: "Full Body" },
               ] as Array<{ id: VisionTrackingMode; label: string }>
             ).map((m) => (
               <button

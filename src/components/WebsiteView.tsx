@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
+  Bug,
   Cpu,
   Download,
   Globe,
@@ -8,10 +9,10 @@ import {
   Layers,
   Mic,
   Monitor,
-  Package,
   Shield,
   Smartphone,
   Terminal,
+  X,
 } from "lucide-react";
 import { HUD_THEMES, type HudTheme } from "../lib/themes";
 import type { JarvisConfig } from "../types/jarvis";
@@ -31,7 +32,6 @@ interface BuildArtifactState {
   windowsSizeKb: number;
   androidBuilt: boolean;
   androidSizeKb: number;
-  buildingTarget: "linux" | "windows" | "android" | null;
 }
 
 export function WebsiteView({
@@ -48,8 +48,14 @@ export function WebsiteView({
     windowsSizeKb: 0,
     androidBuilt: false,
     androidSizeKb: 0,
-    buildingTarget: null,
   });
+
+  const [bugModalOpen, setBugModalOpen] = useState(false);
+  const [bugTarget, setBugTarget] = useState("linux_appimage");
+  const [bugTitle, setBugTitle] = useState("");
+  const [bugDetails, setBugDetails] = useState("");
+  const [bugSubmitting, setBugSubmitting] = useState(false);
+  const [bugFeedback, setBugFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -71,7 +77,6 @@ export function WebsiteView({
           windowsSizeKb: Math.round((win.size_bytes || 0) / 1024),
           androidBuilt: Boolean(apk.exists),
           androidSizeKb: Math.round((apk.size_bytes || 0) / 1024),
-          buildingTarget: null,
         });
       } catch {
         // ignore transient network fetch
@@ -82,51 +87,42 @@ export function WebsiteView({
     };
   }, []);
 
-  const handleBuildLinux = async () => {
-    setArtifacts((s) => ({ ...s, buildingTarget: "linux" }));
-    try {
-      const r = await fetch("/api/packaging/appimage/build", { method: "POST" });
-      const data = await r.json();
-      setArtifacts((s) => ({
-        ...s,
-        linuxBuilt: Boolean(data.exists),
-        linuxSizeKb: Math.round((data.size_bytes || 0) / 1024),
-        buildingTarget: null,
-      }));
-    } catch {
-      setArtifacts((s) => ({ ...s, buildingTarget: null }));
-    }
+  const openBugModal = (target: string) => {
+    setBugTarget(target);
+    setBugFeedback(null);
+    setBugModalOpen(true);
   };
 
-  const handleBuildWindows = async () => {
-    setArtifacts((s) => ({ ...s, buildingTarget: "windows" }));
-    try {
-      const r = await fetch("/api/packaging/windows/build", { method: "POST" });
-      const data = await r.json();
-      setArtifacts((s) => ({
-        ...s,
-        windowsBuilt: Boolean(data.exists),
-        windowsSizeKb: Math.round((data.size_bytes || 0) / 1024),
-        buildingTarget: null,
-      }));
-    } catch {
-      setArtifacts((s) => ({ ...s, buildingTarget: null }));
+  const handleSubmitBug = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!bugTitle.trim() || !bugDetails.trim()) {
+      setBugFeedback({ ok: false, text: "Please fill out both bug summary and details." });
+      return;
     }
-  };
-
-  const handleBuildAndroid = async () => {
-    setArtifacts((s) => ({ ...s, buildingTarget: "android" }));
+    setBugSubmitting(true);
+    setBugFeedback(null);
     try {
-      const r = await fetch("/api/packaging/android/build", { method: "POST" });
+      const r = await fetch("/api/bugs/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: bugTarget,
+          title: bugTitle.trim(),
+          details: bugDetails.trim(),
+        }),
+      });
       const data = await r.json();
-      setArtifacts((s) => ({
-        ...s,
-        androidBuilt: Boolean(data.exists),
-        androidSizeKb: Math.round((data.size_bytes || 0) / 1024),
-        buildingTarget: null,
-      }));
-    } catch {
-      setArtifacts((s) => ({ ...s, buildingTarget: null }));
+      if (!r.ok || data.error) {
+        setBugFeedback({ ok: false, text: data.error || "Unable to submit bug report." });
+      } else {
+        setBugFeedback({ ok: true, text: `Report ${data.report?.id || "saved"} submitted.` });
+        setBugTitle("");
+        setBugDetails("");
+      }
+    } catch (err) {
+      setBugFeedback({ ok: false, text: String(err) });
+    } finally {
+      setBugSubmitting(false);
     }
   };
 
@@ -422,15 +418,6 @@ export function WebsiteView({
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleBuildWindows()}
-                disabled={artifacts.buildingTarget === "windows"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
-                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
-              >
-                {artifacts.buildingTarget === "windows" ? "Packaging Bundle..." : "Rebuild Windows Bundle"}
-              </button>
               <a
                 href="/api/packaging/windows/download"
                 download="JARVIS-MARK-LVI-Windows-Bundle.zip"
@@ -440,6 +427,15 @@ export function WebsiteView({
                 <Download className="w-3.5 h-3.5" />
                 Download Windows Bundle (.zip)
               </a>
+              <button
+                type="button"
+                onClick={() => openBugModal("windows_bundle")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
+                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+              >
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
+              </button>
             </div>
           </div>
 
@@ -459,19 +455,10 @@ export function WebsiteView({
                 </span>
               </div>
               <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
-                Self-contained Linux <code className="font-mono">.AppImage</code> bundling the Node/Express runtime, SQLite vault, and PySide6 QtWebEngine desktop shell with <code className="font-mono">QSystemTrayIcon</code> background persistence when closing or passing <code className="font-mono">--background</code>.
+                Self-contained Linux <code className="font-mono">.AppImage</code> bundling a native compiled C++17 X11/Cairo + PulseAudio desktop binary (<code className="font-mono">jarvis-desktop</code>) paired with the local Node/SQLite core—zero WebKit or browser runtime required, compatible across Ubuntu LTS and Arch Linux, with <code className="font-mono">--background</code> daemon mode.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleBuildLinux()}
-                disabled={artifacts.buildingTarget === "linux"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
-                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
-              >
-                {artifacts.buildingTarget === "linux" ? "Building AppImage..." : "Rebuild Linux .AppImage"}
-              </button>
               <a
                 href="/api/packaging/appimage/download"
                 download="JARVIS-MARK-LVI-x86_64.AppImage"
@@ -481,6 +468,15 @@ export function WebsiteView({
                 <Download className="w-3.5 h-3.5" />
                 Download .AppImage
               </a>
+              <button
+                type="button"
+                onClick={() => openBugModal("linux_appimage")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
+                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+              >
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
+              </button>
             </div>
           </div>
 
@@ -504,15 +500,6 @@ export function WebsiteView({
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleBuildAndroid()}
-                disabled={artifacts.buildingTarget === "android"}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
-                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
-              >
-                {artifacts.buildingTarget === "android" ? "Building .apk..." : "Rebuild Android .APK"}
-              </button>
               <a
                 href="/api/packaging/android/download"
                 download="JARVIS-MARK-LVI.apk"
@@ -522,6 +509,15 @@ export function WebsiteView({
                 <Download className="w-3.5 h-3.5" />
                 Download Android .APK
               </a>
+              <button
+                type="button"
+                onClick={() => openBugModal("android_apk")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
+                style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+              >
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
+              </button>
             </div>
           </div>
 
@@ -558,40 +554,14 @@ export function WebsiteView({
                 <Download className="w-3.5 h-3.5" />
                 Userscript (.user.js)
               </a>
-            </div>
-          </div>
-
-          {/* Full Source & OS Notification Responder */}
-          <div
-            className="rounded-xl border p-6 flex flex-col justify-between gap-5"
-            style={{ backgroundColor: theme.bgPanel, borderColor: theme.border }}
-          >
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-2 font-display text-lg font-semibold" style={{ color: theme.textPrimary }}>
-                <Package className="w-5 h-5" style={{ color: theme.accent }} />
-                Full Source Archive & OS Notification Bridge
-              </span>
-              <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
-                Includes the complete TypeScript frontend, Express server, automatic message responder bridge for Windows notifications and Linux <code className="font-mono">dbus</code> alerts, plus zero-telemetry SQLite storage.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              <a
-                href="/api/source-zip"
-                download="jarvis-source-code.zip"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold"
-                style={{ backgroundColor: theme.accent, color: primaryBtnTextColor }}
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download Complete Source (.zip)
-              </a>
               <button
                 type="button"
-                onClick={() => onOpenSettingsTab("os_assistant")}
-                className="px-4 py-2 rounded-md border text-xs font-semibold"
+                onClick={() => openBugModal("browser_companion")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border text-xs font-semibold"
                 style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
               >
-                Configure Auto-Responder
+                <Bug className="w-3.5 h-3.5" />
+                Report Any Bugs
               </button>
             </div>
           </div>
@@ -661,6 +631,103 @@ export function WebsiteView({
           </button>
         </div>
       </footer>
+
+      {bugModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div
+            className="w-full max-w-lg rounded-xl border p-6 space-y-4 shadow-2xl"
+            style={{ backgroundColor: theme.bgPanel, borderColor: theme.borderStrong, color: theme.textPrimary }}
+          >
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: theme.border }}>
+              <div className="flex items-center gap-2 font-display text-base font-semibold">
+                <Bug className="w-4 h-4" />
+                Report Any Bugs
+              </div>
+              <button type="button" onClick={() => setBugModalOpen(false)} className="p-1 rounded hover:opacity-75">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSubmitBug(e)} className="space-y-3">
+              <div className="space-y-1">
+                <label htmlFor="site-bug-target" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Affected Area
+                </label>
+                <select
+                  id="site-bug-target"
+                  value={bugTarget}
+                  onChange={(e) => setBugTarget(e.target.value)}
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                >
+                  <option value="linux_appimage">Linux x86_64 (.AppImage)</option>
+                  <option value="windows_bundle">Windows x64 Bundle (.zip)</option>
+                  <option value="android_apk">Android Mobile (.apk)</option>
+                  <option value="browser_companion">Browser Companion</option>
+                  <option value="general">Live HUD</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="site-bug-title" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Summary
+                </label>
+                <input
+                  id="site-bug-title"
+                  type="text"
+                  value={bugTitle}
+                  onChange={(e) => setBugTitle(e.target.value)}
+                  placeholder="Short description of the issue"
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="site-bug-details" className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                  Details
+                </label>
+                <textarea
+                  id="site-bug-details"
+                  rows={4}
+                  value={bugDetails}
+                  onChange={(e) => setBugDetails(e.target.value)}
+                  placeholder="Steps to reproduce..."
+                  className="w-full rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard, color: theme.textPrimary }}
+                />
+              </div>
+              {bugFeedback && (
+                <div
+                  className="rounded-md border px-3 py-2 text-xs font-mono"
+                  style={{
+                    borderColor: bugFeedback.ok ? "#10b981" : "#f43f5e",
+                    backgroundColor: theme.bgCard,
+                    color: bugFeedback.ok ? "#34d399" : "#fb7185",
+                  }}
+                >
+                  {bugFeedback.text}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBugModalOpen(false)}
+                  className="px-4 py-2 rounded-md border text-xs font-semibold"
+                  style={{ borderColor: theme.borderStrong, backgroundColor: theme.bgCard }}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={bugSubmitting}
+                  className="px-4 py-2 rounded-md text-xs font-semibold disabled:opacity-50"
+                  style={{ backgroundColor: theme.accent, color: primaryBtnTextColor }}
+                >
+                  {bugSubmitting ? "Sending..." : "Submit Report"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

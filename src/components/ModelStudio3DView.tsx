@@ -386,7 +386,7 @@ export function ModelStudio3DView({
         const count = Math.max(3, Math.min(18, (info.blockCodes.OB || 0) + (info.blockCodes.ME || 0) + 4));
         for (let i = 0; i < count; i++) {
           const angle = (i / count) * Math.PI * 2;
-          const geo = i === 0 ? new THREE.IcosahedronGeometry(0.65, 1) : new THREE.BoxGeometry(0.28, 0.28, 0.28);
+          const geo = i === 0 ? new THREE.IcosahedronGeometry(0.65, 1) : new THREE.OctahedronGeometry(0.18, 1);
           const mesh = new THREE.Mesh(
             geo,
             new THREE.MeshStandardMaterial({ color: i === 0 ? accentColor : "#F59E0B", wireframe: true })

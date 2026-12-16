@@ -2034,10 +2034,10 @@ export function CommandCenterView({
                     run: () => onOpenSettingsTab("web_explorer"),
                   },
                   {
-                    label: "3D & Blender Studio",
-                    sub: "Inspect .blend / .glb / .obj models & folders",
+                    label: "Connected Apps & Social",
+                    sub: "WhatsApp, Discord auto-replies & Google Drive sync",
                     icon: Box,
-                    run: () => onOpenSettingsTab("studio_3d"),
+                    run: () => onOpenSettingsTab("connected_apps"),
                   },
                   {
                     label: "AI Providers & Routing",

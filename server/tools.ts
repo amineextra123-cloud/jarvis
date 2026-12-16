@@ -621,7 +621,7 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
         },
         tab: {
           type: "string",
-          description: "Optional settings tab when target=settings (general, voice_audio, appearance, hand_tracking, studio_3d, os_assistant, providers, web_explorer, connected_apps, plugins, security, memory).",
+          description: "Optional settings tab when target=settings (general, voice_audio, appearance, hand_tracking, os_assistant, providers, web_explorer, connected_apps, plugins, security, memory).",
         },
       },
       required: ["target"],
@@ -640,7 +640,7 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
   {
     name: "update_jarvis_settings",
     description:
-      "Modify any JARVIS setting: theme, voice/gender, language, device_edition, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
+      "Modify any JARVIS setting: theme, voice/gender, language, mic_muted, tts_output_enabled, tracking_mode, auto_start, morning_brief, routing_mode, opacity, orb_style, or social auto-reply.",
     category: "telemetry",
     risk_tier: "T0",
     parameters: {
@@ -651,7 +651,6 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
         voice_gender: { type: "string", enum: ["male", "female"] },
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
         language: { type: "string", enum: ["en", "ary", "fr", "ar", "es"] },
-        device_edition: { type: "string", enum: ["auto", "pc", "tablet", "phone"] },
         mic_muted: { type: "boolean" },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
@@ -1301,7 +1300,6 @@ export class ToolExecutor {
               },
               ui: {
                 language: cfg.ui.language,
-                device_edition: cfg.ui.device_edition || "auto",
                 orb_style: cfg.ui.orb_style,
                 show_matrix_rain: cfg.ui.show_matrix_rain,
                 core_only_fullscreen: cfg.ui.core_only_fullscreen,
@@ -1366,10 +1364,6 @@ export class ToolExecutor {
           if (typeof args.language === "string" && ["en", "ary", "fr", "ar", "es"].includes(args.language)) {
             uiPatch.language = args.language;
             changes.push(`Language switched to ${args.language}`);
-          }
-          if (typeof args.device_edition === "string" && ["auto", "pc", "tablet", "phone"].includes(args.device_edition)) {
-            uiPatch.device_edition = args.device_edition;
-            changes.push(`Device layout edition set to ${args.device_edition}`);
           }
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;

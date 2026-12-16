@@ -14,7 +14,6 @@ export type SettingsTabId =
   | "hand_tracking"
   | "providers"
   | "web_explorer"
-  | "studio_3d"
   | "os_assistant"
   | "connected_apps"
   | "plugins"
@@ -252,6 +251,10 @@ export interface SocialChannelConfig {
   auto_reply: boolean;
   rule: string;
   tone_override: "default" | "friendly" | "professional" | "brief";
+  connected?: boolean;
+  account_handle?: string;
+  auth_method?: "cloud_api" | "bot_token" | "webhook" | "bridge";
+  credential_configured?: boolean;
   connected_handle?: string;
   webhook_secret?: string;
   last_activity_iso?: string;

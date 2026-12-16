@@ -16,6 +16,7 @@ import {
 import { CommandCenterView } from "./components/CommandCenterView";
 import { FloatingJarvisOrb } from "./components/FloatingJarvisOrb";
 import type { HologramViewportMode } from "./components/HologramViewport";
+import { ModelStudio3DView } from "./components/ModelStudio3DView";
 import { SettingsModal } from "./components/SettingsModal";
 import {
   BrowserSpeechFallback,
@@ -26,6 +27,7 @@ import {
   finishJarvisSpeechStream,
   isBrowserSpeechRecognitionSupported,
   replayBlockedSpeechIfAny,
+  shouldPreferHardwareVadPrimary,
   stopJarvisSpeech,
   subscribeAudioPlaybackBlocked,
   takeCompleteSentences,
@@ -47,6 +49,30 @@ import type {
   SystemTelemetry,
   ToolExecutionRecord,
 } from "./types/jarvis";
+import type { HudTheme } from "./lib/themes";
+
+function HeaderClock({ theme }: { theme: HudTheme }) {
+  const [nowTime, setNowTime] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) setNowTime(new Date());
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div
+      className="ml-1.5 px-3 py-0.5 rounded-lg border text-right leading-tight font-mono"
+      style={{ borderColor: theme.border, backgroundColor: theme.bgCard }}
+    >
+      <div className="text-xs font-semibold tabular-nums" style={{ color: theme.accent }}>
+        {nowTime.toLocaleTimeString([], { hour12: false })}
+      </div>
+      <div className="text-[9px]" style={{ color: theme.textMuted }}>
+        {nowTime.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" })}
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [config, setConfig] = useState<JarvisConfig | null>(null);
@@ -74,21 +100,13 @@ export default function App() {
   // Settings Modal, Command Palette & Background Tray Mode
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
+  const [studio3dOpen, setStudio3dOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
   const [trayMinimized, setTrayMinimized] = useState(false);
 
-  const { edition: deviceEdition, detected: detectedEdition } = useDeviceEdition(
-    config?.ui.device_edition || "auto"
-  );
-
-  // Live Clock for Top HUD Bar
-  const [nowTime, setNowTime] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNowTime(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const { edition: deviceEdition } = useDeviceEdition("auto");
 
   // Continuous Always-On Audio Engine + Web Speech Fallback
   const audioEngineRef = useRef<ContinuousAudioEngine | null>(null);
@@ -284,6 +302,7 @@ export default function App() {
   isStreamingRef.current = isStreaming;
   const isDictatingRef = useRef(false);
   isDictatingRef.current = isDictating;
+  const webSpeechBrokenRef = useRef(false);
 
   const commitVoiceTranscript = useCallback(
     (rawText: string) => {
@@ -465,8 +484,9 @@ export default function App() {
     };
   }, []);
 
-  // Continuous Always-On Hardware Voice Pipeline (16kHz PCM + MediaRecorder VAD -> /api/audio/transcribe)
-  // Kept mounted across TTS/stream state transitions using refs so active speech clips are never dropped mid-word.
+  // Continuous Always-On Hardware Voice Pipeline
+  // Uses native continuous Web Speech API when available (matching Google AI Studio mic accuracy)
+  // and cleanly falls back to 16kHz PCM + MediaRecorder VAD when Web Speech is unavailable.
   useEffect(() => {
     const engine = audioEngineRef.current;
     const speech = speechFallbackRef.current;
@@ -479,30 +499,66 @@ export default function App() {
       return;
     }
 
-    engine.setVadClipHandler(
-      true,
-      (clip) => {
-        if (speakingTtsRef.current || isStreamingRef.current || isDictatingRef.current) {
-          return;
+    const enableHardwareVadFallback = () => {
+      engine.setVadClipHandler(
+        true,
+        (clip) => {
+          if (speakingTtsRef.current || isStreamingRef.current || isDictatingRef.current) {
+            return;
+          }
+          if (postTtsCooldownRef.current && (clip.durationMs ?? 0) < 420) {
+            return;
+          }
+          void transcribeClipRef.current(clip);
+        },
+        (speaking) => {
+          if (
+            speaking &&
+            !speakingTtsRef.current &&
+            !isStreamingRef.current &&
+            !isDictatingRef.current
+          ) {
+            setLiveTranscript((prev) => (prev ? prev : "Capturing voice..."));
+          } else {
+            setLiveTranscript((prev) => (prev === "Capturing voice..." ? "" : prev));
+          }
         }
-        if (postTtsCooldownRef.current && (clip.durationMs ?? 0) < 420) {
-          return;
-        }
-        void transcribeClipRef.current(clip);
-      },
-      (speaking) => {
-        if (
-          speaking &&
-          !speakingTtsRef.current &&
-          !isStreamingRef.current &&
-          !isDictatingRef.current
-        ) {
-          setLiveTranscript((prev) => (prev ? prev : "Capturing voice..."));
-        } else {
-          setLiveTranscript((prev) => (prev === "Capturing voice..." ? "" : prev));
-        }
+      );
+    };
+
+    if (speech && !shouldPreferHardwareVadPrimary(webSpeechBrokenRef.current) && !isDictatingRef.current) {
+      // Primary when Chromium cloud speech is available; immediately fails over to PCM+MediaRecorder on any network/permission error
+      engine.setVadClipHandler(false, null, null);
+      const ok = speech.start({
+        lang: config.ui.language || "en",
+        continuousLoop: true,
+        onInterim: (txt) => {
+          if (!speakingTtsRef.current && !isStreamingRef.current && !isDictatingRef.current) {
+            setLiveTranscript(txt);
+          }
+        },
+        onFinal: (finalText) => {
+          if (!speakingTtsRef.current && !isStreamingRef.current && !isDictatingRef.current) {
+            commitVoiceRef.current(finalText);
+          }
+        },
+        onFatalError: () => {
+          webSpeechBrokenRef.current = true;
+          if (!isDictatingRef.current) {
+            enableHardwareVadFallback();
+          }
+        },
+      });
+      if (ok) {
+        speech.setPaused(
+          speakingTtsRef.current || postTtsCooldownRef.current || isStreamingRef.current || isDictatingRef.current
+        );
+      } else {
+        enableHardwareVadFallback();
       }
-    );
+    } else {
+      enableHardwareVadFallback();
+    }
 
     return () => {
       engine.setVadClipHandler(false, null, null);
@@ -569,23 +625,24 @@ export default function App() {
     if (isDictating) {
       isDictatingRef.current = false;
       setIsDictating(false);
+      const speechBuffered = speechFallback?.getLatestTranscript() || "";
       const pendingText =
+        speechBuffered ||
         manualInterimTranscriptRef.current.trim() ||
         liveTranscript.replace(/^(?:Listening|Capturing|Transcribing).*$/i, "").trim();
       speechFallback?.stop();
       const clip = await engine.stopManualRecording();
-      if (clip && !manualDictationCommittedRef.current) {
+      if (!manualDictationCommittedRef.current && pendingText.length >= 2) {
+        manualDictationCommittedRef.current = true;
+        manualInterimTranscriptRef.current = "";
+        commitVoiceRef.current(pendingText);
+      } else if (clip && !manualDictationCommittedRef.current) {
         manualInterimTranscriptRef.current = pendingText;
         await transcribeClipRef.current({ ...clip, manual: true });
       } else if (!manualDictationCommittedRef.current) {
         manualInterimTranscriptRef.current = "";
-        if (pendingText.length >= 2) {
-          manualDictationCommittedRef.current = true;
-          commitVoiceRef.current(pendingText);
-        } else {
-          setLiveTranscript("No speech captured — speak closer to mic or check browser permission");
-          setTimeout(() => setLiveTranscript(""), 2200);
-        }
+        setLiveTranscript("No speech captured — speak closer to mic or check browser permission");
+        setTimeout(() => setLiveTranscript(""), 2200);
       }
       return;
     }
@@ -605,31 +662,16 @@ export default function App() {
       void handleUpdateConfig({ voice: { ...config.voice, mic_muted: false } });
     }
 
-    // Acquire hardware mic stream first so getUserMedia and SpeechRecognition do not contend for the driver
+    // Acquire hardware mic stream for live orb waveform visualization & fallback recording
     const micOk = await engine.ensureMicAccess();
-    let started = false;
-    if (micOk) {
-      started = await engine.startManualRecording((autoClip) => {
-        isDictatingRef.current = false;
-        setIsDictating(false);
-        speechFallback?.stop();
-        if (manualDictationCommittedRef.current) return;
-        if (autoClip) {
-          void transcribeClipRef.current({ ...autoClip, manual: true });
-        } else if (manualInterimTranscriptRef.current.trim().length >= 2) {
-          const fallbackTxt = manualInterimTranscriptRef.current.trim();
-          manualDictationCommittedRef.current = true;
-          manualInterimTranscriptRef.current = "";
-          commitVoiceRef.current(fallbackTxt);
-        }
-      });
-    }
 
+    const preferVad = shouldPreferHardwareVadPrimary(webSpeechBrokenRef.current);
     let speechStarted = false;
-    if (speechFallback && isBrowserSpeechRecognitionSupported()) {
+    if (speechFallback && !preferVad) {
       speechStarted = speechFallback.start({
         lang: config?.ui.language || "en",
         continuousLoop: false,
+        pauseCommitMs: 1550,
         onInterim: (txt) => {
           if (!manualDictationCommittedRef.current) {
             manualInterimTranscriptRef.current = txt;
@@ -645,6 +687,42 @@ export default function App() {
           void engine.stopManualRecording();
           commitVoiceRef.current(finalText);
         },
+        onFatalError: () => {
+          webSpeechBrokenRef.current = true;
+          // Web Speech blocked/network-failed (e.g. Brave / Linux Chromium): hand over cleanly to hardware PCM recording
+          if (isDictatingRef.current && !engine.isManualRecording() && micOk) {
+            void engine.startManualRecording((autoClip) => {
+              isDictatingRef.current = false;
+              setIsDictating(false);
+              if (!manualDictationCommittedRef.current && autoClip) {
+                void transcribeClipRef.current({ ...autoClip, manual: true });
+              }
+            });
+          }
+        },
+      });
+    }
+
+    let started = false;
+    if (micOk) {
+      // Keep manual hardware PCM+MediaRecorder armed even when Web Speech runs so silence/tap fallback never loses speech
+      started = await engine.startManualRecording((autoClip) => {
+        if (manualDictationCommittedRef.current) return;
+        // If Web Speech is actively receiving live words, don't cut off prematurely
+        if (speechStarted && !webSpeechBrokenRef.current && speechFallback?.isActive() && speechFallback.getLatestTranscript()) {
+          return;
+        }
+        isDictatingRef.current = false;
+        setIsDictating(false);
+        speechFallback?.stop();
+        if (autoClip) {
+          void transcribeClipRef.current({ ...autoClip, manual: true });
+        } else if (manualInterimTranscriptRef.current.trim().length >= 2) {
+          const fallbackTxt = manualInterimTranscriptRef.current.trim();
+          manualDictationCommittedRef.current = true;
+          manualInterimTranscriptRef.current = "";
+          commitVoiceRef.current(fallbackTxt);
+        }
       });
     }
 
@@ -736,6 +814,8 @@ export default function App() {
       } else if (e.key === "Escape") {
         if (paletteOpen) {
           setPaletteOpen(false);
+        } else if (studio3dOpen) {
+          setStudio3dOpen(false);
         } else if (settingsOpen) {
           setSettingsOpen(false);
         } else {
@@ -748,7 +828,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleAbort, handleToggleFullscreen, handleToggleMicMute, paletteOpen, settingsOpen]);
+  }, [handleAbort, handleToggleFullscreen, handleToggleMicMute, paletteOpen, settingsOpen, studio3dOpen]);
 
   const handleRefreshSummary = async (activeFile?: string) => {
     if (activeFile && config) {
@@ -1010,8 +1090,8 @@ export default function App() {
               setSettingsTab(payload.tab || "general");
               setSettingsOpen(true);
             } else if (payload.action === "open_3d_studio") {
-              setSettingsTab("studio_3d");
-              setSettingsOpen(true);
+              setSettingsOpen(false);
+              setStudio3dOpen(true);
             } else if (payload.action === "open_os_assistant") {
               setSettingsTab("os_assistant");
               setSettingsOpen(true);
@@ -1084,9 +1164,9 @@ export default function App() {
       })
     );
 
-    if (prevMeta.active !== frame.detected || prevMeta.gesture !== frame.gesture) {
+    prevMeta.gesture = frame.gesture;
+    if (prevMeta.active !== frame.detected) {
       prevMeta.active = frame.detected;
-      prevMeta.gesture = frame.gesture;
       setHandCursor({
         x: frame.cursorX,
         y: frame.cursorY,
@@ -1108,9 +1188,13 @@ export default function App() {
         Math.abs(nextYaw - prev.yaw) +
         Math.abs(nextPitch - prev.pitch) +
         Math.abs(targetZoom - prev.zoom);
-      if (now - prev.at < 48 || delta < 0.035) return;
+      if (now - prev.at < 32 || delta < 0.025) return;
       lastRotUpdateRef.current = { at: now, yaw: nextYaw, pitch: nextPitch, zoom: targetZoom };
-      setHandRotationOffset({ yaw: nextYaw, pitch: nextPitch, zoom: targetZoom });
+      window.dispatchEvent(
+        new CustomEvent("jarvis-hand-transform", {
+          detail: { yaw: nextYaw, pitch: nextPitch, zoom: targetZoom },
+        })
+      );
     };
 
     const dispatchDomClick = (buttonType: "left" | "right") => {
@@ -1205,6 +1289,9 @@ export default function App() {
         if (!config?.vision.hologram_control_enabled) break;
         setExplodeFactor(0.25);
         lastRotUpdateRef.current = { at: performance.now(), yaw: 0, pitch: 0, zoom: 1 };
+        window.dispatchEvent(
+          new CustomEvent("jarvis-hand-transform", { detail: { yaw: 0, pitch: 0, zoom: 1 } })
+        );
         setHandRotationOffset({ yaw: 0, pitch: 0, zoom: 1 });
         break;
       case "hologram_zoom":
@@ -1274,10 +1361,7 @@ export default function App() {
     {
       label: "Open Native 3D Model Reader & Blender Studio",
       shortcut: "3D",
-      run: () => {
-        setSettingsTab("studio_3d");
-        setSettingsOpen(true);
-      },
+      run: () => setStudio3dOpen(true),
     },
     {
       label: "Open OS Suite, Darija Translate, Games & Linux AppImage",
@@ -1369,18 +1453,6 @@ export default function App() {
           >
             J.A.R.V.I.S
           </span>
-          {deviceEdition !== "pc" && (
-            <span
-              className="px-1.5 py-0.5 rounded border text-[9px] font-mono uppercase tracking-wider shrink-0"
-              style={{
-                borderColor: theme.border,
-                color: theme.textMuted,
-                backgroundColor: theme.bgCard,
-              }}
-            >
-              {deviceEdition}
-            </span>
-          )}
         </div>
 
         {/* Right Icon Strip */}
@@ -1551,19 +1623,7 @@ export default function App() {
             </>
           )}
 
-          {deviceEdition !== "phone" && (
-            <div
-              className="ml-1.5 px-3 py-0.5 rounded-lg border text-right leading-tight font-mono"
-              style={{ borderColor: theme.border, backgroundColor: theme.bgCard }}
-            >
-              <div className="text-xs font-semibold tabular-nums" style={{ color: theme.accent }}>
-                {nowTime.toLocaleTimeString([], { hour12: false })}
-              </div>
-              <div className="text-[9px]" style={{ color: theme.textMuted }}>
-                {nowTime.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" })}
-              </div>
-            </div>
-          )}
+          {deviceEdition !== "phone" && <HeaderClock theme={theme} />}
         </div>
       </header>
 
@@ -1720,8 +1780,6 @@ export default function App() {
         config={config}
         theme={theme}
         telemetry={telemetry}
-        deviceEdition={deviceEdition}
-        detectedEdition={detectedEdition}
         isFullscreen={isBrowserFullscreen}
         onToggleFullscreen={handleToggleFullscreen}
         onUpdateConfig={handleUpdateConfig}
@@ -1743,6 +1801,58 @@ export default function App() {
           return audioEngineRef.current ? audioEngineRef.current.restartWithDevice(deviceId) : false;
         }}
       />
+
+      {/* Standalone 3D & Blender Studio Overlay (Triggered exclusively by voice/chat/palette commands) */}
+      {studio3dOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="3D & Blender Studio"
+          data-testid="standalone-3d-studio-modal"
+          className="fixed inset-0 z-[920] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setStudio3dOpen(false)}
+        >
+          <div
+            className="w-full max-w-6xl max-h-[90vh] rounded-2xl border overflow-hidden flex flex-col shadow-2xl"
+            style={{ backgroundColor: theme.bgPanel, borderColor: theme.borderStrong }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3 border-b"
+              style={{ borderColor: theme.border, backgroundColor: theme.bgCard }}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono uppercase tracking-[0.2em]" style={{ color: theme.accent }}>
+                  3D &amp; BLENDER STUDIO
+                </span>
+                <span className="text-[11px] font-mono" style={{ color: theme.textMuted }}>
+                  Voice &amp; Chat Controlled Scene Workspace
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Close 3D & Blender Studio"
+                onClick={() => setStudio3dOpen(false)}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center hover:bg-white/10"
+                style={{ borderColor: theme.border, color: theme.textPrimary }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <ModelStudio3DView
+                config={config}
+                accentColor={theme.accent}
+                onUpdateConfig={handleUpdateConfig}
+                onSendPromptToAi={(prompt) => {
+                  setStudio3dOpen(false);
+                  void handleSendPrompt(prompt);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Command Palette [Ctrl+K] */}
       {paletteOpen && (

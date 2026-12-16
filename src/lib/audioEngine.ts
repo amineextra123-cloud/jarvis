@@ -368,6 +368,24 @@ export function isBrowserSpeechRecognitionSupported(): boolean {
   return getSpeechRecCtor() !== null;
 }
 
+export function isBraveBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return Boolean((navigator as { brave?: unknown }).brave);
+}
+
+export function shouldPreferHardwareVadPrimary(webSpeechBroken = false): boolean {
+  if (webSpeechBroken) return true;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  if (isBraveBrowser()) return true;
+  return !isBrowserSpeechRecognitionSupported();
+}
+
+export function getSpeechErrorTriggersFailover(err: string, consecutiveNetErrors: number): boolean {
+  if (/not-allowed|service-not-allowed|audio-capture/i.test(err)) return true;
+  if (/network|aborted/i.test(err) && consecutiveNetErrors >= 1) return true;
+  return false;
+}
+
 /**
  * Web Speech API recognizer supporting both one-shot manual dictation and
  * continuous hands-free looping so voice works reliably even offline or
@@ -379,9 +397,13 @@ export class BrowserSpeechFallback {
   private paused = false;
   private continuousLoop = false;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private pauseCommitTimer: ReturnType<typeof setTimeout> | null = null;
   private lastError = "";
   private consecutiveNetErrors = 0;
   private lang = "en-US";
+  private manualSegments: string[] = [];
+  private manualLatestInterim = "";
+  private pauseCommitMs = 1550;
   private onInterim: ((text: string) => void) | null = null;
   private onFinal: ((text: string) => void) | null = null;
   private onFatalError: ((err: string) => void) | null = null;
@@ -389,6 +411,7 @@ export class BrowserSpeechFallback {
   start(opts: {
     lang?: string;
     continuousLoop?: boolean;
+    pauseCommitMs?: number;
     onInterim?: (text: string) => void;
     onFinal: (text: string) => void;
     onFatalError?: (err: string) => void;
@@ -406,6 +429,9 @@ export class BrowserSpeechFallback {
         ? "ar-MA"
         : "en-US";
     this.continuousLoop = Boolean(opts.continuousLoop);
+    this.pauseCommitMs = Math.max(850, Math.min(3500, opts.pauseCommitMs ?? 1550));
+    this.manualSegments = [];
+    this.manualLatestInterim = "";
     this.onInterim = opts.onInterim || null;
     this.onFinal = opts.onFinal;
     this.onFatalError = opts.onFatalError || null;
@@ -417,12 +443,47 @@ export class BrowserSpeechFallback {
     return true;
   }
 
+  private clearPauseCommitTimer() {
+    if (this.pauseCommitTimer) {
+      clearTimeout(this.pauseCommitTimer);
+      this.pauseCommitTimer = null;
+    }
+  }
+
+  private flushManualAccumulated() {
+    this.clearPauseCommitTimer();
+    const combined = [...this.manualSegments, this.manualLatestInterim]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    this.manualSegments = [];
+    this.manualLatestInterim = "";
+    if (!this.active && !combined) return;
+    this.active = false;
+    const rec = this.rec;
+    this.rec = null;
+    if (rec) {
+      try {
+        rec.onresult = null;
+        rec.onend = null;
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (combined) {
+      this.onFinal?.(combined);
+    }
+  }
+
   private scheduleRestart() {
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
     }
-    if (!this.active || this.paused || !this.continuousLoop) return;
+    if (!this.active || this.paused) return;
     const Ctor = getSpeechRecCtor();
     if (!Ctor) return;
     this.restartTimer = setTimeout(() => {
@@ -430,93 +491,119 @@ export class BrowserSpeechFallback {
       if (this.active && !this.paused && !this.rec) {
         this.spawnRecognizer(Ctor);
       }
-    }, 260);
+    }, 180);
   }
 
   private spawnRecognizer(Ctor: new () => SpeechRecLike) {
     if (!this.active || this.paused) return;
     try {
       const rec = new Ctor();
-      rec.continuous = this.continuousLoop;
+      // Always keep Chromium SpeechRecognition continuous=true so brief pauses never slice sentences
+      rec.continuous = true;
       rec.interimResults = true;
       rec.lang = this.lang;
       rec.onresult = (ev) => {
         if (this.paused || !this.active) return;
         this.consecutiveNetErrors = 0;
-        let finalText = "";
-        let interimText = "";
+        this.lastError = "";
+        let finalChunk = "";
+        let interimChunk = "";
         const startIdx = typeof ev.resultIndex === "number" ? ev.resultIndex : 0;
         for (let i = startIdx; i < ev.results.length; i++) {
           const r = ev.results[i];
           const txt = r[0]?.transcript || "";
-          if (r.isFinal) finalText += txt;
-          else interimText += txt;
+          if (r.isFinal) finalChunk += ` ${txt}`;
+          else interimChunk += ` ${txt}`;
         }
-        if (interimText.trim()) {
-          this.onInterim?.(interimText.trim());
-        }
-        if (finalText.trim()) {
-          const committed = finalText.trim();
-          if (!this.continuousLoop) {
-            this.active = false;
-            try {
-              rec.stop();
-            } catch {
-              // ignore
-            }
-            this.rec = null;
+
+        const cleanFinal = finalChunk.replace(/\s+/g, " ").trim();
+        const cleanInterim = interimChunk.replace(/\s+/g, " ").trim();
+
+        if (this.continuousLoop) {
+          if (cleanInterim) {
+            this.onInterim?.(cleanInterim);
           }
-          this.onFinal?.(committed);
+          if (cleanFinal) {
+            this.onFinal?.(cleanFinal);
+          }
+          return;
+        }
+
+        // Manual dictation mode: accumulate across natural pauses, update live transcript, commit smoothly after pauseCommitMs
+        if (cleanFinal) {
+          this.manualSegments.push(cleanFinal);
+        }
+        this.manualLatestInterim = cleanInterim;
+        const fullLive = [...this.manualSegments, cleanInterim].filter(Boolean).join(" ").trim();
+        if (fullLive) {
+          this.onInterim?.(fullLive);
+          this.clearPauseCommitTimer();
+          this.pauseCommitTimer = setTimeout(() => {
+            this.flushManualAccumulated();
+          }, this.pauseCommitMs);
         }
       };
       rec.onerror = (ev) => {
         const err = String(ev?.error || "");
         this.lastError = err;
-        if (/not-allowed|service-not-allowed|audio-capture/i.test(err)) {
+        if (/network|aborted/i.test(err)) {
+          this.consecutiveNetErrors += 1;
+        }
+        if (getSpeechErrorTriggersFailover(err, this.consecutiveNetErrors)) {
           this.active = false;
           this.rec = null;
+          this.clearPauseCommitTimer();
           this.onFatalError?.(err);
-          return;
-        }
-        if (/network/i.test(err)) {
-          this.consecutiveNetErrors += 1;
-          if (this.consecutiveNetErrors >= 2) {
-            this.active = false;
-            this.rec = null;
-            this.onFatalError?.("network");
-          }
         }
       };
       rec.onend = () => {
         this.rec = null;
         if (
           this.active &&
-          this.continuousLoop &&
           !this.paused &&
-          this.consecutiveNetErrors < 2 &&
-          !/not-allowed|service-not-allowed|audio-capture/i.test(this.lastError)
+          !getSpeechErrorTriggersFailover(this.lastError, this.consecutiveNetErrors)
         ) {
-          this.scheduleRestart();
+          if (this.continuousLoop || this.pauseCommitTimer) {
+            // Keep accumulating during active manual dictation if Chrome ended early during a pause
+            this.scheduleRestart();
+          } else if (this.manualSegments.length === 0 && !this.manualLatestInterim && this.lastError) {
+            this.active = false;
+            this.onFatalError?.(this.lastError);
+          } else {
+            this.flushManualAccumulated();
+          }
         } else if (!this.continuousLoop) {
-          this.active = false;
+          if (this.manualSegments.length === 0 && !this.manualLatestInterim && this.lastError) {
+            this.active = false;
+            this.onFatalError?.(this.lastError);
+          } else {
+            this.flushManualAccumulated();
+          }
         }
       };
       this.rec = rec;
       rec.start();
     } catch {
       this.rec = null;
-      if (this.continuousLoop && this.active && !this.paused && this.consecutiveNetErrors < 2) {
-        this.scheduleRestart();
-      } else {
-        this.active = false;
-      }
+      this.active = false;
+      this.onFatalError?.("start_failed");
     }
+  }
+
+  getLatestTranscript(): string {
+    return [...this.manualSegments, this.manualLatestInterim]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   setPaused(paused: boolean) {
     const wasPaused = this.paused;
     this.paused = paused;
     if (paused) {
+      this.clearPauseCommitTimer();
       if (this.restartTimer) {
         clearTimeout(this.restartTimer);
         this.restartTimer = null;
@@ -540,6 +627,9 @@ export class BrowserSpeechFallback {
 
   stop() {
     this.active = false;
+    this.clearPauseCommitTimer();
+    this.manualSegments = [];
+    this.manualLatestInterim = "";
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -589,7 +679,7 @@ function pickSupportedRecorderMime(): string {
 }
 
 const TARGET_PCM_RATE = 16000;
-const PRE_ROLL_MAX_SAMPLES = 14400; // 900ms at 16kHz so first syllable is never clipped
+const PRE_ROLL_MAX_SAMPLES = 22400; // 1.4s at 16kHz so first words are never clipped
 
 export class ContinuousAudioEngine {
   private ctx: AudioContext | null = null;

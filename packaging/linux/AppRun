@@ -8,40 +8,46 @@ export JARVIS_DATA_DIR="${JARVIS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/
 
 mkdir -p "$JARVIS_DATA_DIR"
 cd "$JARVIS_APP_ROOT"
-echo "[JARVIS MARK LVI] Starting offline-first AI core on http://127.0.0.1:$PORT ..."
+echo "[JARVIS MARK LVI] Starting native Linux desktop core on 127.0.0.1:$PORT ..."
 
+SERVER_PID=""
 if command -v node >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/dist-server/server.mjs" ]; then
-  node "$JARVIS_APP_ROOT/dist-server/server.mjs" &
+  node "$JARVIS_APP_ROOT/dist-server/server.mjs" >/tmp/jarvis-server.log 2>&1 &
   SERVER_PID=$!
-elif command -v npx >/dev/null 2>&1; then
-  npx --yes tsx server.ts &
+elif command -v node >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/server.ts" ]; then
+  node server.ts >/tmp/jarvis-server.log 2>&1 &
   SERVER_PID=$!
-elif command -v node >/dev/null 2>&1; then
-  node server.ts &
-  SERVER_PID=$!
-else
-  echo "Error: Node.js runtime is required inside host PATH." >&2
-  exit 1
 fi
 
-trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+cleanup() {
+  if [ -n "$SERVER_PID" ]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 
-for _ in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:$PORT/api/config" >/dev/null 2>&1; then
+# Wait briefly for local engine socket without blocking the native UI for long
+for _ in $(seq 1 20); do
+  if command -v curl >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:$PORT/api/config" >/dev/null 2>&1; then
     break
   fi
-  sleep 0.25
+  sleep 0.15
 done
 
-if command -v python3 >/dev/null 2>&1 && python3 -c "import PySide6" >/dev/null 2>&1; then
-  python3 "$SELF_DIR/usr/share/jarvis/packaging/linux/native_window.py" "http://127.0.0.1:$PORT" "$@"
-elif command -v google-chrome >/dev/null 2>&1; then
-  google-chrome --app="http://127.0.0.1:$PORT" --window-size=1440,900
-elif command -v chromium >/dev/null 2>&1; then
-  chromium --app="http://127.0.0.1:$PORT" --window-size=1440,900
-elif command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "http://127.0.0.1:$PORT"
+NATIVE_BIN="$SELF_DIR/usr/bin/jarvis-desktop"
+if [ ! -x "$NATIVE_BIN" ] && command -v g++ >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" ]; then
+  mkdir -p "$SELF_DIR/usr/bin"
+  g++ -O2 -std=c++17 -static-libstdc++ -static-libgcc \
+    "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" \
+    -o "$NATIVE_BIN" -ldl -lpthread
+  chmod 0755 "$NATIVE_BIN"
+fi
+
+if [ -x "$NATIVE_BIN" ]; then
+  exec "$NATIVE_BIN" "$PORT" "$@"
+elif [ -n "$SERVER_PID" ]; then
   wait "$SERVER_PID"
 else
-  wait "$SERVER_PID"
+  echo "Error: Native binary could not execute." >&2
+  exit 1
 fi

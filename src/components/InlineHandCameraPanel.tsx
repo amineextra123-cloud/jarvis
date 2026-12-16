@@ -81,6 +81,10 @@ export function InlineHandCameraPanel({
   gestureLabelRef.current = gestureLabel;
   const lastCooldownRef = useRef<Record<string, number>>({});
   const virtualTemporalRef = useRef(new GestureTemporalEngine());
+  const trackerCleanupRef = useRef<(() => void) | null>(null);
+
+  const sourceModeRef = useRef(sourceMode);
+  sourceModeRef.current = sourceMode;
 
   useEffect(() => {
     setLocalInvertX(Boolean(config.vision.invert_x));
@@ -93,12 +97,12 @@ export function InlineHandCameraPanel({
     trackingModeRef.current = nextMode;
     if (trackerRef.current) {
       void trackerRef.current.setTrackingMode(nextMode).then((m) => {
-        if (sourceMode === "webcam") {
+        if (sourceModeRef.current === "webcam") {
           setEngineBadge(m === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
         }
       });
     }
-  }, [config.vision.tracking_mode, sourceMode]);
+  }, [config.vision.tracking_mode]);
 
   useEffect(() => {
     const mc = Math.max(1.6, config.vision.one_euro_min_cutoff ?? 1.6);
@@ -266,10 +270,26 @@ export function InlineHandCameraPanel({
           }
         }
 
+        let timerId = 0;
+        const onVisibilityChange = () => {
+          if (!document.hidden) {
+            tracker.resetForVisibilityResume();
+            lastEmitAt = 0;
+          }
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+
         const loop = () => {
           if (cancelled) return;
+          if (document.hidden) {
+            timerId = window.setTimeout(() => {
+              if (!cancelled) rafId = requestAnimationFrame(loop);
+            }, 180);
+            return;
+          }
           const v = videoRef.current;
           const c = canvasRef.current;
+          const t0 = performance.now();
           if (v && c && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) {
             const frame = tracker.processVideoFrame(
               v,
@@ -297,9 +317,22 @@ export function InlineHandCameraPanel({
               }
             }
           }
-          rafId = requestAnimationFrame(loop);
+          const elapsed = performance.now() - t0;
+          if (elapsed > 14) {
+            timerId = window.setTimeout(() => {
+              if (!cancelled) rafId = requestAnimationFrame(loop);
+            }, 0);
+          } else {
+            rafId = requestAnimationFrame(loop);
+          }
         };
         rafId = requestAnimationFrame(loop);
+
+        const prevCleanup = () => {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          window.clearTimeout(timerId);
+        };
+        trackerCleanupRef.current = prevCleanup;
       })
       .catch((err) => {
         if (!cancelled) {
@@ -313,6 +346,8 @@ export function InlineHandCameraPanel({
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      trackerCleanupRef.current?.();
+      trackerCleanupRef.current = null;
       stream?.getTracks().forEach((t) => t.stop());
       trackerRef.current = null;
       tracker.dispose();
@@ -369,7 +404,7 @@ export function InlineHandCameraPanel({
           ) : (
             <Hand className="w-3.5 h-3.5 shrink-0" />
           )}
-          {trackingMode === "full_body" ? "FULL BODY" : "HAND TRACKING"}
+          {trackingMode === "full_body" ? "FULL BODY" : "HAND & DUAL-HAND"}
         </span>
         <button
           type="button"
@@ -382,11 +417,11 @@ export function InlineHandCameraPanel({
         </button>
       </div>
 
-      {/* Mode Switcher: Hands vs Full Body */}
+      {/* Mode Switcher: Hand & Dual-Hand vs Full Body */}
       <div className="px-2 pt-2 flex items-center gap-1">
         {(
           [
-            { id: "hands", label: "Hands" },
+            { id: "hands", label: "Hand & Dual-Hand" },
             { id: "full_body", label: "Full Body" },
           ] as Array<{ id: VisionTrackingMode; label: string }>
         ).map((m) => (

@@ -25,13 +25,23 @@ if [ -x "$ROOT_DIR/node_modules/.bin/esbuild" ]; then
       --format=esm \
       --target=node22 \
       --external:vite \
-      --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" \
+      --banner:js="import { createRequire as __jarvisCreateRequire } from 'node:module'; const require = globalThis.require ?? __jarvisCreateRequire(import.meta.url);" \
       --outfile=dist-server/server.mjs
   )
 fi
 
 rm -rf "$APP_DIR" "$SQUASH_TMP"
-mkdir -p "$APP_DIR/usr/share/jarvis" "$APP_DIR/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "$APP_DIR/usr/bin" "$APP_DIR/usr/share/jarvis" "$APP_DIR/usr/share/icons/hicolor/256x256/apps"
+
+if command -v g++ >/dev/null 2>&1 && [ -f "$ROOT_DIR/packaging/linux/native_desktop.cpp" ]; then
+  g++ -O2 -std=c++17 -static-libstdc++ -static-libgcc \
+    "$ROOT_DIR/packaging/linux/native_desktop.cpp" \
+    -o "$APP_DIR/usr/bin/jarvis-desktop" -ldl -lpthread
+  if command -v strip >/dev/null 2>&1; then
+    strip --strip-unneeded "$APP_DIR/usr/bin/jarvis-desktop" || true
+  fi
+  chmod 0755 "$APP_DIR/usr/bin/jarvis-desktop"
+fi
 
 cp "$ROOT_DIR/packaging/linux/AppRun" "$APP_DIR/AppRun"
 chmod 0755 "$APP_DIR/AppRun"
@@ -54,15 +64,24 @@ tar -C "$ROOT_DIR" \
   --exclude='packaging/android/keystore' \
   --exclude='public/jarvis-source-code.zip' \
   --exclude='dist/jarvis-source-code.zip' \
+  --exclude='public/wasm' \
+  --exclude='public/models' \
+  --exclude='public/assets' \
   --exclude='.jarvis-data' \
   --exclude='.playwright-cli' \
   --exclude='packaging/linux/runtime-x86_64' \
   -cf - . | tar -C "$APP_DIR/usr/share/jarvis" -xf -
 
-# Bundle MediaPipe WASM files into public/wasm/mediapipe for 100% offline hand tracking
-if [ -d "$ROOT_DIR/node_modules/@mediapipe/tasks-vision/wasm" ]; then
-  mkdir -p "$APP_DIR/usr/share/jarvis/public/wasm/mediapipe"
-  cp -r "$ROOT_DIR/node_modules/@mediapipe/tasks-vision/wasm/"* "$APP_DIR/usr/share/jarvis/public/wasm/mediapipe/"
+# Symlink public/wasm, public/models, and public/assets -> ../dist/* so zero duplicate payload exists
+mkdir -p "$APP_DIR/usr/share/jarvis/public"
+if [ -d "$APP_DIR/usr/share/jarvis/dist/wasm" ]; then
+  ln -sfn "../dist/wasm" "$APP_DIR/usr/share/jarvis/public/wasm"
+fi
+if [ -d "$APP_DIR/usr/share/jarvis/dist/models" ]; then
+  ln -sfn "../dist/models" "$APP_DIR/usr/share/jarvis/public/models"
+fi
+if [ -d "$APP_DIR/usr/share/jarvis/dist/assets" ]; then
+  ln -sfn "../dist/assets" "$APP_DIR/usr/share/jarvis/public/assets"
 fi
 
 if [ -f "$RUNTIME_BIN" ] && command -v mksquashfs >/dev/null 2>&1; then
@@ -72,10 +91,26 @@ if [ -f "$RUNTIME_BIN" ] && command -v mksquashfs >/dev/null 2>&1; then
   rm -f "$SQUASH_TMP"
 elif command -v appimagetool >/dev/null 2>&1; then
   ARCH=x86_64 appimagetool "$APP_DIR" "$OUT_APPIMAGE"
+elif command -v xz >/dev/null 2>&1; then
+  TAR_TMP="$ROOT_DIR/dist-linux/jarvis.appdir.tar.xz"
+  XZ_OPT="-6" tar -C "$ROOT_DIR/dist-linux" -cJf "$TAR_TMP" JARVIS.AppDir
+  cat > "$OUT_APPIMAGE" <<'SFX_EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+EXTRACT_DIR="${TMPDIR:-/tmp}/jarvis-appimage-$$"
+mkdir -p "$EXTRACT_DIR"
+trap 'rm -rf "$EXTRACT_DIR"' EXIT
+ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
+tail -n +"$ARCHIVE_LINE" "$0" | tar -xJ -C "$EXTRACT_DIR"
+exec "$EXTRACT_DIR/JARVIS.AppDir/AppRun" "$@"
+__ARCHIVE_BELOW__
+SFX_EOF
+  cat "$TAR_TMP" >> "$OUT_APPIMAGE"
+  rm -f "$TAR_TMP"
 else
-  # Pure-POSIX self-extracting runnable AppDir bundle fallback when squashfs-tools is unavailable
+  # Pure-POSIX self-extracting runnable AppDir bundle fallback when squashfs-tools/xz unavailable
   TAR_TMP="$ROOT_DIR/dist-linux/jarvis.appdir.tar.gz"
-  tar -C "$ROOT_DIR/dist-linux" -czf "$TAR_TMP" JARVIS.AppDir
+  GZIP=-9 tar -C "$ROOT_DIR/dist-linux" -czf "$TAR_TMP" JARVIS.AppDir
   cat > "$OUT_APPIMAGE" <<'SFX_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
