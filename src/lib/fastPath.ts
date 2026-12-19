@@ -360,6 +360,95 @@ export function matchFastPath(prompt: string): FastPathMatch | null {
     };
   }
 
+  // Toggle user speaking waves (without disabling the sphere or JARVIS's own speaking waves)
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|hide|stop|mute|remove|deactivate)\s+(?:the\s+|my\s+)?(?:(?:user|mic|microphone|input|talking|speaking|voice)\s+)?(?:voice\s+)?waves?(?:\s+(?:when\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|while\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|for\s+my\s+voice|for\s+me))?[!?.]*$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "disable_user_voice_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { user_voice_waves_enabled: false },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|show|restore|start|unmute|activate)\s+(?:the\s+|my\s+)?(?:(?:user|mic|microphone|input|talking|speaking|voice)\s+)?(?:voice\s+)?waves?(?:\s+(?:when\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|while\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|for\s+my\s+voice|for\s+me))?[!?.]*$/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "enable_user_voice_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { user_voice_waves_enabled: true },
+      summary_template: "{result}",
+    };
+  }
+
+  // Toggle or replace the protruding outer lines/net/spikes on the classic orb when speaking
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:replace|switch|change|set|swap)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky)\s+)?(?:lines?|nets?|spikes?|wireframe|mesh(?:\s+overlay)?|overlay)(?:\s+(?:around|on|over|from)\s+(?:the\s+)?(?:orb|sphere))?(?:\s+when\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?\s+(?:with|to|for)\s+(?:smooth\s+)?(?:wave\s*rings?|waves?)[!?.]*$/i.test(
+      text
+    ) ||
+    /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?waves?[!?.]*$/i.test(text)
+  ) {
+    return {
+      intent: "orb_speech_effect_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "waves" },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|hide|stop|remove|deactivate)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky|speaking)\s+)?(?:lines?|nets?|spikes?|crystal\s+core|wireframe\s+overlay)(?:\s+(?:around|on|over|from|getting\s+out\s+(?:of|from))\s+(?:the\s+)?(?:orb|sphere))?(?:\s+(?:when|while)\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?[!?.]*$/i.test(
+      text
+    ) ||
+    /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?off[!?.]*$/i.test(text)
+  ) {
+    return {
+      intent: "orb_speech_effect_off",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "off" },
+      summary_template: "{result}",
+    };
+  }
+
+  if (
+    /^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|show|restore|activate)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky|speaking)\s+)?(?:lines?|nets?|spikes?|crystal\s+core|wireframe\s+overlay)(?:\s+(?:around|on|over|from)\s+(?:the\s+)?(?:orb|sphere))?(?:\s+(?:when|while)\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?[!?.]*$/i.test(
+      text
+    ) ||
+    /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?(?:spikes?|net|lines?)[!?.]*$/i.test(text)
+  ) {
+    return {
+      intent: "orb_speech_effect_spikes",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "spikes" },
+      summary_template: "{result}",
+    };
+  }
+
+  // Configure voice message send delay (silence wait before auto-sending, 0 to 5 seconds)
+  const delayMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?(?:set|change|make|adjust|configure)\s+(?:the\s+)?(?:message\s+send\s+(?:delay|speed|wait|time)|send\s+(?:delay|speed|wait|time)|silence\s+(?:wait|delay|duration|timeout)|pause\s+(?:wait|delay|before\s+sending))\s+(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)?[!?.]*$/i
+  ) || text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?wait\s+(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\s+(?:before\s+sending(?:\s+(?:the|my)\s+message)?|after\s+i\s+stop\s+talking)[!?.]*$/i
+  );
+  if (delayMatch) {
+    const rawSec = Number(delayMatch[1]);
+    if (Number.isFinite(rawSec)) {
+      const clampedSec = Math.max(0, Math.min(5, Math.round(rawSec * 2) / 2));
+      return {
+        intent: "set_message_send_delay",
+        tool_name: "update_jarvis_settings",
+        arguments: { message_send_delay_seconds: clampedSec },
+        summary_template: "{result}",
+      };
+    }
+  }
+
   if (
     /^(?:jarvis\s+)?(?:please\s+)?(?:switch\s+to|enable|activate)\s+(?:full[\s-]*body(?:\s+motion)?(?:\s+tracking)?|pose\s+tracking)$/i.test(
       text

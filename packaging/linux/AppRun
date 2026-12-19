@@ -35,12 +35,17 @@ for _ in $(seq 1 20); do
 done
 
 NATIVE_BIN="$SELF_DIR/usr/bin/jarvis-desktop"
-if [ ! -x "$NATIVE_BIN" ] && command -v g++ >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" ]; then
-  mkdir -p "$SELF_DIR/usr/bin"
-  g++ -O2 -std=c++17 -static-libstdc++ -static-libgcc \
-    "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" \
-    -o "$NATIVE_BIN" -ldl -lpthread
-  chmod 0755 "$NATIVE_BIN"
+FALLBACK_BIN="$JARVIS_DATA_DIR/jarvis-desktop"
+if [ ! -x "$NATIVE_BIN" ]; then
+  if [ ! -x "$FALLBACK_BIN" ] && command -v g++ >/dev/null 2>&1 && [ -f "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" ]; then
+    g++ -O2 -std=c++17 -static-libstdc++ -static-libgcc \
+      "$JARVIS_APP_ROOT/packaging/linux/native_desktop.cpp" \
+      -o "$FALLBACK_BIN" -ldl -lpthread
+    chmod 0755 "$FALLBACK_BIN"
+  fi
+  if [ -x "$FALLBACK_BIN" ]; then
+    NATIVE_BIN="$FALLBACK_BIN"
+  fi
 fi
 
 if [ -x "$NATIVE_BIN" ]; then

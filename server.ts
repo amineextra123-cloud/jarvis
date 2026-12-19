@@ -27,6 +27,7 @@ import { McpManager } from "./server/mcp.ts";
 import {
   MODELS_3D_DIR,
   clearStudioScene,
+  convertBlendToGlbIfAvailable,
   deleteStudioAssetFile,
   generateBlenderAssetOnDisk,
   getStudioScene,
@@ -35,6 +36,7 @@ import {
   resolveSafeConnectedFolder,
   saveClientConnectedFolderManifest,
   saveStudioScene,
+  saveUploaded3DAsset,
   scanConnectedFolder,
 } from "./server/models3d.ts";
 import {
@@ -72,9 +74,12 @@ import {
   getMapCacheStats,
   getOrRenderMapTile,
   precacheSatelliteArea,
+  reverseOfflineGazetteer,
   sanitizeMapStyle,
   saveCachedGeocodeReverse,
   saveCachedGeocodeSearch,
+  searchOfflineGazetteer,
+  tileBufferToBmp32,
   type OfflinePlaceRecord,
 } from "./server/offlineMap.ts";
 import { installDroppedPlugin, type DroppedPluginFile } from "./server/plugins.ts";
@@ -1708,6 +1713,64 @@ async function startServer() {
     res.json(out);
   });
 
+  app.post(
+    "/api/models3d/upload",
+    express.raw({ type: "application/octet-stream", limit: "50mb" }),
+    async (req, res) => {
+      try {
+        let filename = "";
+        let buffer: Buffer | null = null;
+        if (Buffer.isBuffer(req.body)) {
+          filename = String(req.headers["x-filename"] || req.query.name || "model.glb");
+          buffer = req.body;
+        } else if (req.body && typeof req.body === "object" && typeof req.body.dataBase64 === "string") {
+          filename = String(req.body.name || "model.glb");
+          const clean = String(req.body.dataBase64).replace(/^data:[^;]+;base64,/, "");
+          buffer = Buffer.from(clean, "base64");
+        }
+        if (!buffer || !filename) {
+          res.status(400).json({ error: "Provide raw binary body with x-filename header or JSON { name, dataBase64 }." });
+          return;
+        }
+        const saved = await saveUploaded3DAsset(filename, buffer);
+        res.json(saved);
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  );
+
+  app.post("/api/models3d/convert-blend", async (req, res) => {
+    const cfg = storage.getConfig();
+    const rel = String(req.body?.rel || "");
+    if (!rel) {
+      res.status(400).json({ error: "rel path required" });
+      return;
+    }
+    try {
+      let full: string;
+      if (rel.startsWith(".jarvis-data/models3d/")) {
+        full = resolveSafeConnectedFile(MODELS_3D_DIR, rel.replace(".jarvis-data/models3d/", ""));
+      } else {
+        const root = resolveSafeConnectedFolder(cfg.ui.connected_folder);
+        full = resolveSafeConnectedFile(root, rel);
+      }
+      const fd = fs.openSync(full, "r");
+      const size = fs.statSync(full).size;
+      const buf = Buffer.alloc(Math.min(size, 524288));
+      fs.readSync(fd, buf, 0, buf.length, 0);
+      fs.closeSync(fd);
+      const blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buf));
+      const conv = await convertBlendToGlbIfAvailable(full);
+      res.json({
+        blend_info: blendInfo,
+        ...conv,
+      });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   // OS Assistant Suite: Live App Watcher, Notifications Auto-Responder, Multi-Platform Social Responder, Deps, Games & Google Translate
   app.get("/api/health", (_req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2628,7 +2691,7 @@ async function startServer() {
 
   // Save or update Cloud API key at runtime (encrypted on disk)
   app.post("/api/config/api-key", (req, res) => {
-    const rawKey = String(req.body?.apiKey || "").trim();
+    const rawKey = String(req.body?.apiKey ?? req.body?.api_key ?? "").trim();
     if (!isValidGeminiApiKey(rawKey)) {
       res.status(400).json({
         error: "Invalid API key format. Provide a valid Gemini API key (at least 24 characters).",
@@ -3160,27 +3223,7 @@ async function startServer() {
     }
   });
 
-  // Global Map / God's Eye Geocoding & Reverse Geocoding (Nominatim + resilient offline fallback)
-  const OFFLINE_GEO_GAZETTEER: Array<{ name: string; lat: number; lon: number; region: string; tier: "continent" | "country" | "city" | "village" }> = [
-    { name: "Casablanca", lat: 33.5731, lon: -7.5898, region: "Morocco", tier: "city" },
-    { name: "Rabat", lat: 34.0209, lon: -6.8416, region: "Morocco", tier: "city" },
-    { name: "Marrakesh", lat: 31.6295, lon: -7.9811, region: "Morocco", tier: "city" },
-    { name: "Chefchaouen", lat: 35.1688, lon: -5.2636, region: "Rif Mountains, Morocco", tier: "village" },
-    { name: "Tangier", lat: 35.7595, lon: -5.834, region: "Morocco", tier: "city" },
-    { name: "Fes", lat: 34.0181, lon: -5.0078, region: "Morocco", tier: "city" },
-    { name: "Morocco", lat: 31.8, lon: -6.5, region: "North Africa", tier: "country" },
-    { name: "Paris", lat: 48.8566, lon: 2.3522, region: "France", tier: "city" },
-    { name: "London", lat: 51.5072, lon: -0.1276, region: "United Kingdom", tier: "city" },
-    { name: "Madrid", lat: 40.4168, lon: -3.7038, region: "Spain", tier: "city" },
-    { name: "Tokyo", lat: 35.6762, lon: 139.6503, region: "Japan", tier: "city" },
-    { name: "New York", lat: 40.7128, lon: -74.006, region: "United States", tier: "city" },
-    { name: "Dubai", lat: 25.2048, lon: 55.2708, region: "UAE", tier: "city" },
-    { name: "Cairo", lat: 30.0444, lon: 31.2357, region: "Egypt", tier: "city" },
-    { name: "Zermatt", lat: 46.0207, lon: 7.7491, region: "Swiss Alps", tier: "village" },
-    { name: "Hallstatt", lat: 47.5622, lon: 13.6493, region: "Austria", tier: "village" },
-    { name: "Ouarzazate", lat: 30.9189, lon: -6.8934, region: "Morocco", tier: "village" },
-    { name: "Essaouira", lat: 31.5085, lon: -9.7595, region: "Morocco", tier: "village" },
-  ];
+  // Global Map / God's Eye Geocoding & Reverse Geocoding (Nominatim + full 34k offline world gazetteer)
 
   // Offline Cached Satellite / Tactical Map Tiles & Precache API
   app.get("/api/map/tile/:style/:z/:x/:y", async (req, res) => {
@@ -3207,6 +3250,39 @@ async function startServer() {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("X-Jarvis-Map-Source", tile.source);
       res.send(tile.buffer);
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  app.get("/api/map/tile-bmp/:style/:z/:x/:y", async (req, res) => {
+    const style = sanitizeMapStyle(String(req.params.style || "satellite"));
+    const z = Number.parseInt(String(req.params.z || "0"), 10);
+    const x = Number.parseInt(String(req.params.x || "0"), 10);
+    const y = Number.parseInt(String(req.params.y || "0").replace(/\.\w+$/, ""), 10);
+    if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y) || z < 0 || z > 18) {
+      res.status(400).json({ error: "Invalid tile coordinates." });
+      return;
+    }
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const tile = await getOrRenderMapTile({
+        style,
+        z,
+        x,
+        y,
+        allowOnlineFetch: allowOnline,
+      });
+      const bmp = tileBufferToBmp32(tile.buffer);
+      if (!bmp) {
+        res.status(422).json({ error: "Failed to decode tile image to BGRA BMP." });
+        return;
+      }
+      res.setHeader("Content-Type", "image/bmp");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Jarvis-Map-Source", tile.source);
+      res.send(bmp);
     } catch (err) {
       res.status(500).json({ error: String(err) });
     }
@@ -3319,18 +3395,10 @@ async function startServer() {
         }
       }
       if (placeName === parsedCoords.label) {
-        let nearest = OFFLINE_GEO_GAZETTEER[0];
-        let bestDist = Infinity;
-        for (const p of OFFLINE_GEO_GAZETTEER) {
-          const d = Math.hypot(p.lat - parsedCoords.lat, p.lon - parsedCoords.lon);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = p;
-          }
-        }
-        if (bestDist < 4.5) {
-          placeName = `Near ${nearest.name} (${parsedCoords.label})`;
-          region = nearest.region;
+        const rev = reverseOfflineGazetteer(parsedCoords.lat, parsedCoords.lon);
+        if (rev.distDeg < 4.5) {
+          placeName = `${rev.place.name} (${parsedCoords.label})`;
+          region = rev.place.region;
         }
       }
       res.json({
@@ -3420,19 +3488,8 @@ async function startServer() {
       return;
     }
 
-    const ql = q.toLowerCase();
-    const offline = OFFLINE_GEO_GAZETTEER.filter(
-      (p) => p.name.toLowerCase().includes(ql) || p.region.toLowerCase().includes(ql)
-    ).map((p, idx) => ({
-      id: `off-${idx}-${p.name.toLowerCase().replace(/\s+/g, "-")}`,
-      name: p.name,
-      displayName: `${p.name}, ${p.region}`,
-      lat: p.lat,
-      lon: p.lon,
-      region: p.region,
-      tier: p.tier,
-    }));
-    res.json({ results: offline, source: "offline" });
+    const offline = searchOfflineGazetteer(q, 8);
+    res.json({ results: offline, source: "offline_gazetteer" });
   });
 
   app.get("/api/geocode/reverse", async (req, res) => {
@@ -3496,40 +3553,56 @@ async function startServer() {
       return;
     }
 
-    let best = OFFLINE_GEO_GAZETTEER[0];
-    let bestDist = Infinity;
-    for (const p of OFFLINE_GEO_GAZETTEER) {
-      const d = Math.hypot(p.lat - lat, p.lon - lon);
-      if (d < bestDist) {
-        bestDist = d;
-        best = p;
-      }
-    }
-    const label =
-      bestDist < 4.5
-        ? `Near ${best.name}`
-        : `Coordinates ${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+    const rev = reverseOfflineGazetteer(lat, lon);
     res.json({
-      place: {
-        id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-        name: label,
-        displayName: `${label} (${best.region})`,
-        lat,
-        lon,
-        region: bestDist < 8 ? best.region : "Earth Sector",
-        tier: bestDist < 2.5 ? best.tier : "city",
-      },
-      source: "offline",
+      place: rev.place,
+      source: "offline_gazetteer",
     });
   });
 
   // Vite middleware for dev, static serving for production (with standalone /website HTTPS page)
   if (process.env.NODE_ENV !== "production") {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = "true";
+    }
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: "spa",
     });
+
+    if (process.env.DISABLE_HMR === "true") {
+      let cachedNoHmrClient: string | null = null;
+      app.get("/@vite/client", async (_req, res, next) => {
+        try {
+          if (!cachedNoHmrClient) {
+            const transformed = await vite.transformRequest("/@vite/client");
+            if (transformed?.code) {
+              cachedNoHmrClient = transformed.code
+                .replace(
+                  /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                  "/* HMR disabled: WebSocket connect suppressed */"
+                )
+                .replace(
+                  /setupForwardConsoleHandler\(transport,\s*forwardConsole\);?/g,
+                  "/* HMR disabled: console forwarding suppressed */"
+                );
+            }
+          }
+          if (cachedNoHmrClient) {
+            res
+              .status(200)
+              .setHeader("Content-Type", "application/javascript; charset=utf-8")
+              .setHeader("Cache-Control", "no-store")
+              .end(cachedNoHmrClient);
+            return;
+          }
+          next();
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
 
     app.get(["/website", "/website/", "/website.html"], async (req, res, next) => {
       try {

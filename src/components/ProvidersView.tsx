@@ -229,7 +229,7 @@ export function ProvidersView({
       const resp = await fetch("/api/config/api-key", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: trimmed }),
+        body: JSON.stringify({ apiKey: trimmed }),
       });
       const data = (await resp.json()) as { saved?: boolean; error?: string };
       if (!resp.ok || !data.saved) {

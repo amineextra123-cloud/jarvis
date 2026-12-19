@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Command,
+  Home,
   Maximize2,
   Mic,
   MicOff,
@@ -267,7 +268,7 @@ export default function App() {
         autoGain: v.auto_gain !== false,
         highpassHz: v.highpass_hz ?? 80,
         noiseGateThreshold: v.noise_gate_threshold ?? 0.01,
-        silenceDurationMs: v.silence_duration_ms ?? 900,
+        silenceDurationMs: v.silence_duration_ms ?? 2000,
         inputDeviceId: v.input_device_id || "",
       });
     }
@@ -278,9 +279,10 @@ export default function App() {
       autoGain: v.auto_gain !== false,
       highpassHz: v.highpass_hz ?? 80,
       noiseGateThreshold: v.noise_gate_threshold ?? 0.01,
-      silenceDurationMs: v.silence_duration_ms ?? 900,
+      silenceDurationMs: v.silence_duration_ms ?? 2000,
       inputDeviceId: v.input_device_id || "",
     });
+    speechFallbackRef.current?.setPauseCommitMs(v.silence_duration_ms ?? 2000);
 
     const theme = getHudTheme(config.ui.theme_id);
     const rootStyle = document.documentElement.style;
@@ -391,6 +393,7 @@ export default function App() {
               speech.start({
                 lang: config?.ui.language || "en",
                 continuousLoop: !clip.manual,
+                pauseCommitMs: config?.voice.silence_duration_ms ?? 2000,
                 onInterim: (txt) => setLiveTranscript(txt),
                 onFinal: (txt) => commitVoiceRef.current(txt),
               });
@@ -532,6 +535,7 @@ export default function App() {
       const ok = speech.start({
         lang: config.ui.language || "en",
         continuousLoop: true,
+        pauseCommitMs: config.voice.silence_duration_ms ?? 2000,
         onInterim: (txt) => {
           if (!speakingTtsRef.current && !isStreamingRef.current && !isDictatingRef.current) {
             setLiveTranscript(txt);
@@ -671,7 +675,7 @@ export default function App() {
       speechStarted = speechFallback.start({
         lang: config?.ui.language || "en",
         continuousLoop: false,
-        pauseCommitMs: 1550,
+        pauseCommitMs: config?.voice.silence_duration_ms ?? 2000,
         onInterim: (txt) => {
           if (!manualDictationCommittedRef.current) {
             manualInterimTranscriptRef.current = txt;
@@ -883,6 +887,36 @@ export default function App() {
     setSelectedPartId(null);
     setPartOverrides({});
   };
+
+  const handleProjectImportedBlueprint = useCallback((nextBp: HologramBlueprint) => {
+    setBlueprint(nextBp);
+    setPartOverrides({});
+    setSelectedPartId(nextBp.parts[0]?.id ?? null);
+    setExplodeFactor(0);
+    setSettingsOpen(false);
+    setStudio3dOpen(false);
+    setPaletteOpen(false);
+    setHologramMode("project");
+    // Persist only non-blob URLs so reloading keeps server-saved imported 3D assets
+    if (!nextBp.importedModel?.url?.startsWith("blob:")) {
+      void fetch("/api/hologram", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blueprint: nextBp }),
+      }).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const onProject = (evt: Event) => {
+      const bp = (evt as CustomEvent<HologramBlueprint>).detail;
+      if (bp && bp.id) {
+        handleProjectImportedBlueprint(bp);
+      }
+    };
+    window.addEventListener("jarvis-project-hologram", onProject);
+    return () => window.removeEventListener("jarvis-project-hologram", onProject);
+  }, [handleProjectImportedBlueprint]);
 
   const handleUpdateBlueprintPart = (
     partId: string,
@@ -1473,6 +1507,29 @@ export default function App() {
               {micMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
             </button>
           )}
+
+          <button
+            type="button"
+            data-testid="go-home-orb-btn"
+            onClick={() => {
+              setSettingsOpen(false);
+              setStudio3dOpen(false);
+              setPaletteOpen(false);
+              setHologramMode("core");
+            }}
+            aria-label="Return to Home Core Orb"
+            title="Home — Core Orb"
+            className={`${
+              deviceEdition === "phone" ? "min-h-[44px] min-w-[44px]" : "w-8 h-8"
+            } rounded-lg border flex items-center justify-center transition-colors hover:bg-white/5`}
+            style={{
+              borderColor: hologramMode === "core" && !settingsOpen ? theme.borderStrong : theme.border,
+              backgroundColor: hologramMode === "core" && !settingsOpen ? theme.accentSoft : "transparent",
+              color: theme.accent,
+            }}
+          >
+            <Home className={deviceEdition === "phone" ? "w-4 h-4" : "w-3.5 h-3.5"} />
+          </button>
 
           <button
             type="button"

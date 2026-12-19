@@ -236,7 +236,7 @@ import {
   inferQuantFromName,
   inferTaskFromModel,
 } from "./hardwareFit.ts";
-import { generateBlenderPythonScript, parseBlendHeaderAndBlocks } from "./blendParser.ts";
+import { generateBlenderPythonScript, parseBlendHeaderAndBlocks, parseBlendScene } from "./blendParser.ts";
 import { getUiLocale, offlineTranslateFallback } from "./i18n.ts";
 import { resolveSafeConnectedFile, resolveSafeConnectedFolder } from "../../server/models3d.ts";
 
@@ -960,16 +960,20 @@ test("parseGithubRepoRef parses owner/repo, full HTTPS URLs, blob/tree paths, an
 });
 
 test("VAD thresholds and ContinuousAudioEngine silence duration prevent single-word truncation", () => {
-  assert.ok(DEFAULT_CONFIG.voice.silence_duration_ms >= 850);
+  assert.equal(DEFAULT_CONFIG.voice.silence_duration_ms, 2000);
   const thresholds = computeVadThresholds(0.01, 0.003);
   assert.ok(thresholds.startThreshold > thresholds.holdThreshold);
 
   const engine = new ContinuousAudioEngine();
-  assert.equal(engine.getSilenceDurationMs(), 900);
-  engine.updateSettings({ silenceDurationMs: 200 });
-  assert.ok(engine.getSilenceDurationMs() >= 450);
-  engine.updateSettings({ silenceDurationMs: 900 });
-  assert.equal(engine.getSilenceDurationMs(), 900);
+  assert.equal(engine.getSilenceDurationMs(), 2000);
+  engine.updateSettings({ silenceDurationMs: 0 });
+  assert.equal(engine.getSilenceDurationMs(), 0);
+  engine.updateSettings({ silenceDurationMs: 3000 });
+  assert.equal(engine.getSilenceDurationMs(), 3000);
+  engine.updateSettings({ silenceDurationMs: 9000 });
+  assert.equal(engine.getSilenceDurationMs(), 5000);
+  engine.updateSettings({ silenceDurationMs: -250 });
+  assert.equal(engine.getSilenceDurationMs(), 0);
 });
 
 import { feature, mesh } from "topojson-client";
@@ -1403,6 +1407,7 @@ import {
   assignDualHandTracks,
   computeAdaptiveInferenceIntervalMs,
   createInitialDualHandState,
+  selectAdaptiveDetectionSize,
 } from "./handTracking.ts";
 
 test("isValidUpstreamTileBuffer rejects Carto API key watermark PNGs and invalid payloads while accepting real tiles", () => {
@@ -1458,10 +1463,19 @@ test("assignDualHandTracks preserves hand identity without swapping and keeps cl
 });
 
 test("computeAdaptiveInferenceIntervalMs paces heavy inference frames cleanly within interactive limits", () => {
-  assert.equal(computeAdaptiveInferenceIntervalMs(5, "hands"), 28);
-  assert.equal(computeAdaptiveInferenceIntervalMs(10, "full_body"), 38);
-  assert.equal(computeAdaptiveInferenceIntervalMs(50, "hands"), 73);
-  assert.equal(computeAdaptiveInferenceIntervalMs(180, "full_body"), 140);
+  assert.equal(computeAdaptiveInferenceIntervalMs(5, "hands"), 16);
+  assert.equal(computeAdaptiveInferenceIntervalMs(10, "full_body"), 24);
+  assert.equal(computeAdaptiveInferenceIntervalMs(50, "hands"), 57);
+  assert.equal(computeAdaptiveInferenceIntervalMs(180, "full_body"), 110);
+});
+
+test("selectAdaptiveDetectionSize boosts detail on fast frames and drops resolution under heavy load", () => {
+  assert.equal(selectAdaptiveDetectionSize(384, 15, "hands"), 448);
+  assert.equal(selectAdaptiveDetectionSize(480, 12, "hands"), 480);
+  assert.equal(selectAdaptiveDetectionSize(448, 70, "hands"), 384);
+  assert.equal(selectAdaptiveDetectionSize(320, 85, "hands"), 320);
+  assert.equal(selectAdaptiveDetectionSize(320, 18, "full_body"), 384);
+  assert.equal(selectAdaptiveDetectionSize(320, 70, "full_body"), 256);
 });
 
 import { classifyMediaPipeStderr } from "./consoleFilter.ts";
@@ -1562,9 +1576,9 @@ test("stabilizeHandLandmarks preserves extended finger span even when palm tilts
   assert.ok(Math.hypot(res[8].x - res[5].x, res[8].y - res[5].y) > 0.14);
 });
 
-test("shouldRunVideoInference infers cleanly even if video.currentTime stalls on live streams", () => {
-  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 950), true);
-  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 985), false);
+test("shouldRunVideoInference skips duplicate video frames unless stream clock stalls past fallback timeout", () => {
+  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 800), true);
+  assert.equal(shouldRunVideoInference(0, 0, 1000, 900, 940), false);
   assert.equal(shouldRunVideoInference(1.04, 1.0, 1000, 900, 995), true);
   assert.equal(shouldRunVideoInference(1.04, 1.0, 900, 1000, 800), false);
 });
@@ -1585,10 +1599,613 @@ test("Linux AppImage packaging uses native C++ X11/Cairo ELF binary with zero We
 
   assert.match(appRun, /jarvis-desktop/);
   assert.doesNotMatch(appRun, /PySide6|QtWebEngine|WebKit|xdg-open|google-chrome|chromium/i);
+  assert.doesNotMatch(appRun, /mkdir -p "\$SELF_DIR\/usr\/bin"/);
+  assert.match(appRun, /\$JARVIS_DATA_DIR\/jarvis-desktop/);
   assert.match(buildSh, /native_desktop\.cpp/);
+  assert.match(buildSh, /dist-server\/server\.mjs/);
+  assert.match(buildSh, /bundled-map-cache/);
   assert.match(nativeCpp, /libX11\.so\.6/);
   assert.match(nativeCpp, /libcairo\.so\.2/);
+  assert.match(nativeCpp, /ChunkedStreamDecoder/);
+  assert.match(nativeCpp, /\/api\/geocode\/search\?q=/);
+  assert.match(nativeCpp, /\/api\/map\/tile-bmp\//);
+  assert.doesNotMatch(nativeCpp, /std::thread\s*\(\s*\[\s*&\s*\]/);
 });
+
+import {
+  reverseOfflineGazetteer,
+  searchOfflineGazetteer,
+  tileBufferToBmp32,
+} from "../../server/offlineMap.ts";
+
+test("offline world gazetteer finds small global cities, reverse geocodes, and decodes PNG tiles to 32-bit BGRA BMP", async () => {
+  const chef = searchOfflineGazetteer("Chefchaouen", 3);
+  assert.ok(chef.length >= 1);
+  assert.match(chef[0].name, /Chefchaouen/i);
+  assert.ok(Math.abs(chef[0].lat - 35.17) < 0.2);
+
+  const tokyo = searchOfflineGazetteer("Tokyo", 3);
+  assert.ok(tokyo.length >= 1);
+  assert.match(tokyo[0].name, /Tokyo/i);
+
+  const rev = reverseOfflineGazetteer(35.6762, 139.6503);
+  assert.ok((rev.place.displayName || rev.place.name).length > 0);
+  assert.ok(rev.distDeg < 1);
+
+  const pngTile = synthesizeOfflineMapTilePng("satellite", 2, 1, 1);
+  const bmp = tileBufferToBmp32(pngTile);
+  assert.ok(bmp);
+  assert.equal(bmp.subarray(0, 2).toString("ascii"), "BM");
+  assert.equal(bmp.readInt32LE(18), 256);
+  assert.equal(bmp.readInt32LE(22), -256);
+  assert.equal(bmp.readUInt16LE(28), 32);
+  assert.equal(bmp.length, 54 + 256 * 256 * 4);
+
+  const offlineCfg: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  offlineCfg.providers.simulate_offline = true;
+  offlineCfg.providers.routing_mode = "offline_only";
+  const executor = new ToolExecutor({ getConfig: () => offlineCfg } as unknown as JarvisStorage);
+  const routeRes = await executor.execute(
+    "geocode_and_route",
+    { query: "Casablanca", destination: "Tokyo" },
+    { confirmed: true }
+  );
+  assert.equal(routeRes.status, "ok");
+  assert.ok(routeRes.data.source === "offline_gazetteer" || routeRes.data.source === "disk_cache");
+  const route = routeRes.data.route as { distance_km: number; mode: string };
+  assert.equal(route.mode, "offline_geodesic");
+  assert.ok(route.distance_km > 9000);
+});
+
+test("Gemini API key payload aligns client/server and local AI loop emits studio & social SSE events", () => {
+  const root = process.cwd();
+  const providersView = fs.readFileSync(path.join(root, "src/components/ProvidersView.tsx"), "utf8");
+  const serverTs = fs.readFileSync(path.join(root, "server.ts"), "utf8");
+  const aiTs = fs.readFileSync(path.join(root, "server/ai.ts"), "utf8");
+
+  assert.match(providersView, /JSON\.stringify\(\{\s*apiKey:\s*trimmed\s*\}\)/);
+  assert.match(serverTs, /req\.body\?\.apiKey\s*\?\?\s*req\.body\?\.api_key/);
+  assert.match(aiTs, /studio_3d_updated/);
+  assert.match(aiTs, /social_auto_responder/);
+});
+
+import {
+  clampVoiceSendDelayMs,
+  computeVoiceVisualState,
+  DEFAULT_VOICE_SEND_DELAY_MS,
+  normalizeSpeechSignature,
+  resolveOrbSpeechEffectVisuals,
+} from "./audioEngine.ts";
+
+test("user_voice_waves_enabled hides user-speaking waves while preserving sphere & JARVIS TTS waves", async () => {
+  assert.equal(DEFAULT_CONFIG.voice.user_voice_waves_enabled, true);
+
+  // User speaking with waves enabled -> active
+  const userOn = computeVoiceVisualState({
+    micMuted: false,
+    hudStatus: "LISTENING",
+    gatedEnergy: 0.42,
+    speakingTts: false,
+    vadActive: true,
+    userVoiceWavesEnabled: true,
+  });
+  assert.equal(userOn.targetEnergy, 0.42);
+  assert.equal(userOn.orbReactive, true);
+  assert.equal(userOn.barsActive, true);
+  assert.equal(userOn.isSpeakingVisual, true);
+
+  // User speaking with waves disabled -> calm (no waves or mic ripple)
+  const userOff = computeVoiceVisualState({
+    micMuted: false,
+    hudStatus: "LISTENING",
+    gatedEnergy: 0.42,
+    speakingTts: false,
+    vadActive: true,
+    userVoiceWavesEnabled: false,
+  });
+  assert.equal(userOff.targetEnergy, 0);
+  assert.equal(userOff.orbReactive, false);
+  assert.equal(userOff.barsActive, false);
+  assert.equal(userOff.isSpeakingVisual, false);
+
+  // JARVIS speaking TTS with user waves disabled -> JARVIS waves STILL active
+  const jarvisSpeaking = computeVoiceVisualState({
+    micMuted: false,
+    hudStatus: "SPEAKING",
+    gatedEnergy: 0.5,
+    speakingTts: true,
+    vadActive: false,
+    userVoiceWavesEnabled: false,
+  });
+  assert.equal(jarvisSpeaking.targetEnergy, 0.5);
+  assert.equal(jarvisSpeaking.orbReactive, true);
+  assert.equal(jarvisSpeaking.barsActive, true);
+  assert.equal(jarvisSpeaking.isSpeakingVisual, true);
+
+  // Fast-path voice/chat commands
+  const offCmd = matchFastPath("Jarvis disable waves when I'm talking");
+  assert.equal(offCmd?.tool_name, "update_jarvis_settings");
+  assert.equal(offCmd?.arguments.user_voice_waves_enabled, false);
+
+  const onCmd = matchFastPath("enable voice waves");
+  assert.equal(onCmd?.tool_name, "update_jarvis_settings");
+  assert.equal(onCmd?.arguments.user_voice_waves_enabled, true);
+
+  const searchHits = searchSettingsIndex("voice waves");
+  assert.ok(searchHits.some((x) => x.id === "voice-user-waves" && x.tab === "voice_audio"));
+
+  // ToolExecutor updates config
+  let state: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  const mockStorage = {
+    getConfig: () => state,
+    updateConfig: (patch: Partial<JarvisConfig>) => {
+      state = {
+        ...state,
+        ...(patch.voice ? { voice: { ...state.voice, ...patch.voice } } : {}),
+      };
+      return state;
+    },
+  } as unknown as JarvisStorage;
+  const executor = new ToolExecutor(mockStorage);
+  const res = await executor.execute(
+    "update_jarvis_settings",
+    { user_voice_waves_enabled: false },
+    { confirmed: true }
+  );
+  assert.equal(res.status, "ok");
+  assert.equal(state.voice.user_voice_waves_enabled, false);
+});
+
+test("orb_speech_effect switches classic orb talking overlay between waves, spikes/net, and off", async () => {
+  assert.equal(DEFAULT_CONFIG.voice.orb_speech_effect, "waves");
+
+  // Default "waves": replaces protruding spikes & inner crystal mesh with smooth wave rings
+  const wavesMode = resolveOrbSpeechEffectVisuals({
+    effect: "waves",
+    micMuted: false,
+    speakStrength: 0.65,
+    currentEnergy: 0.4,
+  });
+  assert.equal(wavesMode.showSpikes, false);
+  assert.equal(wavesMode.showCrystalCore, false);
+  assert.equal(wavesMode.showWaveRings, true);
+
+  // "spikes": restores the original protruding wireframe net and inner crystal mesh
+  const spikesMode = resolveOrbSpeechEffectVisuals({
+    effect: "spikes",
+    micMuted: false,
+    speakStrength: 0.65,
+    currentEnergy: 0.4,
+  });
+  assert.equal(spikesMode.showSpikes, true);
+  assert.equal(spikesMode.showCrystalCore, true);
+  assert.equal(spikesMode.showWaveRings, false);
+
+  // "off": clean dotted sphere only
+  const offMode = resolveOrbSpeechEffectVisuals({
+    effect: "off",
+    micMuted: false,
+    speakStrength: 0.65,
+    currentEnergy: 0.4,
+  });
+  assert.equal(offMode.showSpikes, false);
+  assert.equal(offMode.showCrystalCore, false);
+  assert.equal(offMode.showWaveRings, false);
+
+  // Muted suppresses all overlays
+  const mutedMode = resolveOrbSpeechEffectVisuals({
+    effect: "spikes",
+    micMuted: true,
+    speakStrength: 0.8,
+    currentEnergy: 0.6,
+  });
+  assert.equal(mutedMode.showSpikes, false);
+  assert.equal(mutedMode.showCrystalCore, false);
+  assert.equal(mutedMode.showWaveRings, false);
+
+  // Fast-path voice/chat commands
+  const replaceCmd = matchFastPath("Jarvis replace the lines around the orb with waves");
+  assert.equal(replaceCmd?.tool_name, "update_jarvis_settings");
+  assert.equal(replaceCmd?.arguments.orb_speech_effect, "waves");
+
+  const offCmd = matchFastPath("disable the net getting out from the orb when I'm talking");
+  assert.equal(offCmd?.tool_name, "update_jarvis_settings");
+  assert.equal(offCmd?.arguments.orb_speech_effect, "off");
+
+  const onCmd = matchFastPath("enable orb spikes");
+  assert.equal(onCmd?.tool_name, "update_jarvis_settings");
+  assert.equal(onCmd?.arguments.orb_speech_effect, "spikes");
+
+  const searchHits = searchSettingsIndex("net lines orb");
+  assert.ok(searchHits.some((x) => x.id === "voice-orb-speech-effect" && x.tab === "voice_audio"));
+
+  // ToolExecutor updates & reports orb_speech_effect
+  let state: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  const mockStorage = {
+    getConfig: () => state,
+    updateConfig: (patch: Partial<JarvisConfig>) => {
+      state = {
+        ...state,
+        ...(patch.voice ? { voice: { ...state.voice, ...patch.voice } } : {}),
+      };
+      return state;
+    },
+  } as unknown as JarvisStorage;
+  const executor = new ToolExecutor(mockStorage);
+  const resOff = await executor.execute(
+    "update_jarvis_settings",
+    { orb_speech_effect: "off" },
+    { confirmed: true }
+  );
+  assert.equal(resOff.status, "ok");
+  assert.equal(state.voice.orb_speech_effect, "off");
+
+  const resWaves = await executor.execute(
+    "update_jarvis_settings",
+    { orb_speech_effect: "waves" },
+    { confirmed: true }
+  );
+  assert.equal(resWaves.status, "ok");
+  assert.equal(state.voice.orb_speech_effect, "waves");
+});
+
+test("message send delay (0-5s, default 2s) clamps cleanly, routes voice commands, and persists via tools", async () => {
+  assert.equal(DEFAULT_VOICE_SEND_DELAY_MS, 2000);
+  assert.equal(DEFAULT_CONFIG.voice.silence_duration_ms, 2000);
+  assert.equal(clampVoiceSendDelayMs(undefined), 2000);
+  assert.equal(clampVoiceSendDelayMs(-500), 0);
+  assert.equal(clampVoiceSendDelayMs(0), 0);
+  assert.equal(clampVoiceSendDelayMs(3000), 3000);
+  assert.equal(clampVoiceSendDelayMs(5000), 5000);
+  assert.equal(clampVoiceSendDelayMs(8500), 5000);
+
+  const cmd3 = matchFastPath("Jarvis set message send delay to 3 seconds");
+  assert.equal(cmd3?.tool_name, "update_jarvis_settings");
+  assert.equal(cmd3?.arguments.message_send_delay_seconds, 3);
+
+  const cmdWait = matchFastPath("wait 2.5 seconds before sending");
+  assert.equal(cmdWait?.tool_name, "update_jarvis_settings");
+  assert.equal(cmdWait?.arguments.message_send_delay_seconds, 2.5);
+
+  const cmdZero = matchFastPath("set send speed to 0 seconds");
+  assert.equal(cmdZero?.tool_name, "update_jarvis_settings");
+  assert.equal(cmdZero?.arguments.message_send_delay_seconds, 0);
+
+  const searchHits = searchSettingsIndex("message send delay");
+  assert.ok(searchHits.some((x) => x.id === "voice-send-delay" && x.tab === "voice_audio"));
+
+  let state: JarvisConfig = structuredClone(DEFAULT_CONFIG);
+  const mockStorage = {
+    getConfig: () => state,
+    updateConfig: (patch: Partial<JarvisConfig>) => {
+      state = {
+        ...state,
+        ...(patch.voice ? { voice: { ...state.voice, ...patch.voice } } : {}),
+      };
+      return state;
+    },
+  } as unknown as JarvisStorage;
+  const executor = new ToolExecutor(mockStorage);
+
+  const res3 = await executor.execute(
+    "update_jarvis_settings",
+    { message_send_delay_seconds: 3 },
+    { confirmed: true }
+  );
+  assert.equal(res3.status, "ok");
+  assert.equal(state.voice.silence_duration_ms, 3000);
+
+  const getRes = await executor.execute("get_jarvis_settings", {}, { confirmed: true });
+  assert.equal((getRes.data as { voice: { message_send_delay_seconds: number } }).voice.message_send_delay_seconds, 3);
+
+  const resClamp = await executor.execute(
+    "update_jarvis_settings",
+    { message_send_delay_seconds: 9 },
+    { confirmed: true }
+  );
+  assert.equal(resClamp.status, "ok");
+  assert.equal(state.voice.silence_duration_ms, 5000);
+});
+
+test("BrowserSpeechFallback ignores punctuation/duplicate jitter so silence timer fires on time", async () => {
+  assert.equal(normalizeSpeechSignature("Hello, Jarvis!"), "hello jarvis");
+  assert.equal(normalizeSpeechSignature("  hello   jarvis. "), "hello jarvis");
+
+  const holder: { instance: MockSpeechRecognition | null } = { instance: null };
+
+  class MockSpeechRecognition {
+    continuous = false;
+    interimResults = false;
+    lang = "en-US";
+    onresult: ((ev: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((ev: { error?: string }) => void) | null = null;
+    start() {
+      holder.instance = this;
+    }
+    stop() {
+      this.onend?.();
+    }
+    abort() {
+      // ignore
+    }
+  }
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { SpeechRecognition: MockSpeechRecognition };
+
+  try {
+    const finals: string[] = [];
+    const startedAt = Date.now();
+    const speech = new BrowserSpeechFallback();
+    const ok = speech.start({
+      lang: "en",
+      continuousLoop: true,
+      pauseCommitMs: 220,
+      onFinal: (txt) => finals.push(txt),
+    });
+    assert.equal(ok, true);
+    assert.ok(holder.instance);
+
+    // First spoken phrase
+    holder.instance.onresult?.({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: "hello jarvis" }], { isFinal: false })],
+    });
+    await new Promise((r) => setTimeout(r, 90));
+    // Repeated jitter with same words + punctuation must NOT push the timer out
+    holder.instance.onresult?.({
+      resultIndex: 0,
+      results: [Object.assign([{ transcript: "Hello, Jarvis." }], { isFinal: false })],
+    });
+    await new Promise((r) => setTimeout(r, 170));
+    assert.equal(finals.length, 1);
+    assert.equal(finals[0], "Hello, Jarvis.");
+    assert.ok(Date.now() - startedAt < 450, `Expected prompt send, took ${Date.now() - startedAt}ms`);
+    speech.stop();
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+import {
+  MODEL_3D_ACCEPT_ATTR,
+  SUPPORTED_3D_EXTENSIONS,
+  buildBlendSceneGroup,
+  buildImportedHologramBlueprint,
+  isSupported3DExtension,
+  parseOffGeometry,
+} from "./model3dLoader.ts";
+import { MODEL_3D_EXTS as SERVER_MODEL_3D_EXTS } from "../../server/models3d.ts";
+
+test("universal 3D format registry covers 23 formats including .blend and matches server extensions", () => {
+  assert.ok(SUPPORTED_3D_EXTENSIONS.length >= 23);
+  for (const ext of [".blend", ".glb", ".gltf", ".obj", ".stl", ".fbx", ".dae", ".3mf", ".ply", ".off", ".splat", ".ksplat", ".spz", ".svg", ".bvh", ".pdb", ".gcode"]) {
+    assert.equal(isSupported3DExtension(`model${ext}`), true, `Expected ${ext} supported`);
+    assert.equal(SERVER_MODEL_3D_EXTS.has(ext), true, `Expected server to allow ${ext}`);
+    assert.ok(MODEL_3D_ACCEPT_ATTR.includes(ext), `Expected accept attr to include ${ext}`);
+  }
+  assert.equal(isSupported3DExtension("notes.txt"), false);
+  assert.equal(SUPPORTED_3D_EXTENSIONS.length, SERVER_MODEL_3D_EXTS.size);
+});
+
+test("parseOffGeometry parses ASCII OFF quad/triangle mesh and computes vertex normals", () => {
+  const off = [
+    "OFF",
+    "4 1 0",
+    "0 0 0",
+    "1 0 0",
+    "1 1 0",
+    "0 1 0",
+    "4 0 1 2 3",
+  ].join("\n");
+  const geom = parseOffGeometry(off);
+  const pos = geom.attributes.position;
+  assert.ok(pos);
+  // 1 quad triangulated => 2 triangles => 6 vertices
+  assert.equal(pos.count, 6);
+  assert.ok(geom.attributes.normal);
+  assert.throws(() => parseOffGeometry("NOT_OFF\n0 0 0"));
+});
+
+test("parseBlendHeaderAndBlocks extracts real Blender ID block names (OB/ME/MA)", () => {
+  const chunks: number[] = [];
+  const pushStr = (s: string) => {
+    for (let i = 0; i < s.length; i++) chunks.push(s.charCodeAt(i));
+  };
+  const pushU32LE = (n: number) => {
+    chunks.push(n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >> 24) & 0xff);
+  };
+  const pushBlock = (code4: string, idName: string) => {
+    // Realistic 64-bit Blender ID header: next(8) + prev(8) + name[66]
+    const body = new Array(16 + 66).fill(0);
+    for (let i = 0; i < Math.min(64, idName.length); i++) body[16 + i] = idName.charCodeAt(i);
+    // 64-bit pointer BHead: code(4) + size(4) + oldptr(8) + sdna(4) + count(4) = 24 bytes
+    pushStr(code4);
+    pushU32LE(body.length);
+    chunks.push(0, 0, 0, 0, 0, 0, 0, 0);
+    pushU32LE(1);
+    pushU32LE(1);
+    chunks.push(...body);
+  };
+
+  pushStr("BLENDER-v402");
+  pushBlock("OB\0\0", "OBReactorCore");
+  pushBlock("ME\0\0", "METurbineMesh");
+  pushBlock("MA\0\0", "MATitaniumMat");
+  pushStr("ENDB");
+  pushU32LE(0);
+  chunks.push(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+  const info = parseBlendHeaderAndBlocks(new Uint8Array(chunks));
+  assert.equal(info.valid, true);
+  assert.equal(info.blenderVersion, "4.02");
+  assert.equal(info.pointerSize, 64);
+  assert.equal(info.endianness, "little");
+  assert.ok(info.objectNames?.includes("ReactorCore"));
+  assert.ok(info.meshNames?.includes("TurbineMesh"));
+  assert.ok(info.materialNames?.includes("TitaniumMat"));
+
+  const bp = buildImportedHologramBlueprint({
+    name: "reactor.blend",
+    ext: ".blend",
+    url: "/api/models3d/file?rel=reactor.blend",
+    accentColor: "#00E5FF",
+    blendInfo: info,
+    convertedFromBlend: false,
+  });
+  assert.equal(bp.parts.length, 0);
+  assert.equal(bp.importedModel?.ext, ".blend");
+  assert.equal(bp.importedModel?.convertedFromBlend, false);
+
+  const glbBp = buildImportedHologramBlueprint({
+    name: "drone.glb",
+    ext: ".glb",
+    url: "/api/models3d/file?rel=drone.glb",
+    accentColor: "#00E5FF",
+  });
+  assert.equal(glbBp.parts.length, 0);
+  assert.equal(glbBp.importedModel?.ext, ".glb");
+});
+
+test("parseBlendScene decodes real SDNA Blender meshes & builds Three.js geometry (no fake circles)", async () => {
+  const fs = await import("node:fs");
+  const zlib = await import("node:zlib");
+
+  // 1) If user uploaded moss_01_4k.blend is present, verify exact real Blender 4.5 zstd decode
+  const samplePath = ".jarvis-data/models3d/moss_01_4k.blend";
+  if (fs.existsSync(samplePath)) {
+    const raw = new Uint8Array(fs.readFileSync(samplePath));
+    const scene = await parseBlendScene(raw);
+    assert.equal(scene.header.valid, true);
+    assert.equal(scene.header.compression, "zstd");
+    assert.equal(scene.objects.length, 73);
+    assert.equal(scene.totalVertices, 1398);
+    assert.equal(scene.totalFaces, 1026);
+    assert.equal(scene.totalTriangles, 1692);
+  }
+
+  // 2) Deterministic self-contained SDNA Blender 4.05 mesh (raw + gzip)
+  const makeBuilder = () => {
+    const parts: Buffer[] = [];
+    const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(v, 0); return b; };
+    const i16 = (v: number) => { const b = Buffer.alloc(2); b.writeInt16LE(v, 0); return b; };
+    const i32 = (v: number) => { const b = Buffer.alloc(4); b.writeInt32LE(v, 0); return b; };
+    const f32 = (v: number) => { const b = Buffer.alloc(4); b.writeFloatLE(v, 0); return b; };
+    const u64 = (v: bigint | number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(v), 0); return b; };
+    const fixStr = (s: string, n: number) => { const b = Buffer.alloc(n); b.write(s, 0, Math.min(n - 1, s.length), "latin1"); return b; };
+    const align4 = () => { const pad = (4 - (parts.reduce((a, x) => a + x.length, 0) % 4)) % 4; if (pad) parts.push(Buffer.alloc(pad)); };
+    const bhead = (code: string, body: Buffer, oldPtr: bigint, sdnaNr: number, nr: number) => {
+      const c = Buffer.alloc(4); c.write(code, 0, Math.min(4, code.length), "latin1");
+      parts.push(c, i32(body.length), u64(oldPtr), i32(sdnaNr), i32(nr), body);
+    };
+    return { parts, u16, i16, i32, f32, u64, fixStr, align4, bhead, done: () => Buffer.concat(parts) };
+  };
+
+  const b = makeBuilder();
+  b.parts.push(Buffer.from("BLENDER-v405", "latin1"));
+  const names = ["*next", "*prev", "name[66]", "id", "type", "*data", "loc[3]", "rot[3]", "size[3]", "rotmode", "totvert", "totedge", "totpoly", "totloop", "*poly_offset_indices", "vdata", "ldata", "totcol", "**mat", "totlayer", "*layers", "name[68]", "*data", "x", "y", "z", "v", "r", "g", "b", "a", "metallic", "roughness"];
+  const types = ["void", "char", "short", "int", "float", "ID", "Object", "Mesh", "CustomData", "CustomDataLayer", "vec3f", "MIntProperty", "Material"];
+  const tlens = [0, 1, 2, 4, 4, 82, 0, 0, 12, 80, 12, 4, 106];
+  const structDefs: Array<[string, Array<[string, string]>]> = [
+    ["ID", [["void", "*next"], ["void", "*prev"], ["char", "name[66]"]]],
+    ["Object", [["ID", "id"], ["short", "type"], ["void", "*data"], ["float", "loc[3]"], ["float", "rot[3]"], ["float", "size[3]"], ["short", "rotmode"]]],
+    ["Mesh", [["ID", "id"], ["int", "totvert"], ["int", "totedge"], ["int", "totpoly"], ["int", "totloop"], ["int", "*poly_offset_indices"], ["CustomData", "vdata"], ["CustomData", "ldata"], ["short", "totcol"], ["Material", "**mat"]]],
+    ["CustomData", [["int", "totlayer"], ["CustomDataLayer", "*layers"]]],
+    ["CustomDataLayer", [["int", "type"], ["char", "name[68]"], ["void", "*data"]]],
+    ["vec3f", [["float", "x"], ["float", "y"], ["float", "z"]]],
+    ["MIntProperty", [["int", "v"]]],
+    ["Material", [["ID", "id"], ["float", "r"], ["float", "g"], ["float", "b"], ["float", "a"], ["float", "metallic"], ["float", "roughness"]]],
+  ];
+  const tIdx = (n: string) => types.indexOf(n);
+  const nIdx = (n: string) => names.indexOf(n);
+  for (const [sn, fields] of structDefs) {
+    let sz = 0;
+    for (const [ft, fn] of fields) {
+      const isPtr = fn.includes("*");
+      let mul = 1;
+      for (const m of fn.matchAll(/\[(\d+)\]/g)) mul *= Number(m[1]);
+      sz += (isPtr ? 8 : tlens[tIdx(ft)]) * mul;
+    }
+    tlens[tIdx(sn)] = sz;
+  }
+  const dna = makeBuilder();
+  dna.parts.push(Buffer.from("SDNA", "latin1"), Buffer.from("NAME", "latin1"), dna.i32(names.length));
+  for (const n of names) dna.parts.push(Buffer.from(n + "\0", "latin1"));
+  dna.align4();
+  dna.parts.push(Buffer.from("TYPE", "latin1"), dna.i32(types.length));
+  for (const t of types) dna.parts.push(Buffer.from(t + "\0", "latin1"));
+  dna.align4();
+  dna.parts.push(Buffer.from("TLEN", "latin1"));
+  for (const l of tlens) dna.parts.push(dna.u16(l));
+  dna.align4();
+  dna.parts.push(Buffer.from("STRC", "latin1"), dna.i32(structDefs.length));
+  for (const [sn, fields] of structDefs) {
+    dna.parts.push(dna.u16(tIdx(sn)), dna.u16(fields.length));
+    for (const [ft, fn] of fields) dna.parts.push(dna.u16(tIdx(ft)), dna.u16(nIdx(fn)));
+  }
+
+  const verts = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0], [0, 0, 1.5]];
+  const faces = [[0, 1, 2, 3], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+  const polyOffsets = [0];
+  const cornerVerts: number[] = [];
+  for (const f of faces) { cornerVerts.push(...f); polyOffsets.push(cornerVerts.length); }
+
+  b.bhead("MA\0\0", Buffer.concat([b.u64(0), b.u64(0), b.fixStr("MATestCyan", 66), b.f32(0.1), b.f32(0.7), b.f32(0.9), b.f32(1), b.f32(0.6), b.f32(0.2)]), 0x1000n, 7, 1);
+  b.bhead("DATA", b.u64(0x1000n), 0x1100n, 0, 1);
+  b.bhead("DATA", Buffer.concat(verts.flat().map(b.f32)), 0x3000n, 5, verts.length);
+  b.bhead("DATA", Buffer.concat([b.i32(48), b.fixStr("position", 68), b.u64(0x3000n)]), 0x3100n, 4, 1);
+  b.bhead("DATA", Buffer.concat(polyOffsets.map(b.i32)), 0x4000n, 6, 1);
+  b.bhead("DATA", Buffer.concat(cornerVerts.map(b.i32)), 0x4100n, 6, cornerVerts.length);
+  b.bhead("DATA", Buffer.concat([b.i32(11), b.fixStr(".corner_vert", 68), b.u64(0x4100n)]), 0x4200n, 4, 1);
+  b.bhead("ME\0\0", Buffer.concat([b.u64(0), b.u64(0), b.fixStr("MEPyramid", 66), b.i32(verts.length), b.i32(8), b.i32(faces.length), b.i32(cornerVerts.length), b.u64(0x4000n), b.i32(1), b.u64(0x3100n), b.i32(1), b.u64(0x4200n), b.i16(1), b.u64(0x1100n)]), 0x2000n, 2, 1);
+  b.bhead("OB\0\0", Buffer.concat([b.u64(0), b.u64(0), b.fixStr("OBPyramidObj", 66), b.i16(1), b.u64(0x2000n), b.f32(0), b.f32(0), b.f32(0), b.f32(0), b.f32(0), b.f32(0), b.f32(1), b.f32(1), b.f32(1), b.i16(1)]), 0x5000n, 1, 1);
+  b.bhead("DNA1", dna.done(), 0x9000n, 0, 1);
+  b.bhead("ENDB", Buffer.alloc(0), 0n, 0, 0);
+
+  const rawBuf = b.done();
+  for (const [label, buf] of [["raw", rawBuf], ["gzip", zlib.gzipSync(rawBuf)]] as const) {
+    const sc = await parseBlendScene(new Uint8Array(buf));
+    assert.equal(sc.header.valid, true, label);
+    assert.equal(sc.objects.length, 1, label);
+    assert.equal(sc.objects[0].name, "PyramidObj", label);
+    assert.equal(sc.totalVertices, 5, label);
+    assert.equal(sc.totalFaces, 5, label);
+    assert.equal(sc.totalTriangles, 6, label); // 1 quad (2 tris) + 4 tris
+    assert.equal(sc.materials[0].name, "TestCyan", label);
+
+    const grp = buildBlendSceneGroup(sc, "#00E5FF", false);
+    assert.equal(grp.rotation.x, -Math.PI / 2);
+    let posCount = 0;
+    grp.traverse((c) => {
+      if ("geometry" in c) {
+        const attr = (c as { geometry?: { attributes?: { position?: { count: number } } } }).geometry?.attributes?.position;
+        if (attr) posCount += attr.count;
+      }
+    });
+    assert.equal(posCount, 18, label); // 6 triangles * 3 vertices
+  }
+});
+
+test("stabilizePoseLandmarks tracks fast arm motion responsively while clamping impossible teleports", () => {
+  const prev = buildSyntheticBodyLandmarks("open_palm", 0.5, 0.45, 0.7);
+  // Moderate fast wrist lift should follow strongly (>55% toward target)
+  const fastMove = prev.map((pt, i) => (i === 15 ? { x: pt.x + 0.08, y: pt.y - 0.12, z: pt.z } : { ...pt }));
+  const fastOut = stabilizePoseLandmarks(fastMove, prev);
+  assert.ok(prev[15].y - fastOut[15].y > 0.06, "Expected responsive fast-limb tracking");
+
+  // Single-frame impossible teleport (> shoulderSpan * 2.8) should be clamped
+  const glitch = prev.map((pt, i) => (i === 16 ? { x: pt.x + 2.5, y: pt.y - 2.5, z: pt.z } : { ...pt }));
+  const glitchOut = stabilizePoseLandmarks(glitch, prev);
+  assert.ok(Math.hypot(glitchOut[16].x - prev[16].x, glitchOut[16].y - prev[16].y) < 1.2);
+});
+
+
+
 
 
 

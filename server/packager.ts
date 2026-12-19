@@ -101,7 +101,7 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
 
   if (fs.existsSync(script)) {
     fs.chmodSync(script, 0o755);
-    execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 120_000, stdio: "pipe" });
+    execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 600_000, stdio: "pipe" });
     if (fs.existsSync(APPIMAGE_PATH) && fs.statSync(APPIMAGE_PATH).size > 100_000) {
       return getAppImageInfo();
     }
@@ -109,15 +109,36 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
 
   // Deterministic Node fallback using runtime-x86_64 + mksquashfs
   const appDir = path.join(DIST_LINUX_DIR, "JARVIS.AppDir");
+  const binDir = path.join(appDir, "usr", "bin");
   const shareDir = path.join(appDir, "usr", "share", "jarvis");
   const iconDir = path.join(appDir, "usr", "share", "icons", "hicolor", "256x256", "apps");
   const runtimeBin = path.join(WORKSPACE_ROOT, "packaging", "linux", "runtime-x86_64");
   const squashTmp = path.join(DIST_LINUX_DIR, "jarvis.squashfs");
 
+  if (!fs.existsSync(path.join(WORKSPACE_ROOT, "dist-server", "server.mjs"))) {
+    execFileSync("npm", ["run", "build:server"], { cwd: WORKSPACE_ROOT, timeout: 120_000, stdio: "pipe" });
+  }
+
   fs.rmSync(appDir, { recursive: true, force: true });
   fs.rmSync(squashTmp, { force: true });
+  fs.mkdirSync(binDir, { recursive: true });
   fs.mkdirSync(shareDir, { recursive: true });
   fs.mkdirSync(iconDir, { recursive: true });
+
+  const nativeCpp = path.join(WORKSPACE_ROOT, "packaging", "linux", "native_desktop.cpp");
+  const nativeOut = path.join(binDir, "jarvis-desktop");
+  if (fs.existsSync(nativeCpp)) {
+    try {
+      execFileSync(
+        "g++",
+        ["-O2", "-std=c++17", "-static-libstdc++", "-static-libgcc", nativeCpp, "-o", nativeOut, "-ldl", "-lpthread"],
+        { cwd: WORKSPACE_ROOT, timeout: 60_000, stdio: "pipe" }
+      );
+      fs.chmodSync(nativeOut, 0o755);
+    } catch {
+      // handled cleanly by AppRun fallback compiler if needed
+    }
+  }
 
   const copyItems = [
     "dist",
@@ -157,6 +178,15 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
     }
   }
 
+  const mapCacheCandidates = [
+    path.join(WORKSPACE_ROOT, "bundled-map-cache"),
+    path.join(WORKSPACE_ROOT, ".jarvis-data", "map-cache"),
+  ];
+  const mapCacheSrc = mapCacheCandidates.find((p) => fs.existsSync(p));
+  if (mapCacheSrc) {
+    fs.cpSync(mapCacheSrc, path.join(shareDir, "bundled-map-cache"), { recursive: true });
+  }
+
   const appRunSrc = path.join(WORKSPACE_ROOT, "packaging", "linux", "AppRun");
   const desktopSrc = path.join(WORKSPACE_ROOT, "packaging", "linux", "jarvis.desktop");
   const appRunContent = fs.readFileSync(appRunSrc, "utf8");
@@ -175,7 +205,7 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
   if (fs.existsSync(runtimeBin)) {
     try {
       execFileSync("mksquashfs", [appDir, squashTmp, "-root-owned", "-noappend", "-comp", "gzip", "-quiet"], {
-        timeout: 60_000,
+        timeout: 600_000,
         stdio: "pipe",
       });
       const runtimeBytes = fs.readFileSync(runtimeBin);
@@ -189,7 +219,10 @@ export function buildLinuxAppImage(): AppImageBuildInfo {
   }
 
   const tarTmp = path.join(DIST_LINUX_DIR, "jarvis.appdir.tar.gz");
-  execFileSync("tar", ["-C", DIST_LINUX_DIR, "-czf", tarTmp, "JARVIS.AppDir"], { timeout: 60_000 });
+  execFileSync("tar", ["-C", DIST_LINUX_DIR, "-czf", tarTmp, "JARVIS.AppDir"], {
+    timeout: 600_000,
+    env: { ...process.env, GZIP: "-1" },
+  });
   const header = Buffer.from(
     [
       "#!/usr/bin/env bash",

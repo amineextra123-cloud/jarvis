@@ -20,10 +20,13 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -45,435 +48,466 @@ constexpr long kButtonReleaseMask = (1L << 3);
 constexpr long kPointerMotionMask = (1L << 6);
 constexpr long kStructureNotifyMask = (1L << 17);
 
+constexpr int kExpose = 12;
 constexpr int kKeyPress = 2;
 constexpr int kButtonPress = 4;
 constexpr int kButtonRelease = 5;
 constexpr int kMotionNotify = 6;
-constexpr int kExpose = 12;
 constexpr int kConfigureNotify = 22;
 constexpr int kClientMessage = 33;
 
-constexpr KeySym kXKBackSpace = 0xff08;
-constexpr KeySym kXKTab = 0xff09;
-constexpr KeySym kXKReturn = 0xff0d;
-constexpr KeySym kXKKPEnter = 0xff8d;
-constexpr KeySym kXKEscape = 0xff1b;
-constexpr KeySym kXKF4 = 0xffc1;
-constexpr KeySym kXKF11 = 0xffc8;
+constexpr KeySym kXK_BackSpace = 0xff08;
+constexpr KeySym kXK_Return = 0xff0d;
+constexpr KeySym kXK_Escape = 0xff1b;
 
-struct alignas(16) XEventBuf {
-  unsigned char raw[256];
-  int type() const {
-    int t = 0;
-    std::memcpy(&t, raw, sizeof(int));
-    return t;
-  }
-  int button_x() const {
-    int v = 0;
-    std::memcpy(&v, raw + 64, sizeof(int));
-    return v;
-  }
-  int button_y() const {
-    int v = 0;
-    std::memcpy(&v, raw + 68, sizeof(int));
-    return v;
-  }
-  unsigned int button_num() const {
-    unsigned int v = 0;
-    std::memcpy(&v, raw + 84, sizeof(unsigned int));
-    return v;
-  }
-  int configure_width() const {
-    int v = 0;
-    std::memcpy(&v, raw + 56, sizeof(int));
-    return v;
-  }
-  int configure_height() const {
-    int v = 0;
-    std::memcpy(&v, raw + 60, sizeof(int));
-    return v;
-  }
-  long client_l0() const {
-    long v = 0;
-    std::memcpy(&v, raw + 56, sizeof(long));
-    return v;
-  }
+constexpr int kCairoFormatARGB32 = 0;
+
+struct XConfigureEvent {
+  int type;
+  unsigned long serial;
+  int send_event;
+  void *display;
+  Window event;
+  Window window;
+  int x, y;
+  int width, height;
+  int border_width;
+  Window above;
+  int override_redirect;
+};
+
+struct XButtonEvent {
+  int type;
+  unsigned long serial;
+  int send_event;
+  void *display;
+  Window window;
+  Window root;
+  Window subwindow;
+  unsigned long time;
+  int x, y;
+  int x_root, y_root;
+  unsigned int state;
+  unsigned int button;
+  int same_screen;
+};
+
+struct XMotionEvent {
+  int type;
+  unsigned long serial;
+  int send_event;
+  void *display;
+  Window window;
+  Window root;
+  Window subwindow;
+  unsigned long time;
+  int x, y;
+  int x_root, y_root;
+  unsigned int state;
+  char is_hint;
+  int same_screen;
+};
+
+struct XKeyEvent {
+  int type;
+  unsigned long serial;
+  int send_event;
+  void *display;
+  Window window;
+  Window root;
+  Window subwindow;
+  unsigned long time;
+  int x, y;
+  int x_root, y_root;
+  unsigned int state;
+  unsigned int keycode;
+  int same_screen;
+};
+
+struct XClientMessageEvent {
+  int type;
+  unsigned long serial;
+  int send_event;
+  void *display;
+  Window window;
+  Atom message_type;
+  int format;
+  union {
+    char b[20];
+    short s[10];
+    long l[5];
+  } data;
+};
+
+union XEvent {
+  int type;
+  XConfigureEvent xconfigure;
+  XButtonEvent xbutton;
+  XMotionEvent xmotion;
+  XKeyEvent xkey;
+  XClientMessageEvent xclient;
+  long pad[24];
+};
+
+struct pa_sample_spec {
+  int format;
+  uint32_t rate;
+  uint8_t channels;
 };
 
 struct X11Api {
-  void* handle = nullptr;
-  void* (*XOpenDisplay)(const char*) = nullptr;
-  int (*XDefaultScreen)(void*) = nullptr;
-  Window (*XRootWindow)(void*, int) = nullptr;
-  void* (*XDefaultVisual)(void*, int) = nullptr;
-  int (*XDefaultDepth)(void*, int) = nullptr;
-  unsigned long (*XBlackPixel)(void*, int) = nullptr;
-  unsigned long (*XWhitePixel)(void*, int) = nullptr;
-  Window (*XCreateSimpleWindow)(void*, Window, int, int, unsigned int, unsigned int, unsigned int, unsigned long, unsigned long) = nullptr;
-  int (*XStoreName)(void*, Window, const char*) = nullptr;
-  int (*XSelectInput)(void*, Window, long) = nullptr;
-  Atom (*XInternAtom)(void*, const char*, int) = nullptr;
-  int (*XSetWMProtocols)(void*, Window, Atom*, int) = nullptr;
-  int (*XMapWindow)(void*, Window) = nullptr;
-  Pixmap (*XCreatePixmap)(void*, Drawable, unsigned int, unsigned int, unsigned int) = nullptr;
-  int (*XFreePixmap)(void*, Pixmap) = nullptr;
-  void* (*XCreateGC)(void*, Drawable, unsigned long, void*) = nullptr;
-  int (*XFreeGC)(void*, void*) = nullptr;
-  int (*XCopyArea)(void*, Drawable, Drawable, void*, int, int, unsigned int, unsigned int, int, int) = nullptr;
-  int (*XSetForeground)(void*, void*, unsigned long) = nullptr;
-  int (*XFillRectangle)(void*, Drawable, void*, int, int, unsigned int, unsigned int) = nullptr;
-  int (*XDrawRectangle)(void*, Drawable, void*, int, int, unsigned int, unsigned int) = nullptr;
-  int (*XDrawLine)(void*, Drawable, void*, int, int, int, int) = nullptr;
-  int (*XDrawString)(void*, Drawable, void*, int, int, const char*, int) = nullptr;
-  int (*XSendEvent)(void*, Window, int, long, void*) = nullptr;
-  int (*XPending)(void*) = nullptr;
-  int (*XNextEvent)(void*, void*) = nullptr;
-  int (*XLookupString)(void*, char*, int, KeySym*, void*) = nullptr;
-  int (*XFlush)(void*) = nullptr;
-  int (*XDestroyWindow)(void*, Window) = nullptr;
-  int (*XCloseDisplay)(void*) = nullptr;
+  void *handle = nullptr;
+  void *(*XOpenDisplay)(const char *) = nullptr;
+  int (*XCloseDisplay)(void *) = nullptr;
+  int (*XDefaultScreen)(void *) = nullptr;
+  Window (*XRootWindow)(void *, int) = nullptr;
+  unsigned long (*XBlackPixel)(void *, int) = nullptr;
+  Window (*XCreateSimpleWindow)(void *, Window, int, int, unsigned int, unsigned int, unsigned int, unsigned long, unsigned long) = nullptr;
+  int (*XStoreName)(void *, Window, const char *) = nullptr;
+  int (*XSelectInput)(void *, Window, long) = nullptr;
+  int (*XMapWindow)(void *, Window) = nullptr;
+  Atom (*XInternAtom)(void *, const char *, int) = nullptr;
+  int (*XSetWMProtocols)(void *, Window, Atom *, int) = nullptr;
+  int (*XPending)(void *) = nullptr;
+  int (*XNextEvent)(void *, XEvent *) = nullptr;
+  int (*XFlush)(void *) = nullptr;
+  int (*XLookupString)(XKeyEvent *, char *, int, KeySym *, void *) = nullptr;
+  void *(*XDefaultVisual)(void *, int) = nullptr;
+  int (*XDefaultDepth)(void *, int) = nullptr;
+  Pixmap (*XCreatePixmap)(void *, Drawable, unsigned int, unsigned int, unsigned int) = nullptr;
+  int (*XFreePixmap)(void *, Pixmap) = nullptr;
+  void *(*XDefaultGC)(void *, int) = nullptr;
+  int (*XCopyArea)(void *, Drawable, Drawable, void *, int, int, unsigned int, unsigned int, int, int) = nullptr;
 
   bool load() {
     handle = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
     if (!handle) handle = dlopen("libX11.so", RTLD_LAZY | RTLD_LOCAL);
     if (!handle) return false;
-    auto sym = [&](auto& fn, const char* name) {
-      fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(handle, name));
-      return fn != nullptr;
-    };
-    return sym(XOpenDisplay, "XOpenDisplay") &&
-           sym(XDefaultScreen, "XDefaultScreen") &&
-           sym(XRootWindow, "XRootWindow") &&
-           sym(XDefaultVisual, "XDefaultVisual") &&
-           sym(XDefaultDepth, "XDefaultDepth") &&
-           sym(XBlackPixel, "XBlackPixel") &&
-           sym(XWhitePixel, "XWhitePixel") &&
-           sym(XCreateSimpleWindow, "XCreateSimpleWindow") &&
-           sym(XStoreName, "XStoreName") &&
-           sym(XSelectInput, "XSelectInput") &&
-           sym(XInternAtom, "XInternAtom") &&
-           sym(XSetWMProtocols, "XSetWMProtocols") &&
-           sym(XMapWindow, "XMapWindow") &&
-           sym(XCreatePixmap, "XCreatePixmap") &&
-           sym(XFreePixmap, "XFreePixmap") &&
-           sym(XCreateGC, "XCreateGC") &&
-           sym(XFreeGC, "XFreeGC") &&
-           sym(XCopyArea, "XCopyArea") &&
-           sym(XSetForeground, "XSetForeground") &&
-           sym(XFillRectangle, "XFillRectangle") &&
-           sym(XDrawRectangle, "XDrawRectangle") &&
-           sym(XDrawLine, "XDrawLine") &&
-           sym(XDrawString, "XDrawString") &&
-           sym(XSendEvent, "XSendEvent") &&
-           sym(XPending, "XPending") &&
-           sym(XNextEvent, "XNextEvent") &&
-           sym(XLookupString, "XLookupString") &&
-           sym(XFlush, "XFlush") &&
-           sym(XDestroyWindow, "XDestroyWindow") &&
-           sym(XCloseDisplay, "XCloseDisplay");
+#define LOAD_SYM(name) \
+  if (!(name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)))) return false
+    LOAD_SYM(XOpenDisplay);
+    LOAD_SYM(XCloseDisplay);
+    LOAD_SYM(XDefaultScreen);
+    LOAD_SYM(XRootWindow);
+    LOAD_SYM(XBlackPixel);
+    LOAD_SYM(XCreateSimpleWindow);
+    LOAD_SYM(XStoreName);
+    LOAD_SYM(XSelectInput);
+    LOAD_SYM(XMapWindow);
+    LOAD_SYM(XInternAtom);
+    LOAD_SYM(XSetWMProtocols);
+    LOAD_SYM(XPending);
+    LOAD_SYM(XNextEvent);
+    LOAD_SYM(XFlush);
+    LOAD_SYM(XLookupString);
+    LOAD_SYM(XDefaultVisual);
+    LOAD_SYM(XDefaultDepth);
+    LOAD_SYM(XCreatePixmap);
+    LOAD_SYM(XFreePixmap);
+    LOAD_SYM(XDefaultGC);
+    LOAD_SYM(XCopyArea);
+#undef LOAD_SYM
+    return true;
   }
 };
 
 struct CairoApi {
-  void* handle = nullptr;
-  void* (*cairo_xlib_surface_create)(void*, Drawable, void*, int, int) = nullptr;
-  void (*cairo_surface_destroy)(void*) = nullptr;
-  void* (*cairo_create)(void*) = nullptr;
-  void (*cairo_destroy)(void*) = nullptr;
-  void (*cairo_set_source_rgba)(void*, double, double, double, double) = nullptr;
-  void (*cairo_paint)(void*) = nullptr;
-  void (*cairo_set_line_width)(void*, double) = nullptr;
-  void (*cairo_rectangle)(void*, double, double, double, double) = nullptr;
-  void (*cairo_arc)(void*, double, double, double, double, double) = nullptr;
-  void (*cairo_move_to)(void*, double, double) = nullptr;
-  void (*cairo_line_to)(void*, double, double) = nullptr;
-  void (*cairo_stroke)(void*) = nullptr;
-  void (*cairo_fill)(void*) = nullptr;
-  void (*cairo_save)(void*) = nullptr;
-  void (*cairo_restore)(void*) = nullptr;
-  void (*cairo_clip)(void*) = nullptr;
-  void (*cairo_new_path)(void*) = nullptr;
-  void (*cairo_select_font_face)(void*, const char*, int, int) = nullptr;
-  void (*cairo_set_font_size)(void*, double) = nullptr;
-  void (*cairo_show_text)(void*, const char*) = nullptr;
+  void *handle = nullptr;
+  void *(*cairo_xlib_surface_create)(void *, Drawable, void *, int, int) = nullptr;
+  void (*cairo_surface_destroy)(void *) = nullptr;
+  void (*cairo_surface_flush)(void *) = nullptr;
+  void (*cairo_surface_mark_dirty)(void *) = nullptr;
+  void *(*cairo_image_surface_create_for_data)(unsigned char *, int, int, int, int) = nullptr;
+  void *(*cairo_create)(void *) = nullptr;
+  void (*cairo_destroy)(void *) = nullptr;
+  void (*cairo_set_source_rgb)(void *, double, double, double) = nullptr;
+  void (*cairo_set_source_rgba)(void *, double, double, double, double) = nullptr;
+  void (*cairo_set_source_surface)(void *, void *, double, double) = nullptr;
+  void (*cairo_paint)(void *) = nullptr;
+  void (*cairo_paint_with_alpha)(void *, double) = nullptr;
+  void (*cairo_rectangle)(void *, double, double, double, double) = nullptr;
+  void (*cairo_fill)(void *) = nullptr;
+  void (*cairo_stroke)(void *) = nullptr;
+  void (*cairo_arc)(void *, double, double, double, double, double) = nullptr;
+  void (*cairo_move_to)(void *, double, double) = nullptr;
+  void (*cairo_line_to)(void *, double, double) = nullptr;
+  void (*cairo_set_line_width)(void *, double) = nullptr;
+  void (*cairo_select_font_face)(void *, const char *, int, int) = nullptr;
+  void (*cairo_set_font_size)(void *, double) = nullptr;
+  void (*cairo_show_text)(void *, const char *) = nullptr;
+  void (*cairo_save)(void *) = nullptr;
+  void (*cairo_restore)(void *) = nullptr;
+  void (*cairo_clip)(void *) = nullptr;
+  void (*cairo_translate)(void *, double, double) = nullptr;
+  void (*cairo_scale)(void *, double, double) = nullptr;
 
   bool load() {
     handle = dlopen("libcairo.so.2", RTLD_LAZY | RTLD_LOCAL);
     if (!handle) handle = dlopen("libcairo.so", RTLD_LAZY | RTLD_LOCAL);
     if (!handle) return false;
-    auto sym = [&](auto& fn, const char* name) {
-      fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(handle, name));
-      return fn != nullptr;
-    };
-    return sym(cairo_xlib_surface_create, "cairo_xlib_surface_create") &&
-           sym(cairo_surface_destroy, "cairo_surface_destroy") &&
-           sym(cairo_create, "cairo_create") &&
-           sym(cairo_destroy, "cairo_destroy") &&
-           sym(cairo_set_source_rgba, "cairo_set_source_rgba") &&
-           sym(cairo_paint, "cairo_paint") &&
-           sym(cairo_set_line_width, "cairo_set_line_width") &&
-           sym(cairo_rectangle, "cairo_rectangle") &&
-           sym(cairo_arc, "cairo_arc") &&
-           sym(cairo_move_to, "cairo_move_to") &&
-           sym(cairo_line_to, "cairo_line_to") &&
-           sym(cairo_stroke, "cairo_stroke") &&
-           sym(cairo_fill, "cairo_fill") &&
-           sym(cairo_save, "cairo_save") &&
-           sym(cairo_restore, "cairo_restore") &&
-           sym(cairo_clip, "cairo_clip") &&
-           sym(cairo_new_path, "cairo_new_path") &&
-           sym(cairo_select_font_face, "cairo_select_font_face") &&
-           sym(cairo_set_font_size, "cairo_set_font_size") &&
-           sym(cairo_show_text, "cairo_show_text");
+#define LOAD_SYM(name) \
+  if (!(name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)))) return false
+    LOAD_SYM(cairo_xlib_surface_create);
+    LOAD_SYM(cairo_surface_destroy);
+    LOAD_SYM(cairo_surface_flush);
+    LOAD_SYM(cairo_surface_mark_dirty);
+    LOAD_SYM(cairo_image_surface_create_for_data);
+    LOAD_SYM(cairo_create);
+    LOAD_SYM(cairo_destroy);
+    LOAD_SYM(cairo_set_source_rgb);
+    LOAD_SYM(cairo_set_source_rgba);
+    LOAD_SYM(cairo_set_source_surface);
+    LOAD_SYM(cairo_paint);
+    LOAD_SYM(cairo_paint_with_alpha);
+    LOAD_SYM(cairo_rectangle);
+    LOAD_SYM(cairo_fill);
+    LOAD_SYM(cairo_stroke);
+    LOAD_SYM(cairo_arc);
+    LOAD_SYM(cairo_move_to);
+    LOAD_SYM(cairo_line_to);
+    LOAD_SYM(cairo_set_line_width);
+    LOAD_SYM(cairo_select_font_face);
+    LOAD_SYM(cairo_set_font_size);
+    LOAD_SYM(cairo_show_text);
+    LOAD_SYM(cairo_save);
+    LOAD_SYM(cairo_restore);
+    LOAD_SYM(cairo_clip);
+    LOAD_SYM(cairo_translate);
+    LOAD_SYM(cairo_scale);
+#undef LOAD_SYM
+    return true;
   }
-};
-
-struct PaSampleSpec {
-  int format;       // PA_SAMPLE_S16LE == 3
-  uint32_t rate;    // 16000
-  uint8_t channels; // 1
 };
 
 struct PulseApi {
-  void* handle = nullptr;
-  void* (*pa_simple_new)(const char* server, const char* name, int dir, const char* dev,
-                         const char* stream_name, const PaSampleSpec* ss, const void* map,
-                         const void* attr, int* error) = nullptr;
-  int (*pa_simple_read)(void* s, void* data, size_t bytes, int* error) = nullptr;
-  void (*pa_simple_free)(void* s) = nullptr;
+  void *handle = nullptr;
+  void *(*pa_simple_new)(const char *, const char *, int, const char *, const char *, const pa_sample_spec *, const void *, const void *, int *) = nullptr;
+  int (*pa_simple_read)(void *, void *, size_t, int *) = nullptr;
+  int (*pa_simple_write)(void *, const void *, size_t, int *) = nullptr;
+  int (*pa_simple_drain)(void *, int *) = nullptr;
+  void (*pa_simple_free)(void *) = nullptr;
 
   bool load() {
     handle = dlopen("libpulse-simple.so.0", RTLD_LAZY | RTLD_LOCAL);
+    if (!handle) handle = dlopen("libpulse-simple.so", RTLD_LAZY | RTLD_LOCAL);
     if (!handle) return false;
-    auto sym = [&](auto& fn, const char* name) {
-      fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(handle, name));
-      return fn != nullptr;
-    };
-    return sym(pa_simple_new, "pa_simple_new") &&
-           sym(pa_simple_read, "pa_simple_read") &&
-           sym(pa_simple_free, "pa_simple_free");
+#define LOAD_SYM(name) \
+  if (!(name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)))) return false
+    LOAD_SYM(pa_simple_new);
+    LOAD_SYM(pa_simple_read);
+    LOAD_SYM(pa_simple_write);
+    LOAD_SYM(pa_simple_drain);
+    LOAD_SYM(pa_simple_free);
+#undef LOAD_SYM
+    return true;
   }
 };
 
 // ---------------------------------------------------------------------------
-// JSON & Base64 & WAV helpers
+// JSON & HTTP Chunked/SSE/Binary Helpers (Pure C++17 STL)
 // ---------------------------------------------------------------------------
-std::string jsonEscape(const std::string& s) {
+std::string jsonEscape(const std::string &in) {
   std::string out;
-  out.reserve(s.size() + 8);
-  for (unsigned char c : s) {
-    if (c == '"') out += "\\\"";
-    else if (c == '\\') out += "\\\\";
-    else if (c == '\n') out += "\\n";
-    else if (c == '\r') out += "\\r";
-    else if (c == '\t') out += "\\t";
-    else if (c >= 0x20) out.push_back(static_cast<char>(c));
-  }
-  return out;
-}
-
-std::string jsonExtractString(const std::string& json, const std::string& key) {
-  std::string needle = "\"" + key + "\"";
-  size_t pos = json.find(needle);
-  if (pos == std::string::npos) return "";
-  pos = json.find(':', pos + needle.size());
-  if (pos == std::string::npos) return "";
-  pos = json.find('"', pos + 1);
-  if (pos == std::string::npos) return "";
-  std::string val;
-  for (size_t i = pos + 1; i < json.size(); ++i) {
-    if (json[i] == '\\' && i + 1 < json.size()) {
-      char n = json[i + 1];
-      if (n == 'n') val.push_back('\n');
-      else if (n == 'r') val.push_back('\r');
-      else if (n == 't') val.push_back('\t');
-      else val.push_back(n);
-      ++i;
-    } else if (json[i] == '"') {
-      break;
-    } else {
-      val.push_back(json[i]);
+  out.reserve(in.size() + 8);
+  for (unsigned char c : in) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+          out += buf;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
     }
   }
-  return val;
+  return out;
 }
 
-double jsonExtractNumber(const std::string& json, const std::string& key, double fallback = 0.0) {
-  std::string needle = "\"" + key + "\"";
-  size_t pos = json.find(needle);
-  if (pos == std::string::npos) return fallback;
-  pos = json.find(':', pos + needle.size());
-  if (pos == std::string::npos) return fallback;
-  ++pos;
-  while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t')) ++pos;
-  char* endp = nullptr;
-  double v = std::strtod(json.c_str() + pos, &endp);
-  return (endp != json.c_str() + pos) ? v : fallback;
-}
-
-std::string base64Encode(const uint8_t* data, size_t len) {
-  static constexpr char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+std::string urlEncode(const std::string &in) {
+  static const char *hex = "0123456789ABCDEF";
   std::string out;
-  out.reserve(((len + 2) / 3) * 4);
-  for (size_t i = 0; i < len; i += 3) {
-    uint32_t b0 = data[i];
-    uint32_t b1 = (i + 1 < len) ? data[i + 1] : 0;
-    uint32_t b2 = (i + 2 < len) ? data[i + 2] : 0;
-    uint32_t v = (b0 << 16) | (b1 << 8) | b2;
-    out.push_back(kB64[(v >> 18) & 0x3f]);
-    out.push_back(kB64[(v >> 12) & 0x3f]);
-    out.push_back((i + 1 < len) ? kB64[(v >> 6) & 0x3f] : '=');
-    out.push_back((i + 2 < len) ? kB64[v & 0x3f] : '=');
+  out.reserve(in.size() * 2);
+  for (unsigned char c : in) {
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~') {
+      out.push_back(static_cast<char>(c));
+    } else if (c == ' ') {
+      out += "%20";
+    } else {
+      out.push_back('%');
+      out.push_back(hex[(c >> 4) & 0x0F]);
+      out.push_back(hex[c & 0x0F]);
+    }
   }
   return out;
 }
 
-std::vector<uint8_t> buildWav16k(const std::vector<int16_t>& pcm) {
-  uint32_t dataBytes = static_cast<uint32_t>(pcm.size() * 2);
-  std::vector<uint8_t> wav(44 + dataBytes, 0);
-  auto putU32 = [&](size_t off, uint32_t v) {
-    wav[off] = v & 0xff;
-    wav[off + 1] = (v >> 8) & 0xff;
-    wav[off + 2] = (v >> 16) & 0xff;
-    wav[off + 3] = (v >> 24) & 0xff;
-  };
-  auto putU16 = [&](size_t off, uint16_t v) {
-    wav[off] = v & 0xff;
-    wav[off + 1] = (v >> 8) & 0xff;
-  };
-  std::memcpy(wav.data() + 0, "RIFF", 4);
-  putU32(4, 36 + dataBytes);
-  std::memcpy(wav.data() + 8, "WAVE", 4);
-  std::memcpy(wav.data() + 12, "fmt ", 4);
-  putU32(16, 16);
-  putU16(20, 1);
-  putU16(22, 1);
-  putU32(24, 16000);
-  putU32(28, 32000);
-  putU16(32, 2);
-  putU16(34, 16);
-  std::memcpy(wav.data() + 36, "data", 4);
-  putU32(40, dataBytes);
-  if (dataBytes > 0) {
-    std::memcpy(wav.data() + 44, pcm.data(), dataBytes);
+std::string jsonExtractString(const std::string &json, const std::string &key) {
+  std::string needle = "\"" + key + "\"";
+  size_t pos = json.find(needle);
+  while (pos != std::string::npos) {
+    size_t colon = json.find(':', pos + needle.size());
+    if (colon == std::string::npos) return "";
+    size_t i = colon + 1;
+    while (i < json.size() && (json[i] == ' ' || json[i] == '\t' || json[i] == '\n' || json[i] == '\r')) i++;
+    if (i < json.size() && json[i] == '"') {
+      i++;
+      std::string val;
+      while (i < json.size()) {
+        if (json[i] == '\\' && i + 1 < json.size()) {
+          char esc = json[i + 1];
+          if (esc == 'n') val.push_back('\n');
+          else if (esc == 'r') val.push_back('\r');
+          else if (esc == 't') val.push_back('\t');
+          else val.push_back(esc);
+          i += 2;
+        } else if (json[i] == '"') {
+          return val;
+        } else {
+          val.push_back(json[i++]);
+        }
+      }
+      return val;
+    }
+    pos = json.find(needle, pos + needle.size());
   }
-  return wav;
+  return "";
 }
 
-// ---------------------------------------------------------------------------
-// Native POSIX TCP loopback HTTP client (127.0.0.1:$PORT)
-// ---------------------------------------------------------------------------
-struct HttpResponse {
-  int status = 0;
-  std::string body;
+double jsonExtractNumber(const std::string &json, const std::string &key, double fallback) {
+  std::string needle = "\"" + key + "\"";
+  size_t pos = json.find(needle);
+  if (pos == std::string::npos) return fallback;
+  size_t colon = json.find(':', pos + needle.size());
+  if (colon == std::string::npos) return fallback;
+  size_t i = colon + 1;
+  while (i < json.size() && (json[i] == ' ' || json[i] == '\t')) i++;
+  char *endp = nullptr;
+  double v = std::strtod(json.c_str() + i, &endp);
+  if (endp == json.c_str() + i) return fallback;
+  return v;
+}
+
+std::string jsonExtractFirstArrayObject(const std::string &json, const std::string &arrayKey) {
+  std::string needle = "\"" + arrayKey + "\"";
+  size_t pos = json.find(needle);
+  if (pos == std::string::npos) return "";
+  size_t arrStart = json.find('[', pos + needle.size());
+  if (arrStart == std::string::npos) return "";
+  size_t objStart = json.find('{', arrStart);
+  if (objStart == std::string::npos) return "";
+  int depth = 0;
+  bool inStr = false;
+  for (size_t i = objStart; i < json.size(); i++) {
+    char c = json[i];
+    if (c == '\\' && inStr) {
+      i++;
+      continue;
+    }
+    if (c == '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (c == '{') depth++;
+    else if (c == '}') {
+      depth--;
+      if (depth == 0) return json.substr(objStart, i - objStart + 1);
+    }
+  }
+  return "";
+}
+
+// Handles HTTP/1.1 Transfer-Encoding: chunked across arbitrary TCP recv() boundaries
+class ChunkedStreamDecoder {
+ public:
+  void feed(const std::string &raw, std::string &outDecoded) {
+    buf_ += raw;
+    while (!done_) {
+      if (needChunkHeader_) {
+        size_t nl = buf_.find("\r\n");
+        if (nl == std::string::npos) break;
+        std::string sizeLine = buf_.substr(0, nl);
+        size_t semi = sizeLine.find(';');
+        if (semi != std::string::npos) sizeLine = sizeLine.substr(0, semi);
+        char *endp = nullptr;
+        unsigned long chunkLen = std::strtoul(sizeLine.c_str(), &endp, 16);
+        if (endp == sizeLine.c_str()) {
+          // Malformed header — treat remaining as raw text
+          outDecoded += buf_;
+          buf_.clear();
+          done_ = true;
+          break;
+        }
+        buf_.erase(0, nl + 2);
+        if (chunkLen == 0) {
+          done_ = true;
+          buf_.clear();
+          break;
+        }
+        remainingInChunk_ = static_cast<size_t>(chunkLen);
+        needChunkHeader_ = false;
+      } else {
+        if (buf_.size() < remainingInChunk_ + 2) {
+          if (!buf_.empty() && remainingInChunk_ > buf_.size()) {
+            outDecoded.append(buf_);
+            remainingInChunk_ -= buf_.size();
+            buf_.clear();
+          }
+          break;
+        }
+        outDecoded.append(buf_, 0, remainingInChunk_);
+        buf_.erase(0, remainingInChunk_ + 2);
+        remainingInChunk_ = 0;
+        needChunkHeader_ = true;
+      }
+    }
+  }
+
+  bool isDone() const { return done_; }
+
+ private:
+  std::string buf_;
+  size_t remainingInChunk_ = 0;
+  bool needChunkHeader_ = true;
+  bool done_ = false;
 };
 
-int connectLoopback(int port, int timeoutMs = 1500) {
+int connectLoopback(int port) {
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) return -1;
-  struct timeval tv;
-  tv.tv_sec = timeoutMs / 1000;
-  tv.tv_usec = (timeoutMs % 1000) * 1000;
-  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-  setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(static_cast<uint16_t>(port));
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+  if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {
     close(fd);
     return -1;
   }
   return fd;
 }
 
-std::string decodeChunked(const std::string& raw) {
-  std::string out;
-  size_t pos = 0;
-  while (pos < raw.size()) {
-    size_t lineEnd = raw.find("\r\n", pos);
-    if (lineEnd == std::string::npos) break;
-    std::string hexLen = raw.substr(pos, lineEnd - pos);
-    size_t semi = hexLen.find(';');
-    if (semi != std::string::npos) hexLen = hexLen.substr(0, semi);
-    size_t chunkLen = std::strtoul(hexLen.c_str(), nullptr, 16);
-    pos = lineEnd + 2;
-    if (chunkLen == 0) break;
-    if (pos + chunkLen > raw.size()) {
-      out.append(raw, pos, raw.size() - pos);
-      break;
-    }
-    out.append(raw, pos, chunkLen);
-    pos += chunkLen + 2;
-  }
-  return out;
-}
-
-HttpResponse httpRequest(int port, const std::string& method, const std::string& path,
-                         const std::string& jsonBody = "", int timeoutMs = 4000) {
-  HttpResponse res;
-  int fd = connectLoopback(port, timeoutMs);
-  if (fd < 0) return res;
-
+bool httpRequestRaw(
+    int port,
+    const std::string &method,
+    const std::string &path,
+    const std::string &body,
+    std::string &outBody,
+    int &outStatus) {
+  outStatus = 0;
+  int fd = connectLoopback(port);
+  if (fd < 0) return false;
   std::ostringstream req;
   req << method << " " << path << " HTTP/1.1\r\n"
       << "Host: 127.0.0.1:" << port << "\r\n"
-      << "Connection: close\r\n";
-  if (!jsonBody.empty()) {
-    req << "Content-Type: application/json\r\n"
-        << "Content-Length: " << jsonBody.size() << "\r\n";
-  }
-  req << "\r\n" << jsonBody;
-  std::string reqStr = req.str();
-  size_t sent = 0;
-  while (sent < reqStr.size()) {
-    ssize_t n = send(fd, reqStr.data() + sent, reqStr.size() - sent, 0);
-    if (n <= 0) {
-      close(fd);
-      return res;
-    }
-    sent += static_cast<size_t>(n);
-  }
-
-  std::string raw;
-  char buf[4096];
-  while (true) {
-    ssize_t n = recv(fd, buf, sizeof(buf), 0);
-    if (n <= 0) break;
-    raw.append(buf, static_cast<size_t>(n));
-  }
-  close(fd);
-
-  size_t hdrEnd = raw.find("\r\n\r\n");
-  if (hdrEnd == std::string::npos) return res;
-  std::string hdr = raw.substr(0, hdrEnd);
-  std::string body = raw.substr(hdrEnd + 4);
-  size_t sp = hdr.find(' ');
-  if (sp != std::string::npos) {
-    res.status = std::atoi(hdr.c_str() + sp + 1);
-  }
-  if (hdr.find("Transfer-Encoding: chunked") != std::string::npos ||
-      hdr.find("transfer-encoding: chunked") != std::string::npos) {
-    res.body = decodeChunked(body);
-  } else {
-    res.body = std::move(body);
-  }
-  return res;
-}
-
-template <typename Callback>
-bool httpStreamChat(int port, const std::string& prompt, Callback onToken) {
-  int fd = connectLoopback(port, 25000);
-  if (fd < 0) return false;
-  std::string body = std::string("{\"conversationId\":\"default-session\",\"prompt\":\"") +
-                     jsonEscape(prompt) + "\"}";
-  std::ostringstream req;
-  req << "POST /api/chat/stream HTTP/1.1\r\n"
-      << "Host: 127.0.0.1:" << port << "\r\n"
-      << "Content-Type: application/json\r\n"
-      << "Accept: text/event-stream\r\n"
       << "Connection: close\r\n"
+      << "Content-Type: application/json\r\n"
       << "Content-Length: " << body.size() << "\r\n\r\n"
       << body;
   std::string reqStr = req.str();
@@ -486,891 +520,1224 @@ bool httpStreamChat(int port, const std::string& prompt, Callback onToken) {
     }
     sent += static_cast<size_t>(n);
   }
-
-  std::string bufAcc;
-  bool pastHeader = false;
-  char chunk[2048];
+  std::string raw;
+  char buf[8192];
   while (true) {
-    ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
+    ssize_t n = recv(fd, buf, sizeof(buf), 0);
     if (n <= 0) break;
-    bufAcc.append(chunk, static_cast<size_t>(n));
-    if (!pastHeader) {
-      size_t hdrEnd = bufAcc.find("\r\n\r\n");
-      if (hdrEnd == std::string::npos) continue;
-      bufAcc.erase(0, hdrEnd + 4);
-      pastHeader = true;
-    }
-    size_t nl;
-    while ((nl = bufAcc.find('\n')) != std::string::npos) {
-      std::string line = bufAcc.substr(0, nl);
-      bufAcc.erase(0, nl + 1);
-      if (!line.empty() && line.back() == '\r') line.pop_back();
-      if (line.rfind("data:", 0) == 0) {
-        std::string payload = line.substr(5);
-        while (!payload.empty() && payload[0] == ' ') payload.erase(0, 1);
-        std::string evType = jsonExtractString(payload, "type");
-        if (evType == "token") {
-          std::string txt = jsonExtractString(payload, "text");
-          if (!txt.empty()) onToken(txt);
-        } else if (evType == "tool_result") {
-          std::string summary = jsonExtractString(payload, "summary");
-          if (!summary.empty()) onToken("\n" + summary + "\n");
-        }
-      }
-    }
+    raw.append(buf, static_cast<size_t>(n));
   }
   close(fd);
-  return pastHeader;
+  size_t hdrEnd = raw.find("\r\n\r\n");
+  if (hdrEnd == std::string::npos) return false;
+  std::string hdrs = raw.substr(0, hdrEnd);
+  size_t sp1 = hdrs.find(' ');
+  if (sp1 != std::string::npos) {
+    outStatus = std::atoi(hdrs.c_str() + sp1 + 1);
+  }
+  std::string lowerHdrs = hdrs;
+  for (char &ch : lowerHdrs) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  std::string payload = raw.substr(hdrEnd + 4);
+  if (lowerHdrs.find("transfer-encoding: chunked") != std::string::npos) {
+    ChunkedStreamDecoder dec;
+    std::string decoded;
+    dec.feed(payload, decoded);
+    outBody = decoded;
+  } else {
+    outBody = payload;
+  }
+  return outStatus >= 200 && outStatus < 300;
+}
+
+bool httpRequest(int port, const std::string &method, const std::string &path, const std::string &body, std::string &outBody) {
+  int st = 0;
+  return httpRequestRaw(port, method, path, body, outBody, st);
+}
+
+std::string base64Encode(const uint8_t *data, size_t len) {
+  static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve(((len + 2) / 3) * 4);
+  for (size_t i = 0; i < len; i += 3) {
+    uint32_t v = static_cast<uint32_t>(data[i]) << 16;
+    if (i + 1 < len) v |= static_cast<uint32_t>(data[i + 1]) << 8;
+    if (i + 2 < len) v |= static_cast<uint32_t>(data[i + 2]);
+    out.push_back(tbl[(v >> 18) & 63]);
+    out.push_back(tbl[(v >> 12) & 63]);
+    out.push_back(i + 1 < len ? tbl[(v >> 6) & 63] : '=');
+    out.push_back(i + 2 < len ? tbl[v & 63] : '=');
+  }
+  return out;
+}
+
+std::vector<uint8_t> buildWavFromPcm16(const std::vector<int16_t> &samples, uint32_t rate) {
+  uint32_t dataSize = static_cast<uint32_t>(samples.size() * sizeof(int16_t));
+  std::vector<uint8_t> wav(44 + dataSize, 0);
+  std::memcpy(wav.data(), "RIFF", 4);
+  uint32_t riffSize = 36 + dataSize;
+  std::memcpy(wav.data() + 4, &riffSize, 4);
+  std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+  uint32_t fmtLen = 16;
+  uint16_t pcmFmt = 1, ch = 1, align = 2, bits = 16;
+  uint32_t byteRate = rate * 2;
+  std::memcpy(wav.data() + 16, &fmtLen, 4);
+  std::memcpy(wav.data() + 20, &pcmFmt, 2);
+  std::memcpy(wav.data() + 22, &ch, 2);
+  std::memcpy(wav.data() + 24, &rate, 4);
+  std::memcpy(wav.data() + 28, &byteRate, 4);
+  std::memcpy(wav.data() + 32, &align, 2);
+  std::memcpy(wav.data() + 34, &bits, 2);
+  std::memcpy(wav.data() + 36, "data", 4);
+  std::memcpy(wav.data() + 40, &dataSize, 4);
+  if (dataSize > 0) std::memcpy(wav.data() + 44, samples.data(), dataSize);
+  return wav;
 }
 
 // ---------------------------------------------------------------------------
-// Native Linux /proc telemetry collector (works even if Node backend offline)
+// Application State, Tile Surface Cache & Telemetry
 // ---------------------------------------------------------------------------
-struct NativeSysStats {
-  double cpuPct = 0.0;
-  double ramUsedGb = 0.0;
-  double ramTotalGb = 0.0;
-  std::string osName = "Linux Native ELF";
+enum class NavTab { CORE, MAP, STUDIO3D, SETTINGS };
+
+struct ChatLine {
+  bool isUser;
+  std::string text;
 };
 
-NativeSysStats readLinuxSysStats() {
-  static uint64_t prevTotal = 0;
-  static uint64_t prevIdle = 0;
-  NativeSysStats st;
-
-  std::ifstream statf("/proc/stat");
-  std::string label;
-  if (statf >> label && label == "cpu") {
-    uint64_t user = 0, nice = 0, sys = 0, idle = 0, iowait = 0, irq = 0, softirq = 0, steal = 0;
-    statf >> user >> nice >> sys >> idle >> iowait >> irq >> softirq >> steal;
-    uint64_t total = user + nice + sys + idle + iowait + irq + softirq + steal;
-    uint64_t idleAll = idle + iowait;
-    if (prevTotal > 0 && total > prevTotal) {
-      uint64_t dt = total - prevTotal;
-      uint64_t di = idleAll - prevIdle;
-      st.cpuPct = 100.0 * static_cast<double>(dt - di) / static_cast<double>(dt);
-    }
-    prevTotal = total;
-    prevIdle = idleAll;
+struct Rect {
+  int x = 0, y = 0, w = 0, h = 0;
+  bool contains(int px, int py) const {
+    return px >= x && px < x + w && py >= y && py < y + h;
   }
+};
 
-  std::ifstream memf("/proc/meminfo");
-  std::string line;
-  double memTotalKb = 0, memAvailKb = 0;
-  while (std::getline(memf, line)) {
-    if (line.rfind("MemTotal:", 0) == 0) memTotalKb = std::strtod(line.c_str() + 9, nullptr);
-    else if (line.rfind("MemAvailable:", 0) == 0) memAvailKb = std::strtod(line.c_str() + 13, nullptr);
-  }
-  if (memTotalKb > 0) {
-    st.ramTotalGb = memTotalKb / (1024.0 * 1024.0);
-    st.ramUsedGb = std::max(0.0, (memTotalKb - memAvailKb) / (1024.0 * 1024.0));
-  }
-
-  std::ifstream osf("/etc/os-release");
-  while (std::getline(osf, line)) {
-    if (line.rfind("PRETTY_NAME=", 0) == 0) {
-      std::string v = line.substr(12);
-      if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
-      if (!v.empty()) st.osName = v;
-      break;
-    }
-  }
-  return st;
-}
-
-// ---------------------------------------------------------------------------
-// Application State & Native UI
-// ---------------------------------------------------------------------------
-enum class CenterTab { CORE = 0, MAP = 1, MODELS = 2 };
-
-struct ChatMsg {
-  std::string role; // "USER" | "J.A.R.V.I.S"
-  std::string text;
+struct CachedTileBitmap {
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> pixels; // Premultiplied BGRA (CAIRO_FORMAT_ARGB32)
+  void *surface = nullptr;     // Cairo image surface owned by UI thread
 };
 
 struct AppState {
   int port = 3000;
-  std::mutex mtx;
   std::atomic<bool> running{true};
-  std::atomic<bool> backendOnline{false};
-  std::atomic<bool> streaming{false};
+  std::atomic<bool> needsRedraw{true};
+  std::atomic<bool> streamingReply{false};
   std::atomic<bool> recordingMic{false};
-  std::atomic<bool> micMuted{false};
-  std::atomic<bool> fullscreen{false};
+  std::atomic<bool> mouseDraggingMap{false};
+  int lastDragX = 0;
+  int lastDragY = 0;
 
-  CenterTab tab = CenterTab::CORE;
+  std::mutex mu;
+  NavTab activeTab = NavTab::CORE;
+  std::string inputBuffer;
+  std::string mapSearchBuffer;
+  bool focusMapSearch = false;
+  std::string statusLine = "JARVIS Native Core Online";
+  std::vector<ChatLine> messages{
+      {false, "JARVIS MARK LVI native X11/Cairo core ready. Type or click Mic to speak."},
+  };
+
+  // Telemetry snapshot
   double cpuPct = 0.0;
   double ramUsedGb = 0.0;
   double ramTotalGb = 0.0;
-  std::string osName = "Linux x86_64 Native ELF";
-  std::string routingMode = "hybrid_auto";
-  std::string activeModel = "gemini-3.5-flash";
-  std::string mapSearchQuery = "";
-  std::string mapResultLabel = "Earth · 3D Geodesic Orbital Sphere";
+  std::string osName = "Linux";
+  std::string activeModel = "hybrid_auto";
+
+  // Global Satellite Map state (Mercator / Web Tile Zoom)
   double mapLat = 33.5731;
   double mapLon = -7.5898;
-  double mapZoom = 1.0; // <= 2.2 shows 3D geodesic globe, > 2.2 zooms coordinate grid
-  bool mapEditingSearch = false;
+  double mapZoom = 3.0;
+  std::string mapPinLabel = "Casablanca, Morocco";
+  double mapMarkerLat = 33.5731;
+  double mapMarkerLon = -7.5898;
 
-  std::string inputText;
-  int scrollOffset = 0;
-  std::vector<ChatMsg> messages;
-  std::vector<std::string> localModels = {
-    "Qwen 2.5 7B Instruct Q4_K_M (Fast Offline Core)",
-    "Llama 3.2 3B Instruct Q4_K_M (Low-RAM Ultra Fast)",
-    "DeepSeek R1 Distill 7B Q4_K_M (Reasoning)",
-    "Gemma 3 4B IT Q4_K_M (Balanced Multimodal)"
-  };
-};
+  // Decoded BMP tile cache ("satellite/z/x/y" or "labels/z/x/y")
+  std::unordered_map<std::string, CachedTileBitmap> tileCache;
+  std::unordered_set<std::string> tilePending;
+  CairoApi *cairo = nullptr; // used to release cached cairo surfaces cleanly
 
-struct Rect {
-  int x, y, w, h;
-  bool contains(int px, int py) const {
-    return px >= x && px <= x + w && py >= y && py <= y + h;
+  // Hit-test rectangles computed during draw
+  Rect btnTabCore, btnTabMap, btnTabStudio, btnTabSettings;
+  Rect btnMic, btnSend, btnClearChat;
+  Rect mapViewport, mapSearchBox, btnMapSearch, btnZoomIn, btnZoomOut;
+
+  // Tracked background worker threads (never detached with dangling refs)
+  std::mutex workersMu;
+  std::vector<std::thread> workers;
+
+  ~AppState() {
+    if (cairo && cairo->cairo_surface_destroy) {
+      for (auto &kv : tileCache) {
+        if (kv.second.surface) {
+          cairo->cairo_surface_destroy(kv.second.surface);
+          kv.second.surface = nullptr;
+        }
+      }
+    }
   }
 };
 
-std::vector<std::string> wrapText(const std::string& text, size_t maxChars) {
-  std::vector<std::string> lines;
-  std::istringstream iss(text);
-  std::string para;
-  while (std::getline(iss, para)) {
-    if (para.empty()) {
-      lines.push_back("");
-      continue;
+template <typename Fn>
+void launchTrackedWorker(const std::shared_ptr<AppState> &st, Fn &&fn) {
+  std::lock_guard<std::mutex> lk(st->workersMu);
+  if (!st->running.load()) return;
+  st->workers.emplace_back([st, fn = std::forward<Fn>(fn)]() mutable {
+    fn(st);
+  });
+}
+
+void joinAllWorkers(const std::shared_ptr<AppState> &st) {
+  std::vector<std::thread> localWorkers;
+  {
+    std::lock_guard<std::mutex> lk(st->workersMu);
+    localWorkers.swap(st->workers);
+  }
+  for (auto &t : localWorkers) {
+    if (t.joinable()) t.join();
+  }
+}
+
+void readHostTelemetry(const std::shared_ptr<AppState> &st) {
+  long memTotalKb = 0, memAvailKb = 0;
+  std::ifstream meminfo("/proc/meminfo");
+  std::string k;
+  long val = 0;
+  std::string unit;
+  while (meminfo >> k >> val >> unit) {
+    if (k == "MemTotal:") memTotalKb = val;
+    else if (k == "MemAvailable:") memAvailKb = val;
+  }
+  std::ifstream osrel("/etc/os-release");
+  std::string line, pretty = "Linux Desktop";
+  while (std::getline(osrel, line)) {
+    if (line.rfind("PRETTY_NAME=", 0) == 0) {
+      pretty = line.substr(12);
+      if (!pretty.empty() && pretty.front() == '"') pretty.erase(0, 1);
+      if (!pretty.empty() && pretty.back() == '"') pretty.pop_back();
+      break;
     }
-    size_t i = 0;
-    while (i < para.size()) {
-      if (para.size() - i <= maxChars) {
-        lines.push_back(para.substr(i));
+  }
+  double load1 = 0.0;
+  std::ifstream loadf("/proc/loadavg");
+  loadf >> load1;
+  long cores = sysconf(_SC_NPROCESSORS_ONLN);
+  if (cores < 1) cores = 1;
+
+  std::lock_guard<std::mutex> lk(st->mu);
+  st->ramTotalGb = memTotalKb / (1024.0 * 1024.0);
+  st->ramUsedGb = std::max(0L, memTotalKb - memAvailKb) / (1024.0 * 1024.0);
+  st->cpuPct = std::min(100.0, (load1 / static_cast<double>(cores)) * 100.0);
+  st->osName = pretty;
+}
+
+bool parseBmp32(const std::string &bmpBytes, int &outW, int &outH, std::vector<uint8_t> &outPixels) {
+  if (bmpBytes.size() < 54 || bmpBytes[0] != 'B' || bmpBytes[1] != 'M') return false;
+  const uint8_t *b = reinterpret_cast<const uint8_t *>(bmpBytes.data());
+  auto rdU32 = [&](size_t off) -> uint32_t {
+    return uint32_t(b[off]) | (uint32_t(b[off + 1]) << 8) | (uint32_t(b[off + 2]) << 16) | (uint32_t(b[off + 3]) << 24);
+  };
+  auto rdI32 = [&](size_t off) -> int32_t { return static_cast<int32_t>(rdU32(off)); };
+  auto rdU16 = [&](size_t off) -> uint16_t { return uint16_t(b[off]) | (uint16_t(b[off + 1]) << 8); };
+
+  uint32_t dataOff = rdU32(10);
+  int32_t w = rdI32(18);
+  int32_t hSigned = rdI32(22);
+  uint16_t bpp = rdU16(28);
+  if (w <= 0 || hSigned == 0 || bpp != 32 || w > 1024 || std::abs(hSigned) > 1024) return false;
+  int h = std::abs(hSigned);
+  size_t needed = size_t(w) * size_t(h) * 4;
+  if (dataOff + needed > bmpBytes.size()) return false;
+
+  outW = w;
+  outH = h;
+  outPixels.resize(needed);
+  if (hSigned < 0) {
+    // Top-down scanlines matching Cairo ARGB32
+    std::memcpy(outPixels.data(), b + dataOff, needed);
+  } else {
+    size_t rowBytes = size_t(w) * 4;
+    for (int y = 0; y < h; y++) {
+      std::memcpy(outPixels.data() + size_t(h - 1 - y) * rowBytes, b + dataOff + size_t(y) * rowBytes, rowBytes);
+    }
+  }
+  return true;
+}
+
+void requestMapTileAsync(const std::shared_ptr<AppState> &st, const std::string &style, int z, int x, int y) {
+  std::string key = style + "/" + std::to_string(z) + "/" + std::to_string(x) + "/" + std::to_string(y);
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    if (st->tileCache.count(key) || st->tilePending.count(key)) return;
+    st->tilePending.insert(key);
+  }
+  launchTrackedWorker(st, [key, style, z, x, y](const std::shared_ptr<AppState> &app) {
+    std::string bmpRaw;
+    std::string path = "/api/map/tile-bmp/" + style + "/" + std::to_string(z) + "/" + std::to_string(x) + "/" + std::to_string(y);
+    int w = 0, h = 0;
+    std::vector<uint8_t> px;
+    if (app->running.load() && httpRequest(app->port, "GET", path, "", bmpRaw) && parseBmp32(bmpRaw, w, h, px)) {
+      std::lock_guard<std::mutex> lk(app->mu);
+      if (app->tileCache.size() > 160) {
+        auto it = app->tileCache.begin();
+        if (it->second.surface && app->cairo && app->cairo->cairo_surface_destroy) {
+          app->cairo->cairo_surface_destroy(it->second.surface);
+        }
+        app->tileCache.erase(it);
+      }
+      CachedTileBitmap bmp;
+      bmp.width = w;
+      bmp.height = h;
+      bmp.pixels = std::move(px);
+      app->tileCache[key] = std::move(bmp);
+      app->tilePending.erase(key);
+      app->needsRedraw.store(true);
+    } else {
+      std::lock_guard<std::mutex> lk(app->mu);
+      app->tilePending.erase(key);
+    }
+  });
+}
+
+void httpStreamChat(const std::shared_ptr<AppState> &st, const std::string &prompt) {
+  int fd = connectLoopback(st->port);
+  if (fd < 0) {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->messages.push_back({false, "Local engine starting up or unreachable on 127.0.0.1."});
+    st->streamingReply.store(false);
+    st->needsRedraw.store(true);
+    return;
+  }
+
+  std::string body = "{\"conversationId\":\"native-linux\",\"message\":\"" + jsonEscape(prompt) + "\"}";
+  std::ostringstream req;
+  req << "POST /api/chat/stream HTTP/1.1\r\n"
+      << "Host: 127.0.0.1:" << st->port << "\r\n"
+      << "Connection: close\r\n"
+      << "Content-Type: application/json\r\n"
+      << "Content-Length: " << body.size() << "\r\n\r\n"
+      << body;
+  std::string reqStr = req.str();
+  size_t sent = 0;
+  while (sent < reqStr.size()) {
+    ssize_t n = send(fd, reqStr.data() + sent, reqStr.size() - sent, 0);
+    if (n <= 0) {
+      close(fd);
+      std::lock_guard<std::mutex> lk(st->mu);
+      st->messages.push_back({false, "Failed to send prompt to local JARVIS backend."});
+      st->streamingReply.store(false);
+      st->needsRedraw.store(true);
+      return;
+    }
+    sent += static_cast<size_t>(n);
+  }
+
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->messages.push_back({false, ""});
+    st->statusLine = "Streaming JARVIS response...";
+    st->needsRedraw.store(true);
+  }
+
+  std::string rawAccum;
+  std::string sseBuf;
+  bool headersParsed = false;
+  bool isChunked = false;
+  ChunkedStreamDecoder chunkDecoder;
+  char buf[4096];
+
+  auto processSseEvents = [&](const std::string &chunk) {
+    sseBuf += chunk;
+    size_t pos = 0;
+    while (true) {
+      size_t nl = sseBuf.find('\n', pos);
+      if (nl == std::string::npos) {
+        sseBuf.erase(0, pos);
         break;
       }
-      size_t cut = para.rfind(' ', i + maxChars);
-      if (cut == std::string::npos || cut <= i) cut = i + maxChars;
-      lines.push_back(para.substr(i, cut - i));
-      i = cut;
-      while (i < para.size() && para[i] == ' ') ++i;
+      std::string line = sseBuf.substr(pos, nl - pos);
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      pos = nl + 1;
+      if (line.rfind("data:", 0) == 0) {
+        std::string jsonStr = line.substr(5);
+        while (!jsonStr.empty() && jsonStr.front() == ' ') jsonStr.erase(0, 1);
+        std::string evType = jsonExtractString(jsonStr, "type");
+        if (evType == "delta" || evType == "token") {
+          std::string tok = jsonExtractString(jsonStr, "text");
+          if (tok.empty()) tok = jsonExtractString(jsonStr, "content");
+          if (!tok.empty()) {
+            std::lock_guard<std::mutex> lk(st->mu);
+            if (!st->messages.empty()) st->messages.back().text += tok;
+            st->needsRedraw.store(true);
+          }
+        } else if (evType == "meta") {
+          std::string mdl = jsonExtractString(jsonStr, "model_used");
+          if (!mdl.empty()) {
+            std::lock_guard<std::mutex> lk(st->mu);
+            st->activeModel = mdl;
+            st->needsRedraw.store(true);
+          }
+        } else if (evType == "tool_status" || evType == "tool_result") {
+          std::string tname = jsonExtractString(jsonStr, "name");
+          std::string tstatus = jsonExtractString(jsonStr, "status");
+          if (!tname.empty()) {
+            std::lock_guard<std::mutex> lk(st->mu);
+            st->statusLine = "Tool " + tname + (tstatus.empty() ? "" : " [" + tstatus + "]");
+            st->needsRedraw.store(true);
+          }
+        } else if (evType == "error") {
+          std::string errTxt = jsonExtractString(jsonStr, "error");
+          if (errTxt.empty()) errTxt = jsonExtractString(jsonStr, "message");
+          if (!errTxt.empty()) {
+            std::lock_guard<std::mutex> lk(st->mu);
+            if (!st->messages.empty() && st->messages.back().text.empty()) {
+              st->messages.back().text = "Error: " + errTxt;
+            }
+            st->statusLine = errTxt;
+            st->needsRedraw.store(true);
+          }
+        } else if (evType == "done") {
+          std::lock_guard<std::mutex> lk(st->mu);
+          st->statusLine = "Ready";
+          st->needsRedraw.store(true);
+        }
+      }
     }
-  }
-  if (lines.empty()) lines.push_back("");
-  return lines;
-}
-
-void drawTextCairo(CairoApi& c, void* cr, double x, double y, double sz,
-                   const std::string& txt, double r, double g, double b, double a = 1.0,
-                   bool bold = false) {
-  c.cairo_set_source_rgba(cr, r, g, b, a);
-  c.cairo_select_font_face(cr, "DejaVu Sans Mono", 0, bold ? 1 : 0);
-  c.cairo_set_font_size(cr, sz);
-  c.cairo_move_to(cr, x, y);
-  c.cairo_show_text(cr, txt.c_str());
-}
-
-void renderFrameCairo(X11Api& x11, CairoApi& c, void* dpy, Window win, void* gc,
-                      Pixmap& backPix, int& pixW, int& pixH, int w, int h,
-                      AppState& state, double tSec,
-                      Rect& outBtnCore, Rect& outBtnMap, Rect& outBtnModels,
-                      Rect& outBtnMute, Rect& outBtnTalk, Rect& outBtnSend,
-                      Rect& outBtnModeOff, Rect& outBtnModeHyb, Rect& outBtnModeOn,
-                      Rect& outBtnZoomIn, Rect& outBtnZoomOut, Rect& outMapBox,
-                      Rect& outChatBox) {
-  int depth = x11.XDefaultDepth(dpy, x11.XDefaultScreen(dpy));
-  void* visual = x11.XDefaultVisual(dpy, x11.XDefaultScreen(dpy));
-  if (!backPix || pixW != w || pixH != h) {
-    if (backPix) x11.XFreePixmap(dpy, backPix);
-    backPix = x11.XCreatePixmap(dpy, win, static_cast<unsigned int>(w), static_cast<unsigned int>(h), static_cast<unsigned int>(depth));
-    pixW = w;
-    pixH = h;
-  }
-
-  void* surf = c.cairo_xlib_surface_create(dpy, backPix, visual, w, h);
-  void* cr = c.cairo_create(surf);
-
-  // Pure Black Monochrome Canvas
-  c.cairo_set_source_rgba(cr, 0.02, 0.02, 0.02, 1.0);
-  c.cairo_paint(cr);
-
-  // Snapshot shared state quickly
-  CenterTab activeTab;
-  double cpu, rUsed, rTot, mLat, mLon, mZoom;
-  std::string osName, routing, model, mapLabel, mapQ, input;
-  std::vector<ChatMsg> msgs;
-  std::vector<std::string> modelsList;
-  bool online = state.backendOnline.load();
-  bool streaming = state.streaming.load();
-  bool recMic = state.recordingMic.load();
-  bool muted = state.micMuted.load();
-  bool mapEditing;
-  {
-    std::lock_guard<std::mutex> lk(state.mtx);
-    activeTab = state.tab;
-    cpu = state.cpuPct;
-    rUsed = state.ramUsedGb;
-    rTot = state.ramTotalGb;
-    osName = state.osName;
-    routing = state.routingMode;
-    model = state.activeModel;
-    mLat = state.mapLat;
-    mLon = state.mapLon;
-    mZoom = state.mapZoom;
-    mapLabel = state.mapResultLabel;
-    mapQ = state.mapSearchQuery;
-    mapEditing = state.mapEditingSearch;
-    input = state.inputText;
-    msgs = state.messages;
-    modelsList = state.localModels;
-  }
-
-  // Top Header Bar (h=48)
-  c.cairo_set_source_rgba(cr, 0.05, 0.05, 0.05, 1.0);
-  c.cairo_rectangle(cr, 0, 0, w, 48);
-  c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.16);
-  c.cairo_set_line_width(cr, 1.0);
-  c.cairo_move_to(cr, 0, 48);
-  c.cairo_line_to(cr, w, 48);
-  c.cairo_stroke(cr);
-
-  drawTextCairo(c, cr, 18, 30, 15.0, "J.A.R.V.I.S  //  MARK LVI NATIVE LINUX", 1, 1, 1, 0.96, true);
-  std::string statusTag = online ? "ENGINE ONLINE :127.0.0.1" : "STANDALONE NATIVE TELEMETRY";
-  drawTextCairo(c, cr, w - 260, 29, 11.0, statusTag, 0.85, 0.85, 0.85, 0.78, false);
-
-  // Left Panel (260px)
-  const int leftW = std::min(265, w / 4);
-  const int rightW = std::min(390, std::max(300, w / 3));
-  const int centerX = leftW;
-  const int centerW = std::max(260, w - leftW - rightW);
-
-  c.cairo_set_source_rgba(cr, 0.04, 0.04, 0.04, 1.0);
-  c.cairo_rectangle(cr, 0, 48, leftW, h - 48);
-  c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
-  c.cairo_move_to(cr, leftW, 48);
-  c.cairo_line_to(cr, leftW, h);
-  c.cairo_stroke(cr);
-
-  drawTextCairo(c, cr, 16, 76, 11.5, "HARDWARE TELEMETRY", 1, 1, 1, 0.7, true);
-  char buf[128];
-  std::snprintf(buf, sizeof(buf), "CPU LOAD : %5.1f%%", cpu);
-  drawTextCairo(c, cr, 16, 104, 12.0, buf, 1, 1, 1, 0.95);
-  // CPU bar
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.12);
-  c.cairo_rectangle(cr, 16, 112, leftW - 32, 6);
-  c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.92);
-  c.cairo_rectangle(cr, 16, 112, (leftW - 32) * std::clamp(cpu / 100.0, 0.02, 1.0), 6);
-  c.cairo_fill(cr);
-
-  std::snprintf(buf, sizeof(buf), "MEMORY   : %.1f / %.1f GB", rUsed, rTot);
-  drawTextCairo(c, cr, 16, 144, 12.0, buf, 1, 1, 1, 0.95);
-  double ramFrac = rTot > 0 ? std::clamp(rUsed / rTot, 0.02, 1.0) : 0.25;
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.12);
-  c.cairo_rectangle(cr, 16, 152, leftW - 32, 6);
-  c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.92);
-  c.cairo_rectangle(cr, 16, 152, (leftW - 32) * ramFrac, 6);
-  c.cairo_fill(cr);
-
-  drawTextCairo(c, cr, 16, 184, 10.5, ("HOST: " + osName.substr(0, 26)).c_str(), 1, 1, 1, 0.6);
-  drawTextCairo(c, cr, 16, 204, 10.5, ("MODEL: " + model.substr(0, 24)).c_str(), 1, 1, 1, 0.6);
-
-  // Routing Mode Selector
-  drawTextCairo(c, cr, 16, 244, 11.5, "ROUTING MODE", 1, 1, 1, 0.7, true);
-  outBtnModeOff = {16, 256, leftW - 32, 30};
-  outBtnModeHyb = {16, 292, leftW - 32, 30};
-  outBtnModeOn = {16, 328, leftW - 32, 30};
-  auto drawBtn = [&](const Rect& r, const char* lbl, bool active, bool alert = false) {
-    c.cairo_set_source_rgba(cr, active ? 0.95 : 0.09, active ? 0.95 : 0.09, active ? 0.95 : 0.09, 1.0);
-    c.cairo_rectangle(cr, r.x, r.y, r.w, r.h);
-    c.cairo_fill(cr);
-    c.cairo_set_source_rgba(cr, alert ? 1.0 : 1.0, alert ? 0.45 : 1.0, alert ? 0.45 : 1.0, active ? 1.0 : 0.25);
-    c.cairo_rectangle(cr, r.x, r.y, r.w, r.h);
-    c.cairo_stroke(cr);
-    drawTextCairo(c, cr, r.x + 12, r.y + 19, 11.5, lbl,
-                  active ? 0.04 : 0.95, active ? 0.04 : 0.95, active ? 0.04 : 0.95, 1.0, active);
   };
-  drawBtn(outBtnModeOff, "OFFLINE ONLY (LOCAL)", routing == "offline_only");
-  drawBtn(outBtnModeHyb, "HYBRID AUTOMATIC", routing == "hybrid_auto");
-  drawBtn(outBtnModeOn, "ONLINE CLOUD PRIORITY", routing == "online_only");
 
-  // Audio Controls
-  drawTextCairo(c, cr, 16, 390, 11.5, "AUDIO & VOICE CAPTURE", 1, 1, 1, 0.7, true);
-  outBtnMute = {16, 404, leftW - 32, 34};
-  outBtnTalk = {16, 446, leftW - 32, 38};
-  drawBtn(outBtnMute, muted ? "[F4] MIC MUTED (VOICE ON)" : "[F4] MIC ARMED (LIVE)", muted, muted);
-  drawBtn(outBtnTalk, recMic ? "LISTENING... CLICK TO SEND" : "PUSH TO TALK (LINUX MIC)", recMic);
-  drawTextCairo(c, cr, 16, h - 22, 10.0, "NATIVE X11/CAIRO ELF · ZERO WEBKIT", 1, 1, 1, 0.45);
-
-  // Center Panel Navigation Tabs
-  int tabW = (centerW - 48) / 3;
-  outBtnCore = {centerX + 16, 62, tabW, 32};
-  outBtnMap = {centerX + 24 + tabW, 62, tabW, 32};
-  outBtnModels = {centerX + 32 + tabW * 2, 62, tabW, 32};
-  drawBtn(outBtnCore, "3D CORE ORB", activeTab == CenterTab::CORE);
-  drawBtn(outBtnMap, "GLOBAL MAP", activeTab == CenterTab::MAP);
-  drawBtn(outBtnModels, "LOCAL AI", activeTab == CenterTab::MODELS);
-
-  // Center Canvas Content
-  const double cx = centerX + centerW * 0.5;
-  const double cy = 110.0 + (h - 140) * 0.5;
-  if (activeTab == CenterTab::CORE) {
-    // 3D Geodesic Wireframe Orb rendered natively with anti-aliased Cairo arcs & rotated 3D points
-    double baseR = std::min(centerW, h - 180) * 0.34;
-    double pulse = (streaming || recMic) ? (1.0 + 0.07 * std::sin(tSec * 8.0)) : (1.0 + 0.02 * std::sin(tSec * 2.1));
-    double R = baseR * pulse;
-
-    c.cairo_set_line_width(cr, 1.0);
-    for (int ring = 1; ring <= 3; ++ring) {
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14 - ring * 0.03);
-      c.cairo_arc(cr, cx, cy, R + ring * 22.0, 0, 2.0 * M_PI);
-      c.cairo_stroke(cr);
-    }
-
-    const int nLat = 9;
-    const int nLon = 14;
-    double rotY = tSec * (streaming ? 1.4 : 0.48);
-    double rotX = 0.35 + 0.14 * std::sin(tSec * 0.7);
-    auto proj = [&](double x, double y, double z, double& sx, double& sy, double& depthZ) {
-      double x1 = x * std::cos(rotY) + z * std::sin(rotY);
-      double z1 = -x * std::sin(rotY) + z * std::cos(rotY);
-      double y2 = y * std::cos(rotX) - z1 * std::sin(rotX);
-      double z2 = y * std::sin(rotX) + z1 * std::cos(rotX);
-      double scale = 2.6 / (2.6 - z2 * 0.55);
-      sx = cx + x1 * R * scale;
-      sy = cy + y2 * R * scale;
-      depthZ = z2;
-    };
-
-    for (int i = 1; i < nLat; ++i) {
-      double phi = (M_PI * i) / nLat - M_PI * 0.5;
-      for (int j = 0; j < nLon; ++j) {
-        double th0 = (2.0 * M_PI * j) / nLon;
-        double th1 = (2.0 * M_PI * (j + 1)) / nLon;
-        double sx0, sy0, dz0, sx1, sy1, dz1;
-        proj(std::cos(phi) * std::cos(th0), std::sin(phi), std::cos(phi) * std::sin(th0), sx0, sy0, dz0);
-        proj(std::cos(phi) * std::cos(th1), std::sin(phi), std::cos(phi) * std::sin(th1), sx1, sy1, dz1);
-        double alpha = std::clamp(0.28 + 0.58 * ((dz0 + dz1) * 0.5 + 1.0) * 0.5, 0.12, 0.92);
-        c.cairo_set_source_rgba(cr, 1, 1, 1, alpha);
-        c.cairo_set_line_width(cr, dz0 > 0 ? 1.35 : 0.7);
-        c.cairo_move_to(cr, sx0, sy0);
-        c.cairo_line_to(cr, sx1, sy1);
-        c.cairo_stroke(cr);
+  while (st->running.load()) {
+    ssize_t n = recv(fd, buf, sizeof(buf), 0);
+    if (n <= 0) break;
+    std::string piece(buf, static_cast<size_t>(n));
+    if (!headersParsed) {
+      rawAccum += piece;
+      size_t hdrEnd = rawAccum.find("\r\n\r\n");
+      if (hdrEnd == std::string::npos) continue;
+      headersParsed = true;
+      std::string hdrs = rawAccum.substr(0, hdrEnd);
+      std::string lowerHdrs = hdrs;
+      for (char &ch : lowerHdrs) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      isChunked = (lowerHdrs.find("transfer-encoding: chunked") != std::string::npos);
+      std::string remainder = rawAccum.substr(hdrEnd + 4);
+      rawAccum.clear();
+      if (!remainder.empty()) {
+        if (isChunked) {
+          std::string decoded;
+          chunkDecoder.feed(remainder, decoded);
+          if (!decoded.empty()) processSseEvents(decoded);
+        } else {
+          processSseEvents(remainder);
+        }
       }
-    }
-    for (int j = 0; j < nLon; ++j) {
-      double th = (2.0 * M_PI * j) / nLon;
-      for (int i = 0; i < nLat; ++i) {
-        double p0 = (M_PI * i) / nLat - M_PI * 0.5;
-        double p1 = (M_PI * (i + 1)) / nLat - M_PI * 0.5;
-        double sx0, sy0, dz0, sx1, sy1, dz1;
-        proj(std::cos(p0) * std::cos(th), std::sin(p0), std::cos(p0) * std::sin(th), sx0, sy0, dz0);
-        proj(std::cos(p1) * std::cos(th), std::sin(p1), std::cos(p1) * std::sin(th), sx1, sy1, dz1);
-        double alpha = std::clamp(0.22 + 0.55 * ((dz0 + dz1) * 0.5 + 1.0) * 0.5, 0.10, 0.88);
-        c.cairo_set_source_rgba(cr, 1, 1, 1, alpha);
-        c.cairo_set_line_width(cr, dz0 > 0 ? 1.25 : 0.65);
-        c.cairo_move_to(cr, sx0, sy0);
-        c.cairo_line_to(cr, sx1, sy1);
-        c.cairo_stroke(cr);
-      }
-    }
-
-    std::string orbMode = recMic ? "LISTENING VIA LINUX MIC" : (streaming ? "NEURAL STREAM ACTIVE" : "CORE STANDBY · READY");
-    drawTextCairo(c, cr, cx - 95, h - 38, 12.0, orbMode.c_str(), 1, 1, 1, 0.78, true);
-  } else if (activeTab == CenterTab::MAP) {
-    outMapBox = {centerX + 20, 112, centerW - 140, 32};
-    outBtnZoomIn = {centerX + centerW - 110, 112, 40, 32};
-    outBtnZoomOut = {centerX + centerW - 62, 112, 40, 32};
-
-    c.cairo_set_source_rgba(cr, 0.08, 0.08, 0.08, 1.0);
-    c.cairo_rectangle(cr, outMapBox.x, outMapBox.y, outMapBox.w, outMapBox.h);
-    c.cairo_fill(cr);
-    c.cairo_set_source_rgba(cr, 1, 1, 1, mapEditing ? 0.95 : 0.3);
-    c.cairo_rectangle(cr, outMapBox.x, outMapBox.y, outMapBox.w, outMapBox.h);
-    c.cairo_stroke(cr);
-    std::string shownQ = mapQ.empty() ? "Type city or lat,lon (Enter)..." : mapQ;
-    drawTextCairo(c, cr, outMapBox.x + 10, outMapBox.y + 20, 11.5, shownQ.c_str(), 1, 1, 1, mapQ.empty() ? 0.45 : 0.96);
-    drawBtn(outBtnZoomIn, "+", false);
-    drawBtn(outBtnZoomOut, "-", false);
-
-    double R = std::min(centerW, h - 220) * 0.34;
-    if (mZoom <= 2.2) {
-      // 3D Earth Globe Orbital Mode
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 0.82);
-      c.cairo_set_line_width(cr, 1.4);
-      c.cairo_arc(cr, cx, cy + 18, R, 0, 2.0 * M_PI);
-      c.cairo_stroke(cr);
-      double spin = tSec * 0.25 - mLon * (M_PI / 180.0);
-      for (int lat = -60; lat <= 60; lat += 30) {
-        double ry = (lat / 90.0) * R;
-        double rw = std::cos(lat * M_PI / 180.0) * R;
-        c.cairo_set_source_rgba(cr, 1, 1, 1, 0.28);
-        c.cairo_move_to(cr, cx - rw, cy + 18 - ry);
-        c.cairo_line_to(cr, cx + rw, cy + 18 - ry);
-        c.cairo_stroke(cr);
-      }
-      // Target Coordinate Marker
-      double px = cx + std::cos(mLat * M_PI / 180.0) * std::sin(mLon * M_PI / 180.0 + spin) * R * 0.85;
-      double py = cy + 18 - std::sin(mLat * M_PI / 180.0) * R * 0.85;
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 1.0);
-      c.cairo_arc(cr, px, py, 6.0, 0, 2.0 * M_PI);
-      c.cairo_fill(cr);
     } else {
-      // Zoomed Satellite Coordinate Grid Mode
-      int gx0 = centerX + 24;
-      int gy0 = 160;
-      int gw = centerW - 48;
-      int gh = h - 240;
-      c.cairo_set_source_rgba(cr, 0.06, 0.06, 0.06, 1.0);
-      c.cairo_rectangle(cr, gx0, gy0, gw, gh);
-      c.cairo_fill(cr);
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 0.16);
-      for (int x = gx0; x <= gx0 + gw; x += 36) {
-        c.cairo_move_to(cr, x, gy0);
-        c.cairo_line_to(cr, x, gy0 + gh);
-        c.cairo_stroke(cr);
+      if (isChunked) {
+        std::string decoded;
+        chunkDecoder.feed(piece, decoded);
+        if (!decoded.empty()) processSseEvents(decoded);
+        if (chunkDecoder.isDone()) break;
+      } else {
+        processSseEvents(piece);
       }
-      for (int y = gy0; y <= gy0 + gh; y += 36) {
-        c.cairo_move_to(cr, gx0, y);
-        c.cairo_line_to(cr, gx0 + gw, y);
-        c.cairo_stroke(cr);
-      }
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
-      c.cairo_arc(cr, gx0 + gw * 0.5, gy0 + gh * 0.5, 8.0, 0, 2.0 * M_PI);
-      c.cairo_stroke(cr);
-    }
-    std::snprintf(buf, sizeof(buf), "ZOOM %.1fx | LAT %.4f  LON %.4f | %s", mZoom, mLat, mLon, mapLabel.substr(0, 32).c_str());
-    drawTextCairo(c, cr, centerX + 24, h - 36, 11.0, buf, 1, 1, 1, 0.82);
-  } else {
-    drawTextCairo(c, cr, centerX + 24, 132, 13.0, "LOCAL AI MODELS DIRECTORY", 1, 1, 1, 0.95, true);
-    int yPos = 168;
-    for (const auto& m : modelsList) {
-      c.cairo_set_source_rgba(cr, 0.07, 0.07, 0.07, 1.0);
-      c.cairo_rectangle(cr, centerX + 24, yPos, centerW - 48, 44);
-      c.cairo_fill(cr);
-      c.cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
-      c.cairo_rectangle(cr, centerX + 24, yPos, centerW - 48, 44);
-      c.cairo_stroke(cr);
-      drawTextCairo(c, cr, centerX + 38, yPos + 27, 12.0, m.substr(0, 52).c_str(), 1, 1, 1, 0.92);
-      yPos += 56;
-      if (yPos > h - 80) break;
     }
   }
+  close(fd);
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    if (!st->messages.empty() && st->messages.back().text.empty()) {
+      st->messages.back().text = "(No response returned — check server/provider status.)";
+    }
+    st->statusLine = "Ready";
+  }
+  st->streamingReply.store(false);
+  st->needsRedraw.store(true);
+}
 
-  // Right Panel: Chat & Command Console
-  const int rx = w - rightW;
-  c.cairo_set_source_rgba(cr, 0.035, 0.035, 0.035, 1.0);
-  c.cairo_rectangle(cr, rx, 48, rightW, h - 48);
+void submitPrompt(const std::shared_ptr<AppState> &st, const std::string &promptText) {
+  if (promptText.empty() || st->streamingReply.load()) return;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->messages.push_back({true, promptText});
+    if (st->messages.size() > 30) st->messages.erase(st->messages.begin());
+    st->streamingReply.store(true);
+    st->statusLine = "Thinking...";
+    st->needsRedraw.store(true);
+  }
+  launchTrackedWorker(st, [promptText](const std::shared_ptr<AppState> &app) {
+    httpStreamChat(app, promptText);
+  });
+}
+
+void runGeocodeLookup(const std::shared_ptr<AppState> &st, const std::string &query) {
+  if (query.empty()) return;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->statusLine = "Resolving '" + query + "' via JARVIS geocode...";
+    st->needsRedraw.store(true);
+  }
+  launchTrackedWorker(st, [query](const std::shared_ptr<AppState> &app) {
+    std::string resp;
+    std::string path = "/api/geocode/search?q=" + urlEncode(query);
+    if (httpRequest(app->port, "GET", path, "", resp)) {
+      std::string firstObj = jsonExtractFirstArrayObject(resp, "results");
+      if (firstObj.empty()) firstObj = resp;
+      double lat = jsonExtractNumber(firstObj, "lat", 999.0);
+      double lon = jsonExtractNumber(firstObj, "lon", 999.0);
+      std::string display = jsonExtractString(firstObj, "displayName");
+      if (display.empty()) display = jsonExtractString(firstObj, "name");
+      if (display.empty()) display = query;
+      if (lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0) {
+        std::lock_guard<std::mutex> lk(app->mu);
+        app->mapLat = lat;
+        app->mapLon = lon;
+        app->mapMarkerLat = lat;
+        app->mapMarkerLon = lon;
+        app->mapPinLabel = display;
+        if (app->mapZoom < 6.0) app->mapZoom = 7.0;
+        app->statusLine = "Map centered on " + display;
+        app->needsRedraw.store(true);
+        return;
+      }
+    }
+    std::lock_guard<std::mutex> lk(app->mu);
+    app->statusLine = "No coordinates matched '" + query + "'";
+    app->needsRedraw.store(true);
+  });
+}
+
+void toggleMicCapture(const std::shared_ptr<AppState> &st, PulseApi &pa) {
+  if (st->recordingMic.load()) {
+    st->recordingMic.store(false);
+    return;
+  }
+  if (!pa.handle) {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->statusLine = "PulseAudio libpulse-simple.so.0 unavailable on host";
+    st->needsRedraw.store(true);
+    return;
+  }
+  st->recordingMic.store(true);
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    st->statusLine = "Listening on native PulseAudio mic (click Mic again to send)...";
+    st->needsRedraw.store(true);
+  }
+  launchTrackedWorker(st, [&pa](const std::shared_ptr<AppState> &app) {
+    pa_sample_spec spec{3, 16000, 1}; // PA_SAMPLE_S16LE
+    int err = 0;
+    void *stream = pa.pa_simple_new(nullptr, "JARVIS-MARK-LVI", 2, nullptr, "Native Voice Mic", &spec, nullptr, nullptr, &err);
+    if (!stream) {
+      app->recordingMic.store(false);
+      std::lock_guard<std::mutex> lk(app->mu);
+      app->statusLine = "Microphone open failed (" + std::to_string(err) + ")";
+      app->needsRedraw.store(true);
+      return;
+    }
+    std::vector<int16_t> allSamples;
+    int16_t chunk[1600]; // 100ms @ 16kHz
+    while (app->running.load() && app->recordingMic.load() && allSamples.size() < 16000 * 12) {
+      if (pa.pa_simple_read(stream, chunk, sizeof(chunk), &err) < 0) break;
+      allSamples.insert(allSamples.end(), chunk, chunk + 1600);
+    }
+    pa.pa_simple_free(stream);
+    app->recordingMic.store(false);
+    if (allSamples.size() < 3200 || !app->running.load()) {
+      std::lock_guard<std::mutex> lk(app->mu);
+      app->statusLine = "Mic stopped (no speech captured)";
+      app->needsRedraw.store(true);
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lk(app->mu);
+      app->statusLine = "Transcribing recorded PulseAudio WAV...";
+      app->needsRedraw.store(true);
+    }
+    std::vector<uint8_t> wav = buildWavFromPcm16(allSamples, 16000);
+    std::string b64 = base64Encode(wav.data(), wav.size());
+    std::string reqBody = "{\"audioBase64\":\"" + b64 + "\",\"mimeType\":\"audio/wav\"}";
+    std::string resp;
+    if (httpRequest(app->port, "POST", "/api/audio/stt", reqBody, resp)) {
+      std::string text = jsonExtractString(resp, "text");
+      if (!text.empty()) {
+        submitPrompt(app, text);
+        return;
+      }
+    }
+    std::lock_guard<std::mutex> lk(app->mu);
+    app->statusLine = "STT returned no transcript (check audio/model settings)";
+    app->needsRedraw.store(true);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Cairo Native Rendering
+// ---------------------------------------------------------------------------
+void drawTextClamped(CairoApi &c, void *cr, double x, double y, const std::string &s, int maxChars) {
+  std::string t = s.size() > static_cast<size_t>(maxChars) ? s.substr(0, maxChars - 3) + "..." : s;
+  c.cairo_move_to(cr, x, y);
+  c.cairo_show_text(cr, t.c_str());
+}
+
+double lonToTileXf(double lon, int z) {
+  return ((lon + 180.0) / 360.0) * static_cast<double>(1 << z);
+}
+
+double latToTileYf(double lat, int z) {
+  double clamped = std::max(-85.0511, std::min(85.0511, lat));
+  double rad = clamped * M_PI / 180.0;
+  double merc = (1.0 - std::log(std::tan(rad) + 1.0 / std::cos(rad)) / M_PI) * 0.5;
+  return merc * static_cast<double>(1 << z);
+}
+
+double tileXfToLon(double xTile, int z) {
+  return (xTile / static_cast<double>(1 << z)) * 360.0 - 180.0;
+}
+
+double tileYfToLat(double yTile, int z) {
+  double n = M_PI - 2.0 * M_PI * yTile / static_cast<double>(1 << z);
+  return 180.0 / M_PI * std::atan(0.5 * (std::exp(n) - std::exp(-n)));
+}
+
+void drawMapTab(CairoApi &c, void *cr, const std::shared_ptr<AppState> &st, int W, int H) {
+  double lat, lon, zoom, mLat, mLon;
+  std::string pinLabel, searchTxt;
+  bool searchActive = false;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    lat = st->mapLat;
+    lon = st->mapLon;
+    zoom = st->mapZoom;
+    mLat = st->mapMarkerLat;
+    mLon = st->mapMarkerLon;
+    pinLabel = st->mapPinLabel;
+    searchTxt = st->mapSearchBuffer;
+    searchActive = st->focusMapSearch;
+    st->mapSearchBox = {24, 72, std::max(180, W - 310), 34};
+    st->btnMapSearch = {W - 276, 72, 92, 34};
+    st->btnZoomIn = {W - 174, 72, 68, 34};
+    st->btnZoomOut = {W - 98, 72, 68, 34};
+    st->mapViewport = {24, 118, W - 48, H - 180};
+  }
+
+  Rect mv = st->mapViewport;
+  Rect ms = st->mapSearchBox;
+  Rect bms = st->btnMapSearch;
+  Rect bzi = st->btnZoomIn;
+  Rect bzo = st->btnZoomOut;
+
+  // Search box
+  c.cairo_set_source_rgb(cr, 0.06, 0.06, 0.08);
+  c.cairo_rectangle(cr, ms.x, ms.y, ms.w, ms.h);
   c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
-  c.cairo_move_to(cr, rx, 48);
-  c.cairo_line_to(cr, rx, h);
+  c.cairo_set_source_rgba(cr, 1, 1, 1, searchActive ? 0.85 : 0.25);
+  c.cairo_set_line_width(cr, 1.0);
+  c.cairo_rectangle(cr, ms.x, ms.y, ms.w, ms.h);
   c.cairo_stroke(cr);
+  c.cairo_set_source_rgb(cr, 0.9, 0.9, 0.95);
+  c.cairo_set_font_size(cr, 13);
+  drawTextClamped(c, cr, ms.x + 12, ms.y + 22,
+                  searchTxt.empty() ? "Search city, town, coordinates (press Enter or Locate)..." : searchTxt, 75);
 
-  drawTextCairo(c, cr, rx + 16, 76, 11.5, "NEURAL DIALOGUE & COMMAND STREAM", 1, 1, 1, 0.72, true);
-  outChatBox = {rx + 14, 90, rightW - 28, h - 166};
+  auto drawButton = [&](Rect r, const char *label) {
+    c.cairo_set_source_rgb(cr, 0.14, 0.14, 0.18);
+    c.cairo_rectangle(cr, r.x, r.y, r.w, r.h);
+    c.cairo_fill(cr);
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.3);
+    c.cairo_rectangle(cr, r.x, r.y, r.w, r.h);
+    c.cairo_stroke(cr);
+    c.cairo_set_source_rgb(cr, 1, 1, 1);
+    c.cairo_move_to(cr, r.x + 14, r.y + 22);
+    c.cairo_show_text(cr, label);
+  };
+  drawButton(bms, "Locate");
+  drawButton(bzi, "Zoom +");
+  drawButton(bzo, "Zoom -");
 
+  // Map viewport background + clip
   c.cairo_save(cr);
-  c.cairo_rectangle(cr, outChatBox.x, outChatBox.y, outChatBox.w, outChatBox.h);
+  c.cairo_rectangle(cr, mv.x, mv.y, mv.w, mv.h);
   c.cairo_clip(cr);
 
-  // Render messages bottom-aligned
-  std::vector<std::pair<bool, std::string>> renderLines;
-  size_t wrapCols = static_cast<size_t>(std::max(24, (outChatBox.w - 24) / 7));
-  for (const auto& m : msgs) {
-    renderLines.push_back({m.role == "USER", "[" + m.role + "]"});
-    for (const auto& ln : wrapText(m.text, wrapCols)) {
-      renderLines.push_back({m.role == "USER", ln});
-    }
-    renderLines.push_back({false, ""});
-  }
-  int lineH = 16;
-  int maxVis = std::max(1, outChatBox.h / lineH);
-  int startIdx = std::max(0, static_cast<int>(renderLines.size()) - maxVis);
-  int ty = outChatBox.y + 18;
-  for (int i = startIdx; i < static_cast<int>(renderLines.size()); ++i) {
-    bool isUser = renderLines[i].first;
-    bool isHdr = !renderLines[i].second.empty() && renderLines[i].second.front() == '[';
-    drawTextCairo(c, cr, rx + 20, ty, 11.5, renderLines[i].second.c_str(),
-                  isUser ? 0.78 : 1.0, isUser ? 0.85 : 1.0, 1.0, isHdr ? 0.58 : 0.92, isHdr);
-    ty += lineH;
-  }
-  c.cairo_restore(cr);
-
-  // Input Box & Send Button
-  Rect inBox = {rx + 14, h - 62, rightW - 102, 42};
-  outBtnSend = {rx + rightW - 80, h - 62, 66, 42};
-  c.cairo_set_source_rgba(cr, 0.08, 0.08, 0.08, 1.0);
-  c.cairo_rectangle(cr, inBox.x, inBox.y, inBox.w, inBox.h);
+  c.cairo_set_source_rgb(cr, 0.02, 0.03, 0.05);
+  c.cairo_rectangle(cr, mv.x, mv.y, mv.w, mv.h);
   c.cairo_fill(cr);
-  c.cairo_set_source_rgba(cr, 1, 1, 1, mapEditing ? 0.25 : 0.82);
-  c.cairo_rectangle(cr, inBox.x, inBox.y, inBox.w, inBox.h);
+
+  // Subtle lat/lon graticule grid lines behind tiles
+  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.06);
+  c.cairo_set_line_width(cr, 1.0);
+  for (int gx = 0; gx <= 12; gx++) {
+    double px = mv.x + (mv.w * gx) / 12.0;
+    c.cairo_move_to(cr, px, mv.y);
+    c.cairo_line_to(cr, px, mv.y + mv.h);
+    c.cairo_stroke(cr);
+  }
+  for (int gy = 0; gy <= 6; gy++) {
+    double py = mv.y + (mv.h * gy) / 6.0;
+    c.cairo_move_to(cr, mv.x, py);
+    c.cairo_line_to(cr, mv.x + mv.w, py);
+    c.cairo_stroke(cr);
+  }
+
+  // Render real pre-downloaded Satellite + Labels BMP tiles at current Mercator zoom & center
+  int intZ = std::max(0, std::min(13, static_cast<int>(std::floor(zoom + 0.35))));
+  int nTiles = 1 << intZ;
+  double fracScale = std::pow(2.0, zoom - static_cast<double>(intZ));
+  double tileDrawPx = 256.0 * fracScale;
+
+  double centerTx = lonToTileXf(lon, intZ);
+  double centerTy = latToTileYf(lat, intZ);
+
+  double halfTilesX = (mv.w * 0.5) / tileDrawPx;
+  double halfTilesY = (mv.h * 0.5) / tileDrawPx;
+
+  int minTx = static_cast<int>(std::floor(centerTx - halfTilesX)) - 1;
+  int maxTx = static_cast<int>(std::floor(centerTx + halfTilesX)) + 1;
+  int minTy = std::max(0, static_cast<int>(std::floor(centerTy - halfTilesY)) - 1);
+  int maxTy = std::min(nTiles - 1, static_cast<int>(std::floor(centerTy + halfTilesY)) + 1);
+
+  auto drawLayerTiles = [&](const std::string &style, double alpha) {
+    for (int ty = minTy; ty <= maxTy; ty++) {
+      for (int txRaw = minTx; txRaw <= maxTx; txRaw++) {
+        int tx = ((txRaw % nTiles) + nTiles) % nTiles;
+        double drawX = mv.x + mv.w * 0.5 + (static_cast<double>(txRaw) - centerTx) * tileDrawPx;
+        double drawY = mv.y + mv.h * 0.5 + (static_cast<double>(ty) - centerTy) * tileDrawPx;
+        std::string key = style + "/" + std::to_string(intZ) + "/" + std::to_string(tx) + "/" + std::to_string(ty);
+
+        void *surf = nullptr;
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          auto it = st->tileCache.find(key);
+          if (it != st->tileCache.end()) {
+            if (!it->second.surface && !it->second.pixels.empty()) {
+              it->second.surface = c.cairo_image_surface_create_for_data(
+                  it->second.pixels.data(),
+                  kCairoFormatARGB32,
+                  it->second.width,
+                  it->second.height,
+                  it->second.width * 4);
+            }
+            surf = it->second.surface;
+          }
+        }
+        if (surf) {
+          c.cairo_save(cr);
+          c.cairo_translate(cr, drawX, drawY);
+          c.cairo_scale(cr, tileDrawPx / 256.0, tileDrawPx / 256.0);
+          c.cairo_set_source_surface(cr, surf, 0.0, 0.0);
+          if (alpha >= 0.99) c.cairo_paint(cr);
+          else c.cairo_paint_with_alpha(cr, alpha);
+          c.cairo_restore(cr);
+        } else {
+          requestMapTileAsync(st, style, intZ, tx, ty);
+        }
+      }
+    }
+  };
+
+  drawLayerTiles("satellite", 1.0);
+  drawLayerTiles("labels", 0.92);
+
+  // Target pin marker projected accurately in Mercator tile coordinates
+  double markerTx = lonToTileXf(mLon, intZ);
+  double markerTy = latToTileYf(mLat, intZ);
+  // Shortest wrap around dateline relative to centerTx
+  double dtx = markerTx - centerTx;
+  if (dtx > nTiles * 0.5) dtx -= nTiles;
+  if (dtx < -nTiles * 0.5) dtx += nTiles;
+  double pinX = mv.x + mv.w * 0.5 + dtx * tileDrawPx;
+  double pinY = mv.y + mv.h * 0.5 + (markerTy - centerTy) * tileDrawPx;
+
+  c.cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+  c.cairo_arc(cr, pinX, pinY, 6.0, 0, 2.0 * M_PI);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.45);
+  c.cairo_set_line_width(cr, 2.0);
+  c.cairo_arc(cr, pinX, pinY, 13.0, 0, 2.0 * M_PI);
   c.cairo_stroke(cr);
 
-  std::string shownIn = input;
-  size_t maxInChars = static_cast<size_t>(std::max(12, (inBox.w - 20) / 7));
-  if (shownIn.size() > maxInChars) shownIn = shownIn.substr(shownIn.size() - maxInChars);
-  if (shownIn.empty()) {
-    drawTextCairo(c, cr, inBox.x + 10, inBox.y + 25, 11.5, "Message JARVIS...", 1, 1, 1, 0.4);
-  } else {
-    drawTextCairo(c, cr, inBox.x + 10, inBox.y + 25, 11.5, (shownIn + "_").c_str(), 1, 1, 1, 0.98);
-  }
-  drawBtn(outBtnSend, streaming ? "..." : "SEND", !streaming);
+  c.cairo_set_source_rgba(cr, 0.02, 0.03, 0.05, 0.78);
+  c.cairo_rectangle(cr, pinX + 12, pinY - 12, 240, 22);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+  c.cairo_set_font_size(cr, 12);
+  drawTextClamped(c, cr, pinX + 18, pinY + 4, pinLabel, 34);
 
-  c.cairo_destroy(cr);
-  c.cairo_surface_destroy(surf);
-  x11.XCopyArea(dpy, backPix, win, gc, 0, 0, static_cast<unsigned int>(w), static_cast<unsigned int>(h), 0, 0);
-  x11.XFlush(dpy);
+  c.cairo_restore(cr);
+
+  // Border + coordinates HUD readout
+  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.2);
+  c.cairo_rectangle(cr, mv.x, mv.y, mv.w, mv.h);
+  c.cairo_stroke(cr);
+
+  char coordStr[140];
+  std::snprintf(coordStr, sizeof(coordStr), "Lat %.4f | Lon %.4f | Zoom %.1f (Tile z=%d) — Drag to pan, scroll to zoom", lat, lon, zoom, intZ);
+  c.cairo_set_source_rgb(cr, 0.78, 0.78, 0.85);
+  c.cairo_set_font_size(cr, 12);
+  c.cairo_move_to(cr, mv.x + 12, mv.y + 22);
+  c.cairo_show_text(cr, coordStr);
 }
 
-int runSelfTest() {
-  X11Api x11;
-  CairoApi cairo;
-  PulseApi pulse;
-  bool hasX11 = x11.load();
-  bool hasCairo = cairo.load();
-  bool hasPulse = pulse.load();
+void drawFrame(CairoApi &c, void *cr, const std::shared_ptr<AppState> &st, int W, int H, int animTick) {
+  // Pure Monochrome Void Black backdrop
+  c.cairo_set_source_rgb(cr, 0.02, 0.02, 0.03);
+  c.cairo_rectangle(cr, 0, 0, W, H);
+  c.cairo_fill(cr);
 
-  std::vector<int16_t> tone(1600, 1200);
-  std::vector<uint8_t> wav = buildWav16k(tone);
-  if (wav.size() != 44 + 3200 || std::memcmp(wav.data(), "RIFF", 4) != 0) {
-    std::fprintf(stderr, "WAV self-test failed\n");
-    return 1;
+  // Top Bar
+  c.cairo_set_source_rgb(cr, 0.06, 0.06, 0.08);
+  c.cairo_rectangle(cr, 0, 0, W, 56);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
+  c.cairo_set_line_width(cr, 1.0);
+  c.cairo_move_to(cr, 0, 56);
+  c.cairo_line_to(cr, W, 56);
+  c.cairo_stroke(cr);
+
+  c.cairo_select_font_face(cr, "sans-serif", 0, 1);
+  c.cairo_set_font_size(cr, 16);
+  c.cairo_set_source_rgb(cr, 1, 1, 1);
+  c.cairo_move_to(cr, 24, 34);
+  c.cairo_show_text(cr, "JARVIS MARK LVI");
+
+  NavTab tab;
+  std::string status, model, inputTxt, osName;
+  double cpu, rUsed, rTot;
+  bool micOn = st->recordingMic.load();
+  std::vector<ChatLine> msgs;
+  {
+    std::lock_guard<std::mutex> lk(st->mu);
+    tab = st->activeTab;
+    status = st->statusLine;
+    model = st->activeModel;
+    inputTxt = st->inputBuffer;
+    cpu = st->cpuPct;
+    rUsed = st->ramUsedGb;
+    rTot = st->ramTotalGb;
+    osName = st->osName;
+    msgs = st->messages;
+
+    st->btnTabCore = {210, 12, 92, 32};
+    st->btnTabMap = {312, 12, 108, 32};
+    st->btnTabStudio = {430, 12, 98, 32};
+    st->btnTabSettings = {538, 12, 98, 32};
+    st->btnClearChat = {W - 210, 12, 90, 32};
+    st->btnMic = {24, H - 52, 86, 36};
+    st->btnSend = {W - 110, H - 52, 86, 36};
   }
-  std::string b64 = base64Encode(wav.data(), wav.size());
-  if (b64.empty()) {
-    std::fprintf(stderr, "Base64 self-test failed\n");
-    return 1;
+
+  auto drawNavBtn = [&](Rect r, const char *txt, bool active) {
+    c.cairo_set_source_rgb(cr, active ? 0.92 : 0.12, active ? 0.92 : 0.12, active ? 0.95 : 0.15);
+    c.cairo_rectangle(cr, r.x, r.y, r.w, r.h);
+    c.cairo_fill(cr);
+    c.cairo_set_source_rgb(cr, active ? 0.04 : 0.85, active ? 0.04 : 0.85, active ? 0.05 : 0.9);
+    c.cairo_set_font_size(cr, 13);
+    c.cairo_move_to(cr, r.x + 14, r.y + 21);
+    c.cairo_show_text(cr, txt);
+  };
+  drawNavBtn(st->btnTabCore, "Core", tab == NavTab::CORE);
+  drawNavBtn(st->btnTabMap, "Global Map", tab == NavTab::MAP);
+  drawNavBtn(st->btnTabStudio, "3D Engine", tab == NavTab::STUDIO3D);
+  drawNavBtn(st->btnTabSettings, "System", tab == NavTab::SETTINGS);
+  drawNavBtn(st->btnClearChat, "Clear", false);
+
+  if (tab == NavTab::MAP) {
+    drawMapTab(c, cr, st, W, H);
+  } else if (tab == NavTab::SETTINGS) {
+    c.cairo_set_source_rgb(cr, 1, 1, 1);
+    c.cairo_set_font_size(cr, 18);
+    c.cairo_move_to(cr, 32, 96);
+    c.cairo_show_text(cr, "Native Linux Hardware & Runtime Telemetry");
+    c.cairo_set_font_size(cr, 14);
+    c.cairo_set_source_rgb(cr, 0.78, 0.78, 0.84);
+    char b1[200], b2[200], b3[200];
+    std::snprintf(b1, sizeof(b1), "Host OS: %s (x86_64 Native X11 + Cairo + PulseAudio)", osName.c_str());
+    std::snprintf(b2, sizeof(b2), "CPU Load: %.1f%%   |   System Memory: %.2f GB / %.2f GB", cpu, rUsed, rTot);
+    std::snprintf(b3, sizeof(b3), "Active Inference Route: %s   |   Core Socket: 127.0.0.1:%d", model.c_str(), st->port);
+    c.cairo_move_to(cr, 32, 134); c.cairo_show_text(cr, b1);
+    c.cairo_move_to(cr, 32, 164); c.cairo_show_text(cr, b2);
+    c.cairo_move_to(cr, 32, 194); c.cairo_show_text(cr, b3);
+    c.cairo_move_to(cr, 32, 232); c.cairo_show_text(cr, "Dependencies: zero WebKit, zero Chromium, zero QtWebEngine.");
+  } else if (tab == NavTab::STUDIO3D) {
+    // Rotating Wireframe Isometric Cube centered dynamically
+    double cx = W * 0.5;
+    double cy = H * 0.45;
+    double ang = animTick * 0.04;
+    double ca = std::cos(ang), sa = std::sin(ang);
+    double r = std::min(W, H) * 0.14;
+    double pts[8][3] = {
+        {-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+        {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1},
+    };
+    double sx[8], sy[8];
+    for (int i = 0; i < 8; i++) {
+      double rx = pts[i][0] * ca - pts[i][2] * sa;
+      double rz = pts[i][0] * sa + pts[i][2] * ca;
+      double ry = pts[i][1] * 0.85 - rz * 0.35;
+      sx[i] = cx + rx * r;
+      sy[i] = cy + ry * r;
+    }
+    int edges[12][2] = {{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.85);
+    c.cairo_set_line_width(cr, 1.8);
+    for (auto &e : edges) {
+      c.cairo_move_to(cr, sx[e[0]], sy[e[0]]);
+      c.cairo_line_to(cr, sx[e[1]], sy[e[1]]);
+      c.cairo_stroke(cr);
+    }
+    c.cairo_set_font_size(cr, 14);
+    c.cairo_move_to(cr, cx - 150, cy + r * 1.65);
+    c.cairo_show_text(cr, "Native 3D Wireframe Viewport (Cairo X11 Vector Engine)");
+  } else {
+    // Core Hologram + Conversation Panel
+    double orbX = 190.0;
+    double orbY = H * 0.42;
+    double pulseR = 68.0 + 4.0 * std::sin(animTick * 0.08);
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
+    c.cairo_set_line_width(cr, 1.5);
+    c.cairo_arc(cr, orbX, orbY, pulseR + 28, 0, 2.0 * M_PI);
+    c.cairo_stroke(cr);
+
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.55);
+    c.cairo_set_line_width(cr, 2.5);
+    double rot = animTick * 0.05;
+    c.cairo_arc(cr, orbX, orbY, pulseR, rot, rot + 4.2);
+    c.cairo_stroke(cr);
+
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+    c.cairo_arc(cr, orbX, orbY, 22.0, 0, 2.0 * M_PI);
+    c.cairo_fill(cr);
+
+    char tel[128];
+    std::snprintf(tel, sizeof(tel), "CPU %.0f%%  |  RAM %.1f/%.1f GB", cpu, rUsed, rTot);
+    c.cairo_set_source_rgb(cr, 0.72, 0.72, 0.78);
+    c.cairo_set_font_size(cr, 12);
+    c.cairo_move_to(cr, 78, orbY + 128);
+    c.cairo_show_text(cr, tel);
+
+    // Chat Transcript box
+    int chatX = 365;
+    int chatW = std::max(260, W - chatX - 24);
+    int chatY = 74;
+    int chatH = H - 144;
+    c.cairo_set_source_rgb(cr, 0.05, 0.05, 0.07);
+    c.cairo_rectangle(cr, chatX, chatY, chatW, chatH);
+    c.cairo_fill(cr);
+    c.cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
+    c.cairo_set_line_width(cr, 1.0);
+    c.cairo_rectangle(cr, chatX, chatY, chatW, chatH);
+    c.cairo_stroke(cr);
+
+    int maxCols = std::max(36, (chatW - 36) / 8);
+    std::vector<std::pair<bool, std::string>> lines;
+    for (const auto &m : msgs) {
+      std::string prefix = m.isUser ? "YOU: " : "JARVIS: ";
+      std::string full = prefix + m.text;
+      size_t idx = 0;
+      while (idx < full.size()) {
+        size_t nl = full.find('\n', idx);
+        size_t end = (nl != std::string::npos && nl - idx <= static_cast<size_t>(maxCols))
+                         ? nl
+                         : std::min(full.size(), idx + static_cast<size_t>(maxCols));
+        lines.push_back({m.isUser, full.substr(idx, end - idx)});
+        idx = (nl != std::string::npos && end == nl) ? nl + 1 : end;
+      }
+      if (lines.size() > 120) lines.erase(lines.begin(), lines.begin() + 30);
+    }
+
+    int maxVisible = std::max(1, (chatH - 24) / 22);
+    int startIdx = std::max(0, static_cast<int>(lines.size()) - maxVisible);
+    c.cairo_set_font_size(cr, 13);
+    int yPos = chatY + 26;
+    for (int i = startIdx; i < static_cast<int>(lines.size()); i++) {
+      if (lines[i].first) c.cairo_set_source_rgb(cr, 0.98, 0.98, 1.0);
+      else c.cairo_set_source_rgb(cr, 0.72, 0.78, 0.86);
+      c.cairo_move_to(cr, chatX + 16, yPos);
+      c.cairo_show_text(cr, lines[i].second.c_str());
+      yPos += 22;
+    }
   }
-  NativeSysStats st = readLinuxSysStats();
-  std::printf("JARVIS_NATIVE_ELF_SELFTEST_OK x11=%d cairo=%d pulse=%d ram_gb=%.1f os=\"%s\"\n",
-              hasX11 ? 1 : 0, hasCairo ? 1 : 0, hasPulse ? 1 : 0, st.ramTotalGb, st.osName.c_str());
-  return 0;
+
+  // Bottom Input Bar
+  c.cairo_set_source_rgb(cr, 0.05, 0.05, 0.07);
+  c.cairo_rectangle(cr, 0, H - 64, W, 64);
+  c.cairo_fill(cr);
+
+  c.cairo_set_source_rgb(cr, micOn ? 0.85 : 0.16, micOn ? 0.22 : 0.16, micOn ? 0.28 : 0.2);
+  c.cairo_rectangle(cr, st->btnMic.x, st->btnMic.y, st->btnMic.w, st->btnMic.h);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgb(cr, 1, 1, 1);
+  c.cairo_set_font_size(cr, 13);
+  c.cairo_move_to(cr, st->btnMic.x + 16, st->btnMic.y + 23);
+  c.cairo_show_text(cr, micOn ? "STOP" : "MIC");
+
+  int inpX = 120;
+  int inpW = std::max(140, W - 240);
+  c.cairo_set_source_rgb(cr, 0.09, 0.09, 0.12);
+  c.cairo_rectangle(cr, inpX, H - 52, inpW, 36);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
+  c.cairo_rectangle(cr, inpX, H - 52, inpW, 36);
+  c.cairo_stroke(cr);
+
+  c.cairo_set_source_rgb(cr, 0.94, 0.94, 0.98);
+  std::string inpPreview = inputTxt.empty() ? ("Status: " + status) : inputTxt;
+  drawTextClamped(c, cr, inpX + 12, H - 29, inpPreview, std::max(24, (inpW - 24) / 8));
+
+  c.cairo_set_source_rgb(cr, 0.92, 0.92, 0.95);
+  c.cairo_rectangle(cr, st->btnSend.x, st->btnSend.y, st->btnSend.w, st->btnSend.h);
+  c.cairo_fill(cr);
+  c.cairo_set_source_rgb(cr, 0.04, 0.04, 0.05);
+  c.cairo_move_to(cr, st->btnSend.x + 22, st->btnSend.y + 23);
+  c.cairo_show_text(cr, "SEND");
 }
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   int port = 3000;
-  if (const char* envPort = std::getenv("PORT")) {
-    int p = std::atoi(envPort);
-    if (p > 0) port = p;
-  }
-  bool backgroundOnly = false;
-  for (int i = 1; i < argc; ++i) {
-    std::string arg = argv[i];
-    if (arg == "--self-test") return runSelfTest();
-    if (arg == "--background") backgroundOnly = true;
-    else if (arg.rfind("http://", 0) == 0 || arg.rfind("https://", 0) == 0) {
-      size_t col = arg.rfind(':');
-      if (col != std::string::npos) {
-        int p = std::atoi(arg.c_str() + col + 1);
-        if (p > 0) port = p;
-      }
-    } else if (std::atoi(arg.c_str()) > 0 && std::atoi(arg.c_str()) < 65536) {
-      port = std::atoi(arg.c_str());
-    }
-  }
-
-  AppState state;
-  state.port = port;
-  state.messages.push_back({"J.A.R.V.I.S", "Native Linux ELF core initialized. Zero WebKit. Ready for voice or command."});
-
-  if (backgroundOnly) {
-    while (true) sleep(2);
-    return 0;
+  bool selfTest = false;
+  for (int i = 1; i < argc; i++) {
+    if (std::strcmp(argv[i], "--self-test") == 0) selfTest = true;
+    else if (std::atoi(argv[i]) > 0) port = std::atoi(argv[i]);
   }
 
   X11Api x11;
   CairoApi cairo;
   PulseApi pulse;
-  if (!x11.load()) {
-    std::fprintf(stderr, "[JARVIS] Error: libX11.so.6 not available on display server.\n");
+  bool x11Ok = x11.load();
+  bool cairoOk = cairo.load();
+  bool pulseOk = pulse.load();
+
+  auto st = std::make_shared<AppState>();
+  st->port = port;
+  st->cairo = &cairo;
+  readHostTelemetry(st);
+
+  if (selfTest) {
+    // Verify ChunkedStreamDecoder across split recv boundaries
+    ChunkedStreamDecoder dec;
+    std::string decoded;
+    dec.feed("18\r\ndata: {\"ty", decoded);
+    dec.feed("pe\":\"delta\"}\n\n\r\n0\r\n\r\n", decoded);
+    std::string firstObj = jsonExtractFirstArrayObject("{\"results\":[{\"name\":\"Chefchaouen\",\"lat\":35.1688,\"lon\":-5.2636}]}", "results");
+    std::string enc = urlEncode("New York");
+    bool decodersOk = (decoded == "data: {\"type\":\"delta\"}\n\n") &&
+                      dec.isDone() &&
+                      std::abs(jsonExtractNumber(firstObj, "lat", 0.0) - 35.1688) < 0.01 &&
+                      enc == "New%20York";
+    std::printf(
+        "JARVIS_NATIVE_ELF_SELFTEST_OK x11=%d cairo=%d pulse=%d decoders=%d ram_gb=%.1f os=\"%s\"\n",
+        x11Ok ? 1 : 0,
+        cairoOk ? 1 : 0,
+        pulseOk ? 1 : 0,
+        decodersOk ? 1 : 0,
+        st->ramTotalGb,
+        st->osName.c_str());
+    return (x11Ok && cairoOk && decodersOk) ? 0 : 1;
+  }
+
+  if (!x11Ok || !cairoOk) {
+    std::fprintf(stderr, "Error: native X11 (libX11.so.6) or Cairo (libcairo.so.2) missing on host.\n");
     return 1;
   }
-  bool hasCairo = cairo.load();
-  bool hasPulse = pulse.load();
 
-  void* dpy = x11.XOpenDisplay(nullptr);
+  void *dpy = x11.XOpenDisplay(nullptr);
   if (!dpy) {
-    std::fprintf(stderr, "[JARVIS] Error: Cannot open X11 DISPLAY. Use --background for headless mode.\n");
+    std::fprintf(stderr, "Error: Could not open X11 DISPLAY. Ensure X11/XWayland DISPLAY is active.\n");
     return 1;
   }
 
   int screen = x11.XDefaultScreen(dpy);
   Window root = x11.XRootWindow(dpy, screen);
-  int winW = 1280;
-  int winH = 800;
-  Window win = x11.XCreateSimpleWindow(dpy, root, 60, 40, static_cast<unsigned int>(winW),
-                                       static_cast<unsigned int>(winH), 0,
-                                       x11.XWhitePixel(dpy, screen),
-                                       x11.XBlackPixel(dpy, screen));
+  unsigned long black = x11.XBlackPixel(dpy, screen);
+  int W = 1120, H = 700;
+  Window win = x11.XCreateSimpleWindow(dpy, root, 40, 40, W, H, 1, black, black);
   x11.XStoreName(dpy, win, "JARVIS MARK LVI — Native Linux Desktop");
-  x11.XSelectInput(dpy, win,
-                   kExposureMask | kKeyPressMask | kButtonPressMask |
-                       kButtonReleaseMask | kPointerMotionMask | kStructureNotifyMask);
+  x11.XSelectInput(
+      dpy,
+      win,
+      kExposureMask | kKeyPressMask | kButtonPressMask | kButtonReleaseMask | kPointerMotionMask | kStructureNotifyMask);
   Atom wmDelete = x11.XInternAtom(dpy, "WM_DELETE_WINDOW", 0);
   x11.XSetWMProtocols(dpy, win, &wmDelete, 1);
   x11.XMapWindow(dpy, win);
-  void* gc = x11.XCreateGC(dpy, win, 0, nullptr);
-  Pixmap backPix = 0;
-  int pixW = 0, pixH = 0;
+  x11.XFlush(dpy);
 
-  // Background polling thread: /proc stats + backend sync (/api/config, /api/telemetry)
-  std::thread pollThread([&]() {
-    while (state.running.load()) {
-      NativeSysStats st = readLinuxSysStats();
-      HttpResponse cfgRes = httpRequest(state.port, "GET", "/api/config", "", 800);
-      if (cfgRes.status == 200 && !cfgRes.body.empty()) {
-        state.backendOnline.store(true);
-        std::string rMode = jsonExtractString(cfgRes.body, "routing_mode");
-        std::string mdl = jsonExtractString(cfgRes.body, "active_local_model");
-        bool isMuted = cfgRes.body.find("\"mic_muted\":true") != std::string::npos;
-        state.micMuted.store(isMuted);
-        std::lock_guard<std::mutex> lk(state.mtx);
-        if (!rMode.empty()) state.routingMode = rMode;
-        if (!mdl.empty()) state.activeModel = mdl;
-      } else {
-        state.backendOnline.store(false);
-      }
+  void *visual = x11.XDefaultVisual(dpy, screen);
+  int depth = x11.XDefaultDepth(dpy, screen);
+  Pixmap backPix = x11.XCreatePixmap(dpy, win, W, H, depth);
+  void *surface = cairo.cairo_xlib_surface_create(dpy, backPix, visual, W, H);
+  void *gc = x11.XDefaultGC(dpy, screen);
 
-      {
-        std::lock_guard<std::mutex> lk(state.mtx);
-        state.cpuPct = st.cpuPct;
-        state.ramUsedGb = st.ramUsedGb;
-        state.ramTotalGb = st.ramTotalGb;
-        state.osName = st.osName;
+  launchTrackedWorker(st, [](const std::shared_ptr<AppState> &app) {
+    while (app->running.load()) {
+      readHostTelemetry(app);
+      app->needsRedraw.store(true);
+      for (int k = 0; k < 20 && app->running.load(); k++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(1100));
     }
   });
 
-  auto submitPrompt = [&](std::string promptText) {
-    if (promptText.empty() || state.streaming.load()) return;
-    {
-      std::lock_guard<std::mutex> lk(state.mtx);
-      state.messages.push_back({"USER", promptText});
-      state.messages.push_back({"J.A.R.V.I.S", ""});
-    }
-    state.streaming.store(true);
-    std::thread([&, promptText]() {
-      std::string fullReply;
-      bool ok = httpStreamChat(state.port, promptText, [&](const std::string& tok) {
-        fullReply += tok;
-        std::lock_guard<std::mutex> lk(state.mtx);
-        if (!state.messages.empty() && state.messages.back().role == "J.A.R.V.I.S") {
-          state.messages.back().text = fullReply;
-        }
-      });
-      if (!ok || fullReply.empty()) {
-        std::lock_guard<std::mutex> lk(state.mtx);
-        if (!state.messages.empty() && state.messages.back().role == "J.A.R.V.I.S") {
-          state.messages.back().text =
-              ok ? "(Completed)"
-                 : "Local engine offline on 127.0.0.1. Ensure Node.js backend is running or open Settings.";
-        }
-      }
-      state.streaming.store(false);
-    }).detach();
-  };
+  int animTick = 0;
+  auto lastAnim = std::chrono::steady_clock::now();
 
-  auto toggleMicCapture = [&]() {
-    if (state.recordingMic.load()) {
-      state.recordingMic.store(false);
-      return;
-    }
-    if (!hasPulse) {
-      std::lock_guard<std::mutex> lk(state.mtx);
-      state.messages.push_back({"J.A.R.V.I.S", "PulseAudio capture (libpulse-simple.so.0) unavailable on this host."});
-      return;
-    }
-    state.recordingMic.store(true);
-    std::thread([&]() {
-      PaSampleSpec ss{3, 16000, 1};
-      int err = 0;
-      void* pa = pulse.pa_simple_new(nullptr, "JARVIS MARK LVI", 2, nullptr, "jarvis-voice", &ss, nullptr, nullptr, &err);
-      if (!pa) {
-        state.recordingMic.store(false);
-        std::lock_guard<std::mutex> lk(state.mtx);
-        state.messages.push_back({"J.A.R.V.I.S", "Could not open Linux microphone via PulseAudio."});
-        return;
-      }
-      std::vector<int16_t> pcm;
-      int16_t chunk[1600]; // 100ms chunks
-      int maxChunks = 80;  // up to 8s
-      for (int c = 0; c < maxChunks && state.recordingMic.load() && state.running.load(); ++c) {
-        if (pulse.pa_simple_read(pa, chunk, sizeof(chunk), &err) < 0) break;
-        pcm.insert(pcm.end(), chunk, chunk + 1600);
-      }
-      pulse.pa_simple_free(pa);
-      state.recordingMic.store(false);
-      if (pcm.size() < 1600) return;
-
-      std::vector<uint8_t> wav = buildWav16k(pcm);
-      std::string b64 = base64Encode(wav.data(), wav.size());
-      std::string body = "{\"audioBase64\":\"" + b64 + "\",\"mimeType\":\"audio/wav\",\"manual\":true,\"language\":\"en\"}";
-      HttpResponse tr = httpRequest(state.port, "POST", "/api/audio/transcribe", body, 8000);
-      std::string heard = jsonExtractString(tr.body, "text");
-      if (!heard.empty()) {
-        submitPrompt(heard);
-      } else {
-        std::lock_guard<std::mutex> lk(state.mtx);
-        state.messages.push_back({"J.A.R.V.I.S", "No speech recognized from Linux mic clip."});
-      }
-    }).detach();
-  };
-
-  auto tStart = std::chrono::steady_clock::now();
-  Rect btnCore{}, btnMap{}, btnModels{}, btnMute{}, btnTalk{}, btnSend{}, btnMOff{}, btnMHyb{}, btnMOn{}, btnZIn{}, btnZOut{}, mapBox{}, chatBox{};
-
-  while (state.running.load()) {
+  while (st->running.load()) {
     while (x11.XPending(dpy) > 0) {
-      XEventBuf ev{};
+      XEvent ev{};
       x11.XNextEvent(dpy, &ev);
-      int t = ev.type();
-      if (t == kClientMessage) {
-        if (static_cast<Atom>(ev.client_l0()) == wmDelete) {
-          state.running.store(false);
+      if (ev.type == kClientMessage && static_cast<Atom>(ev.xclient.data.l[0]) == wmDelete) {
+        st->running.store(false);
+        break;
+      } else if (ev.type == kConfigureNotify) {
+        if (ev.xconfigure.width != W || ev.xconfigure.height != H) {
+          W = std::max(640, ev.xconfigure.width);
+          H = std::max(420, ev.xconfigure.height);
+          cairo.cairo_surface_destroy(surface);
+          x11.XFreePixmap(dpy, backPix);
+          backPix = x11.XCreatePixmap(dpy, win, W, H, depth);
+          surface = cairo.cairo_xlib_surface_create(dpy, backPix, visual, W, H);
+          st->needsRedraw.store(true);
+        }
+      } else if (ev.type == kExpose) {
+        st->needsRedraw.store(true);
+      } else if (ev.type == kButtonRelease && ev.xbutton.button == 1) {
+        st->mouseDraggingMap.store(false);
+      } else if (ev.type == kMotionNotify && st->mouseDraggingMap.load()) {
+        int dx = ev.xmotion.x - st->lastDragX;
+        int dy = ev.xmotion.y - st->lastDragY;
+        st->lastDragX = ev.xmotion.x;
+        st->lastDragY = ev.xmotion.y;
+        std::lock_guard<std::mutex> lk(st->mu);
+        if (st->activeTab == NavTab::MAP) {
+          int intZ = std::max(0, std::min(13, static_cast<int>(std::floor(st->mapZoom + 0.35))));
+          double fracScale = std::pow(2.0, st->mapZoom - static_cast<double>(intZ));
+          double tileDrawPx = 256.0 * fracScale;
+          double tx = lonToTileXf(st->mapLon, intZ) - static_cast<double>(dx) / tileDrawPx;
+          double ty = latToTileYf(st->mapLat, intZ) - static_cast<double>(dy) / tileDrawPx;
+          double nTiles = static_cast<double>(1 << intZ);
+          ty = std::max(0.05, std::min(nTiles - 0.05, ty));
+          double nextLon = tileXfToLon(tx, intZ);
+          while (nextLon > 180.0) nextLon -= 360.0;
+          while (nextLon < -180.0) nextLon += 360.0;
+          st->mapLon = nextLon;
+          st->mapLat = tileYfToLat(ty, intZ);
+          st->needsRedraw.store(true);
+        }
+      } else if (ev.type == kButtonPress) {
+        int px = ev.xbutton.x, py = ev.xbutton.y;
+        // Mouse wheel zoom inside Global Map
+        if (ev.xbutton.button == 4 || ev.xbutton.button == 5) {
+          std::lock_guard<std::mutex> lk(st->mu);
+          if (st->activeTab == NavTab::MAP && st->mapViewport.contains(px, py)) {
+            st->mapZoom = std::max(1.0, std::min(13.0, st->mapZoom + (ev.xbutton.button == 4 ? 0.5 : -0.5)));
+            st->needsRedraw.store(true);
+          }
+          continue;
+        }
+        std::string mapQueryToRun;
+        std::string promptToSend;
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          if (st->btnTabCore.contains(px, py)) {
+            st->activeTab = NavTab::CORE;
+            st->focusMapSearch = false;
+          } else if (st->btnTabMap.contains(px, py)) {
+            st->activeTab = NavTab::MAP;
+            st->focusMapSearch = false;
+          } else if (st->btnTabStudio.contains(px, py)) {
+            st->activeTab = NavTab::STUDIO3D;
+            st->focusMapSearch = false;
+          } else if (st->btnTabSettings.contains(px, py)) {
+            st->activeTab = NavTab::SETTINGS;
+            st->focusMapSearch = false;
+          } else if (st->btnClearChat.contains(px, py)) {
+            st->messages.clear();
+            st->messages.push_back({false, "Conversation cleared."});
+          } else if (st->activeTab == NavTab::MAP && st->mapSearchBox.contains(px, py)) {
+            st->focusMapSearch = true;
+          } else if (st->activeTab == NavTab::MAP && st->btnZoomIn.contains(px, py)) {
+            st->mapZoom = std::min(13.0, st->mapZoom + 1.0);
+          } else if (st->activeTab == NavTab::MAP && st->btnZoomOut.contains(px, py)) {
+            st->mapZoom = std::max(1.0, st->mapZoom - 1.0);
+          } else if (st->activeTab == NavTab::MAP && st->btnMapSearch.contains(px, py)) {
+            mapQueryToRun = st->mapSearchBuffer;
+          } else if (st->activeTab == NavTab::MAP && st->mapViewport.contains(px, py)) {
+            st->focusMapSearch = false;
+            st->mouseDraggingMap.store(true);
+            st->lastDragX = px;
+            st->lastDragY = py;
+          } else if (st->btnSend.contains(px, py)) {
+            promptToSend = st->inputBuffer;
+            st->inputBuffer.clear();
+          } else {
+            st->focusMapSearch = false;
+          }
+          st->needsRedraw.store(true);
+        }
+        if (st->btnMic.contains(px, py)) toggleMicCapture(st, pulse);
+        if (!mapQueryToRun.empty()) runGeocodeLookup(st, mapQueryToRun);
+        if (!promptToSend.empty()) submitPrompt(st, promptToSend);
+      } else if (ev.type == kKeyPress) {
+        char kbuf[32];
+        KeySym sym = 0;
+        int len = x11.XLookupString(&ev.xkey, kbuf, sizeof(kbuf) - 1, &sym, nullptr);
+        if (sym == kXK_Escape) {
+          st->running.store(false);
           break;
         }
-      } else if (t == kConfigureNotify) {
-        int nw = ev.configure_width();
-        int nh = ev.configure_height();
-        if (nw >= 640 && nh >= 420) {
-          winW = nw;
-          winH = nh;
-        }
-      } else if (t == kButtonPress && ev.button_num() == 1) {
-        int px = ev.button_x();
-        int py = ev.button_y();
-        if (btnCore.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.tab = CenterTab::CORE;
-          state.mapEditingSearch = false;
-        } else if (btnMap.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.tab = CenterTab::MAP;
-        } else if (btnModels.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.tab = CenterTab::MODELS;
-          state.mapEditingSearch = false;
-        } else if (mapBox.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.mapEditingSearch = true;
-        } else if (btnZIn.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.mapZoom = std::min(18.0, state.mapZoom + 1.2);
-        } else if (btnZOut.contains(px, py)) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.mapZoom = std::max(1.0, state.mapZoom - 1.2);
-        } else if (btnMute.contains(px, py)) {
-          bool nextM = !state.micMuted.load();
-          state.micMuted.store(nextM);
-          std::thread([&, nextM]() {
-            httpRequest(state.port, "PUT", "/api/config",
-                        nextM ? "{\"voice\":{\"mic_muted\":true}}" : "{\"voice\":{\"mic_muted\":false}}");
-          }).detach();
-        } else if (btnTalk.contains(px, py)) {
-          toggleMicCapture();
-        } else if (btnMOff.contains(px, py) || btnMHyb.contains(px, py) || btnMOn.contains(px, py)) {
-          std::string nextMode = btnMOff.contains(px, py) ? "offline_only"
-                                 : (btnMHyb.contains(px, py) ? "hybrid_auto" : "online_only");
-          {
-            std::lock_guard<std::mutex> lk(state.mtx);
-            state.routingMode = nextMode;
-          }
-          std::thread([&, nextMode]() {
-            httpRequest(state.port, "PUT", "/api/config", "{\"providers\":{\"routing_mode\":\"" + nextMode + "\"}}");
-          }).detach();
-        } else if (btnSend.contains(px, py)) {
-          std::string msg;
-          {
-            std::lock_guard<std::mutex> lk(state.mtx);
-            msg = state.inputText;
-            state.inputText.clear();
-            state.mapEditingSearch = false;
-          }
-          submitPrompt(msg);
-        } else {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          state.mapEditingSearch = false;
-        }
-      } else if (t == kKeyPress) {
-        char kbuf[32] = {};
-        KeySym ksym = 0;
-        int len = x11.XLookupString(&ev, kbuf, sizeof(kbuf) - 1, &ksym, nullptr);
-        if (ksym == kXKF4) {
-          bool nextM = !state.micMuted.load();
-          state.micMuted.store(nextM);
-          std::thread([&, nextM]() {
-            httpRequest(state.port, "PUT", "/api/config",
-                        nextM ? "{\"voice\":{\"mic_muted\":true}}" : "{\"voice\":{\"mic_muted\":false}}");
-          }).detach();
-        } else if (ksym == kXKEscape) {
-          state.streaming.store(false);
-          std::thread([&]() { httpRequest(state.port, "POST", "/api/abort", "{}"); }).detach();
-        } else if (ksym == kXKBackSpace) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          std::string& tgt = (state.tab == CenterTab::MAP && state.mapEditingSearch) ? state.mapSearchQuery : state.inputText;
-          if (!tgt.empty()) tgt.pop_back();
-        } else if (ksym == kXKReturn || ksym == kXKKPEnter) {
-          bool doMapSearch = false;
-          std::string qOrMsg;
-          {
-            std::lock_guard<std::mutex> lk(state.mtx);
-            if (state.tab == CenterTab::MAP && state.mapEditingSearch) {
-              doMapSearch = true;
-              qOrMsg = state.mapSearchQuery;
+        std::string mapQueryToRun;
+        std::string promptToSend;
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          std::string &target = (st->activeTab == NavTab::MAP && st->focusMapSearch) ? st->mapSearchBuffer : st->inputBuffer;
+          if (sym == kXK_BackSpace) {
+            if (!target.empty()) target.pop_back();
+          } else if (sym == kXK_Return) {
+            if (st->activeTab == NavTab::MAP && st->focusMapSearch) {
+              mapQueryToRun = st->mapSearchBuffer;
             } else {
-              qOrMsg = state.inputText;
-              state.inputText.clear();
+              promptToSend = st->inputBuffer;
+              st->inputBuffer.clear();
             }
+          } else if (len > 0 && static_cast<unsigned char>(kbuf[0]) >= 32) {
+            target.append(kbuf, static_cast<size_t>(len));
           }
-          if (doMapSearch && !qOrMsg.empty()) {
-            std::thread([&, qOrMsg]() {
-              HttpResponse r = httpRequest(state.port, "GET", "/api/map/geocode?q=" + jsonEscape(qOrMsg), "", 3000);
-              if (r.status == 200) {
-                double lat = jsonExtractNumber(r.body, "lat", 33.5731);
-                double lon = jsonExtractNumber(r.body, "lon", -7.5898);
-                std::string name = jsonExtractString(r.body, "name");
-                std::lock_guard<std::mutex> lk(state.mtx);
-                state.mapLat = lat;
-                state.mapLon = lon;
-                state.mapZoom = 5.0;
-                if (!name.empty()) state.mapResultLabel = name;
-              }
-            }).detach();
-          } else {
-            submitPrompt(qOrMsg);
-          }
-        } else if (len > 0 && static_cast<unsigned char>(kbuf[0]) >= 0x20 && static_cast<unsigned char>(kbuf[0]) < 0x7f) {
-          std::lock_guard<std::mutex> lk(state.mtx);
-          std::string& tgt = (state.tab == CenterTab::MAP && state.mapEditingSearch) ? state.mapSearchQuery : state.inputText;
-          tgt.append(kbuf, static_cast<size_t>(len));
+          st->needsRedraw.store(true);
         }
+        if (!mapQueryToRun.empty()) runGeocodeLookup(st, mapQueryToRun);
+        if (!promptToSend.empty()) submitPrompt(st, promptToSend);
       }
     }
 
-    double tSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - tStart).count();
-    if (hasCairo) {
-      renderFrameCairo(x11, cairo, dpy, win, gc, backPix, pixW, pixH, winW, winH, state, tSec,
-                       btnCore, btnMap, btnModels, btnMute, btnTalk, btnSend,
-                       btnMOff, btnMHyb, btnMOn, btnZIn, btnZOut, mapBox, chatBox);
-    } else {
-      x11.XSetForeground(dpy, gc, x11.XBlackPixel(dpy, screen));
-      x11.XFillRectangle(dpy, win, gc, 0, 0, static_cast<unsigned int>(winW), static_cast<unsigned int>(winH));
-      x11.XSetForeground(dpy, gc, x11.XWhitePixel(dpy, screen));
-      const char* msg = "JARVIS MARK LVI (Native X11 Fallback - install libcairo2 for full HUD)";
-      x11.XDrawString(dpy, win, gc, 32, 48, msg, static_cast<int>(std::strlen(msg)));
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastAnim).count() >= 45) {
+      lastAnim = now;
+      NavTab curTab;
+      {
+        std::lock_guard<std::mutex> lk(st->mu);
+        curTab = st->activeTab;
+      }
+      if (curTab == NavTab::CORE || curTab == NavTab::STUDIO3D) {
+        animTick++;
+        st->needsRedraw.store(true);
+      }
+    }
+
+    if (st->needsRedraw.exchange(false)) {
+      void *cr = cairo.cairo_create(surface);
+      drawFrame(cairo, cr, st, W, H, animTick);
+      cairo.cairo_destroy(cr);
+      cairo.cairo_surface_flush(surface);
+      x11.XCopyArea(dpy, backPix, win, gc, 0, 0, W, H, 0, 0);
       x11.XFlush(dpy);
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(33)); // ~30 FPS responsive loop
+    usleep(12000);
   }
 
-  state.running.store(false);
-  if (pollThread.joinable()) pollThread.join();
-  if (backPix) x11.XFreePixmap(dpy, backPix);
-  if (gc) x11.XFreeGC(dpy, gc);
-  x11.XDestroyWindow(dpy, win);
+  st->running.store(false);
+  joinAllWorkers(st);
+
+  cairo.cairo_surface_destroy(surface);
+  x11.XFreePixmap(dpy, backPix);
   x11.XCloseDisplay(dpy);
   return 0;
 }

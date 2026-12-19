@@ -95,13 +95,13 @@ export function VisionStudioView({
 
   // One-Euro adaptive low-pass filters for virtual pad & smoothing
   const filterXRef = useRef(
-    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 1.2, config.vision.one_euro_beta ?? 0.04)
+    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 3.0, config.vision.one_euro_beta ?? 0.42)
   );
   const filterYRef = useRef(
-    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 1.2, config.vision.one_euro_beta ?? 0.04)
+    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 3.0, config.vision.one_euro_beta ?? 0.42)
   );
   const filterSpreadRef = useRef(
-    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 1.2, config.vision.one_euro_beta ?? 0.04)
+    new OneEuroFilter(config.vision.one_euro_min_cutoff ?? 2.6, config.vision.one_euro_beta ?? 0.28)
   );
 
   const rules = config.vision.custom_gestures || [];
@@ -121,11 +121,11 @@ export function VisionStudioView({
   detectedGestureRef.current = detectedGesture;
 
   useEffect(() => {
-    const mc = config.vision.one_euro_min_cutoff ?? 1.2;
-    const beta = config.vision.one_euro_beta ?? 0.04;
+    const mc = config.vision.one_euro_min_cutoff ?? 3.0;
+    const beta = config.vision.one_euro_beta ?? 0.42;
     filterXRef.current.configure(mc, beta);
     filterYRef.current.configure(mc, beta);
-    filterSpreadRef.current.configure(mc, beta);
+    filterSpreadRef.current.configure(mc, beta * 0.7);
   }, [config.vision.one_euro_min_cutoff, config.vision.one_euro_beta]);
 
   const dispatchFrame = (rawFrame: HandTrackingFrame) => {
@@ -307,8 +307,8 @@ export function VisionStudioView({
                 minDetectionConfidence: configRef.current.vision.min_detection_confidence ?? 0.55,
                 invertX: Boolean(configRef.current.vision.invert_x),
                 invertY: Boolean(configRef.current.vision.invert_y),
-                oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 1.2,
-                oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.04,
+                oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 3.0,
+                oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.42,
                 trackingMode: activeMode,
               },
               accentColorRef.current
@@ -331,10 +331,10 @@ export function VisionStudioView({
             lastFrameTime = now;
           }
           const elapsed = now - t0;
-          if (elapsed > 14) {
+          if (elapsed > 22) {
             timerId = window.setTimeout(() => {
               if (!cancelled) rafId = requestAnimationFrame(processFrame);
-            }, 0);
+            }, 16);
           } else {
             rafId = requestAnimationFrame(processFrame);
           }

@@ -349,9 +349,36 @@ type WorldAtlasTopology = Topology<{
   land: GeometryCollection;
 }>;
 
+interface EarthCanvasBundle {
+  albedoCanvas: HTMLCanvasElement;
+  roughCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+  lightsCanvas: HTMLCanvasElement;
+  cloudsCanvas: HTMLCanvasElement;
+}
+
+let cachedEarthCanvases: EarthCanvasBundle | null = null;
+
+function wrapEarthCanvases(c: EarthCanvasBundle): EarthTextureBundle {
+  const albedoTex = new THREE.CanvasTexture(c.albedoCanvas);
+  albedoTex.colorSpace = THREE.SRGBColorSpace;
+  const roughnessTex = new THREE.CanvasTexture(c.roughCanvas);
+  roughnessTex.colorSpace = THREE.NoColorSpace;
+  const bumpTex = new THREE.CanvasTexture(c.bumpCanvas);
+  bumpTex.colorSpace = THREE.NoColorSpace;
+  const lightsTex = new THREE.CanvasTexture(c.lightsCanvas);
+  lightsTex.colorSpace = THREE.SRGBColorSpace;
+  const cloudsTex = new THREE.CanvasTexture(c.cloudsCanvas);
+  cloudsTex.colorSpace = THREE.SRGBColorSpace;
+  return { albedoTex, roughnessTex, bumpTex, lightsTex, cloudsTex };
+}
+
 function buildNaturalEarthTextures(): EarthTextureBundle {
-  const W = 2048;
-  const H = 1024;
+  if (cachedEarthCanvases) {
+    return wrapEarthCanvases(cachedEarthCanvases);
+  }
+  const W = 1280;
+  const H = 640;
   const topo = countries50m as unknown as WorldAtlasTopology;
   const landGeo = feature(topo, topo.objects.land);
   const countryBorders = mesh(topo, topo.objects.countries, (a, b) => a !== b);
@@ -587,22 +614,24 @@ function buildNaturalEarthTextures(): EarthTextureBundle {
     }
   }
 
-  // Light wispy clouds so coastlines & borders stay crystal clear
+  // Light wispy clouds at 640x320 (soft linear filtered) so first mount is fast & coastlines stay sharp
+  const CW = 640;
+  const CH = 320;
   const cloudsCanvas = document.createElement("canvas");
-  cloudsCanvas.width = W;
-  cloudsCanvas.height = H;
+  cloudsCanvas.width = CW;
+  cloudsCanvas.height = CH;
   const cloudsCtx = cloudsCanvas.getContext("2d")!;
-  const cloudsImg = cloudsCtx.createImageData(W, H);
+  const cloudsImg = cloudsCtx.createImageData(CW, CH);
   const cPix = cloudsImg.data;
-  for (let py = 0; py < H; py++) {
-    const lat = 90 - (py / H) * 180;
-    const vFactor = Math.sin((py / H) * Math.PI);
-    for (let px = 0; px < W; px++) {
-      const lon = (px / W) * 360 - 180;
+  for (let py = 0; py < CH; py++) {
+    const lat = 90 - (py / CH) * 180;
+    const vFactor = Math.sin((py / CH) * Math.PI);
+    for (let px = 0; px < CW; px++) {
+      const lon = (px / CW) * 360 - 180;
       const warp = fbm2D((lon + 180) * 0.032, (lat + 90) * 0.055, 2) * 16;
       const cloudN = fbm2D((lon + 180 + warp) * 0.06, (lat + 90) * 0.088, 3);
       const density = Math.max(0, Math.min(1, (cloudN - 0.56) * 3.1)) * (0.35 + 0.65 * vFactor);
-      const i = (py * W + px) * 4;
+      const i = (py * CW + px) * 4;
       cPix[i] = 248;
       cPix[i + 1] = 252;
       cPix[i + 2] = 255;
@@ -611,18 +640,15 @@ function buildNaturalEarthTextures(): EarthTextureBundle {
   }
   cloudsCtx.putImageData(cloudsImg, 0, 0);
 
-  const albedoTex = new THREE.CanvasTexture(albedoCanvas);
-  albedoTex.colorSpace = THREE.SRGBColorSpace;
-  const roughnessTex = new THREE.CanvasTexture(roughCanvas);
-  roughnessTex.colorSpace = THREE.NoColorSpace;
-  const bumpTex = new THREE.CanvasTexture(bumpCanvas);
-  bumpTex.colorSpace = THREE.NoColorSpace;
-  const lightsTex = new THREE.CanvasTexture(lightsCanvas);
-  lightsTex.colorSpace = THREE.SRGBColorSpace;
-  const cloudsTex = new THREE.CanvasTexture(cloudsCanvas);
-  cloudsTex.colorSpace = THREE.SRGBColorSpace;
+  cachedEarthCanvases = {
+    albedoCanvas,
+    roughCanvas,
+    bumpCanvas,
+    lightsCanvas,
+    cloudsCanvas,
+  };
 
-  return { albedoTex, roughnessTex, bumpTex, lightsTex, cloudsTex };
+  return wrapEarthCanvases(cachedEarthCanvases);
 }
 
 function createStarSpriteTexture(): THREE.CanvasTexture {

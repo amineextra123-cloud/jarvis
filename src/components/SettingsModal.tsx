@@ -172,6 +172,12 @@ export function SettingsModal({
   const [memVal, setMemVal] = useState("");
   const [micDevices, setMicDevices] = useState<AudioInputDeviceInfo[]>([]);
   const [micDiag, setMicDiag] = useState<AudioSampleState | null>(null);
+  const [sendDelaySec, setSendDelaySec] = useState<number>(
+    Math.max(0, Math.min(5, (config.voice.silence_duration_ms ?? 2000) / 1000))
+  );
+  useEffect(() => {
+    setSendDelaySec(Math.max(0, Math.min(5, (config.voice.silence_duration_ms ?? 2000) / 1000)));
+  }, [config.voice.silence_duration_ms]);
   const [githubInput, setGithubInput] = useState(config.ui.github_repo_url || "");
   const [repoStatus, setRepoStatus] = useState<{
     license: string;
@@ -822,6 +828,149 @@ export function SettingsModal({
                         className="w-4 h-4 accent-rose-500"
                       />
                     </label>
+
+                    <label
+                      data-setting-id="voice-user-waves"
+                      className={`md:col-span-2 flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/30 p-3 cursor-pointer ${
+                        highlightedSettingId === "voice-user-waves" ? "ring-2 ring-cyan-400" : ""
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-slate-100">
+                          Voice Waves When You Talk
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {config.voice.user_voice_waves_enabled === false
+                            ? "HIDDEN — No moving wave bars or mic ripples when you speak. The sphere and JARVIS speaking waves stay active."
+                            : "ACTIVE — Show moving wave bars and mic-reactive motion while you speak."}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={config.voice.user_voice_waves_enabled !== false}
+                        onChange={(e) => void updateVoice({ user_voice_waves_enabled: e.target.checked })}
+                        style={{ accentColor: theme.accent }}
+                        className="w-4 h-4"
+                      />
+                    </label>
+
+                    <div
+                      data-setting-id="voice-orb-speech-effect"
+                      className={`md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/30 p-3 ${
+                        highlightedSettingId === "voice-orb-speech-effect" ? "ring-2 ring-cyan-400" : ""
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-slate-100">
+                          Orb Lines / Net When Talking
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {(config.voice.orb_speech_effect ?? "waves") === "waves"
+                            ? "WAVES — Smooth radiating rings around the orb replace the protruding wireframe net."
+                            : config.voice.orb_speech_effect === "spikes"
+                            ? "SPIKES / NET — Shows the original outer wireframe net and inner crystal mesh when speaking."
+                            : "OFF — Clean dotted sphere only, with no extra lines or waves appearing on top."}
+                        </div>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-white/10 bg-black/50 p-0.5 shrink-0">
+                        {(
+                          [
+                            { id: "waves", label: "Waves" },
+                            { id: "spikes", label: "Spikes / Net" },
+                            { id: "off", label: "Off" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = (config.voice.orb_speech_effect ?? "waves") === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`orb-speech-effect-${opt.id}`}
+                              aria-pressed={active}
+                              onClick={() => void updateVoice({ orb_speech_effect: opt.id })}
+                              className="px-3 py-1.5 rounded-md text-[11px] font-mono transition-colors cursor-pointer"
+                              style={{
+                                backgroundColor: active ? theme.accent : "transparent",
+                                color: active ? "#05070B" : "#CBD5E1",
+                                fontWeight: active ? 600 : 400,
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      data-setting-id="voice-send-delay"
+                      className={`md:col-span-2 flex flex-col gap-2.5 rounded-lg border border-white/10 bg-black/30 p-3 ${
+                        highlightedSettingId === "voice-send-delay" ? "ring-2 ring-cyan-400" : ""
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">
+                            Message Send Delay (Silence Wait)
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Wait after you stop talking before sending your message so long thoughts aren&apos;t cut in half. (0–5 s, default 2 s)
+                          </div>
+                        </div>
+                        <span
+                          data-testid="voice-send-delay-value"
+                          className="px-2 py-0.5 rounded border text-[11px] font-mono tabular-nums"
+                          style={{ borderColor: theme.borderStrong, color: theme.accent }}
+                        >
+                          {sendDelaySec === 0 ? "0.0 s (Instant)" : `${sendDelaySec.toFixed(1)} s`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <input
+                          type="range"
+                          aria-label="Message Send Delay in seconds"
+                          data-testid="voice-send-delay-slider"
+                          min={0}
+                          max={5}
+                          step={0.5}
+                          value={sendDelaySec}
+                          onChange={(e) => {
+                            const sec = Number(e.target.value);
+                            setSendDelaySec(sec);
+                            void updateVoice({ silence_duration_ms: Math.round(sec * 1000) });
+                          }}
+                          style={{
+                            accentColor: theme.accent,
+                          }}
+                          className="flex-1 min-w-[160px] h-1.5 rounded-full cursor-pointer"
+                        />
+                        <div className="inline-flex rounded-lg border border-white/10 bg-black/50 p-0.5 shrink-0">
+                          {[0, 1, 2, 3, 5].map((sec) => {
+                            const active = Math.abs(sendDelaySec - sec) < 0.05;
+                            return (
+                              <button
+                                key={sec}
+                                type="button"
+                                data-testid={`voice-send-delay-${sec}s`}
+                                aria-pressed={active}
+                                onClick={() => {
+                                  setSendDelaySec(sec);
+                                  void updateVoice({ silence_duration_ms: sec * 1000 });
+                                }}
+                                className="px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer"
+                                style={{
+                                  backgroundColor: active ? theme.accent : "transparent",
+                                  color: active ? "#05070B" : "#CBD5E1",
+                                  fontWeight: active ? 600 : 400,
+                                }}
+                              >
+                                {sec}s
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Microphone Input Device & Live Pipeline Diagnostics */}

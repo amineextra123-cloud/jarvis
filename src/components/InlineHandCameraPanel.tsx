@@ -20,6 +20,7 @@ interface InlineHandCameraPanelProps {
   onHandFrame: (frame: HandTrackingFrame, matchedRule: CustomGestureRule | null) => void;
   onUpdateConfig?: (patch: Partial<JarvisConfig>) => Promise<void>;
   onClose: () => void;
+  paused?: boolean;
 }
 
 const CONTINUOUS_ACTIONS = new Set([
@@ -35,10 +36,15 @@ export function InlineHandCameraPanel({
   onHandFrame,
   onUpdateConfig,
   onClose,
+  paused = false,
 }: InlineHandCameraPanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const statusTextRef = useRef<HTMLSpanElement>(null);
   const trackerRef = useRef<RealtimeWebcamHandTracker | null>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const lastLabelPushAtRef = useRef(0);
   const [sourceMode, setSourceMode] = useState<"webcam" | "virtual">("virtual");
   const [trackingMode, setTrackingMode] = useState<VisionTrackingMode>(
     config.vision.tracking_mode === "full_body" ? "full_body" : "hands"
@@ -50,17 +56,20 @@ export function InlineHandCameraPanel({
   const [localInvertX, setLocalInvertX] = useState(Boolean(config.vision.invert_x));
   const [camStatusNote, setCamStatusNote] = useState<string>("");
   const [camAttempt, setCamAttempt] = useState(0);
+  const dpr = typeof window !== "undefined" ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
+  const canvasW = Math.round(252 * dpr);
+  const canvasH = Math.round(148 * dpr);
 
   const filterX = useRef(
     new OneEuroFilter(
-      Math.max(1.6, config.vision.one_euro_min_cutoff ?? 1.6),
-      Math.max(0.1, config.vision.one_euro_beta ?? 0.1)
+      Math.max(2.4, config.vision.one_euro_min_cutoff ?? 3.0),
+      Math.max(0.28, config.vision.one_euro_beta ?? 0.42)
     )
   );
   const filterY = useRef(
     new OneEuroFilter(
-      Math.max(1.6, config.vision.one_euro_min_cutoff ?? 1.6),
-      Math.max(0.1, config.vision.one_euro_beta ?? 0.1)
+      Math.max(2.4, config.vision.one_euro_min_cutoff ?? 3.0),
+      Math.max(0.28, config.vision.one_euro_beta ?? 0.42)
     )
   );
   const onHandFrameRef = useRef(onHandFrame);
@@ -105,8 +114,8 @@ export function InlineHandCameraPanel({
   }, [config.vision.tracking_mode]);
 
   useEffect(() => {
-    const mc = Math.max(1.6, config.vision.one_euro_min_cutoff ?? 1.6);
-    const beta = Math.max(0.1, config.vision.one_euro_beta ?? 0.1);
+    const mc = Math.max(2.4, config.vision.one_euro_min_cutoff ?? 3.0);
+    const beta = Math.max(0.28, config.vision.one_euro_beta ?? 0.42);
     filterX.current.configure(mc, beta);
     filterY.current.configure(mc, beta);
   }, [config.vision.one_euro_min_cutoff, config.vision.one_euro_beta]);
@@ -135,9 +144,16 @@ export function InlineHandCameraPanel({
     }
   };
 
-  const setSafeGestureLabel = (next: string) => {
-    if (gestureLabelRef.current !== next) {
-      gestureLabelRef.current = next;
+  const setSafeGestureLabel = (next: string, forceState = false) => {
+    if (gestureLabelRef.current === next) return;
+    gestureLabelRef.current = next;
+    // Update live telemetry directly via DOM node to avoid 30+ React re-renders/sec during tracking
+    if (statusTextRef.current && sourceModeRef.current === "webcam") {
+      statusTextRef.current.textContent = next;
+    }
+    const now = performance.now();
+    if (forceState || sourceModeRef.current !== "webcam" || now - lastLabelPushAtRef.current >= 220) {
+      lastLabelPushAtRef.current = now;
       setGestureLabel(next);
     }
   };
@@ -281,10 +297,10 @@ export function InlineHandCameraPanel({
 
         const loop = () => {
           if (cancelled) return;
-          if (document.hidden) {
+          if (document.hidden || pausedRef.current) {
             timerId = window.setTimeout(() => {
               if (!cancelled) rafId = requestAnimationFrame(loop);
-            }, 180);
+            }, 140);
             return;
           }
           const v = videoRef.current;
@@ -295,11 +311,11 @@ export function InlineHandCameraPanel({
               v,
               c,
               {
-                minDetectionConfidence: configRef.current.vision.min_detection_confidence ?? 0.55,
+                minDetectionConfidence: configRef.current.vision.min_detection_confidence ?? 0.5,
                 invertX: localInvertXRef.current,
                 invertY: Boolean(configRef.current.vision.invert_y),
-                oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 1.6,
-                oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.1,
+                oneEuroMinCutoff: configRef.current.vision.one_euro_min_cutoff ?? 3.0,
+                oneEuroBeta: configRef.current.vision.one_euro_beta ?? 0.42,
                 trackingMode: trackingModeRef.current,
               },
               accentColorRef.current
@@ -308,7 +324,7 @@ export function InlineHandCameraPanel({
             if (frame) {
               setSafeEngineBadge(frame.engine === "mediapipe" ? "MEDIAPIPE" : "OPTICAL");
               const now = performance.now();
-              if (now - lastEmitAt >= 28) {
+              if (now - lastEmitAt >= 18) {
                 lastEmitAt = now;
                 if (frame.detected) {
                   posRef.current = { x: frame.cursorX, y: frame.cursorY };
@@ -318,10 +334,11 @@ export function InlineHandCameraPanel({
             }
           }
           const elapsed = performance.now() - t0;
-          if (elapsed > 14) {
+          if (elapsed > 22) {
+            // Yield cleanly to UI clicks (e.g. switching to Global Map) when WASM inference is heavy
             timerId = window.setTimeout(() => {
               if (!cancelled) rafId = requestAnimationFrame(loop);
-            }, 0);
+            }, 16);
           } else {
             rafId = requestAnimationFrame(loop);
           }
@@ -337,7 +354,7 @@ export function InlineHandCameraPanel({
       .catch((err) => {
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : "Camera unavailable";
-          setCamStatusNote(/Permission|NotAllowed|denied/i.test(msg) ? "Camera blocked — Virtual Pad active" : "No webcam — Virtual Pad active");
+          setCamStatusNote(/Permission|NotAllowed|denied/i.test(msg) ? "Cam blocked — Virtual Pad" : "No webcam — Virtual Pad");
           setSourceMode("virtual");
           setEngineBadge("VIRTUAL");
         }
@@ -391,7 +408,7 @@ export function InlineHandCameraPanel({
   return (
     <div
       data-testid="inline-hand-camera-panel"
-      className="absolute bottom-4 left-4 z-[610] w-[280px] rounded-xl border overflow-hidden shadow-2xl"
+      className="absolute bottom-3 left-3 z-[610] w-[268px] rounded-xl border overflow-hidden shadow-2xl"
       style={{ backgroundColor: "rgba(3, 12, 22, 0.92)", borderColor: accentColor }}
     >
       <div
@@ -452,8 +469,8 @@ export function InlineHandCameraPanel({
         />
         <canvas
           ref={canvasRef}
-          width={264}
-          height={156}
+          width={canvasW}
+          height={canvasH}
           onPointerMove={(e) => {
             if (sourceMode !== "virtual") return;
             const rect = e.currentTarget.getBoundingClientRect();
@@ -505,7 +522,7 @@ export function InlineHandCameraPanel({
         )}
 
         <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
-          <span className="truncate">{camStatusNote || gestureLabel}</span>
+          <span ref={statusTextRef} className="truncate">{camStatusNote || gestureLabel}</span>
           <div className="flex items-center gap-1.5 shrink-0">
             {sourceMode === "virtual" && (
               <button

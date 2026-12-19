@@ -76,20 +76,20 @@ var require_retry_operation = __commonJS({
       this._timeouts = [];
       this._cachedTimeouts = null;
     };
-    RetryOperation.prototype.retry = function(err) {
+    RetryOperation.prototype.retry = function(err2) {
       if (this._timeout) {
         clearTimeout(this._timeout);
       }
-      if (!err) {
+      if (!err2) {
         return false;
       }
       var currentTime = (/* @__PURE__ */ new Date()).getTime();
-      if (err && currentTime - this._operationStart >= this._maxRetryTime) {
-        this._errors.push(err);
+      if (err2 && currentTime - this._operationStart >= this._maxRetryTime) {
+        this._errors.push(err2);
         this._errors.unshift(new Error("RetryOperation timeout occurred"));
         return false;
       }
-      this._errors.push(err);
+      this._errors.push(err2);
       var timeout = this._timeouts.shift();
       if (timeout === void 0) {
         if (this._cachedTimeouts) {
@@ -240,11 +240,11 @@ var require_retry = __commonJS({
           var op = exports.operation(options);
           var args = Array.prototype.slice.call(arguments, 1);
           var callback = args.pop();
-          args.push(function(err) {
-            if (op.retry(err)) {
+          args.push(function(err2) {
+            if (op.retry(err2)) {
               return;
             }
-            if (err) {
+            if (err2) {
               arguments[0] = op.mainError();
             }
             callback.apply(this, arguments);
@@ -804,9 +804,9 @@ var require_retry3 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRetryConfig = getRetryConfig;
-    async function getRetryConfig(err) {
-      let config = getConfig(err);
-      if (!err || !err.config || !config && !err.config.retry) {
+    async function getRetryConfig(err2) {
+      let config = getConfig(err2);
+      if (!err2 || !err2.config || !config && !err2.config.retry) {
         return { shouldRetry: false };
       }
       config = config || {};
@@ -839,40 +839,40 @@ var require_retry3 = __commonJS({
         [500, 599]
       ];
       config.statusCodesToRetry = config.statusCodesToRetry || retryRanges;
-      err.config.retryConfig = config;
+      err2.config.retryConfig = config;
       const shouldRetryFn = config.shouldRetry || shouldRetryRequest;
-      if (!await shouldRetryFn(err)) {
-        return { shouldRetry: false, config: err.config };
+      if (!await shouldRetryFn(err2)) {
+        return { shouldRetry: false, config: err2.config };
       }
       const delay2 = getNextRetryDelay(config);
-      err.config.retryConfig.currentRetryAttempt += 1;
-      const backoff = config.retryBackoff ? config.retryBackoff(err, delay2) : new Promise((resolve) => {
+      err2.config.retryConfig.currentRetryAttempt += 1;
+      const backoff = config.retryBackoff ? config.retryBackoff(err2, delay2) : new Promise((resolve) => {
         setTimeout(resolve, delay2);
       });
       if (config.onRetryAttempt) {
-        await config.onRetryAttempt(err);
+        await config.onRetryAttempt(err2);
       }
       await backoff;
-      return { shouldRetry: true, config: err.config };
+      return { shouldRetry: true, config: err2.config };
     }
-    function shouldRetryRequest(err) {
-      const config = getConfig(err);
-      if (err.config.signal?.aborted && err.code !== "TimeoutError" || err.code === "AbortError") {
+    function shouldRetryRequest(err2) {
+      const config = getConfig(err2);
+      if (err2.config.signal?.aborted && err2.code !== "TimeoutError" || err2.code === "AbortError") {
         return false;
       }
       if (!config || config.retry === 0) {
         return false;
       }
-      if (!err.response && (config.currentRetryAttempt || 0) >= config.noResponseRetries) {
+      if (!err2.response && (config.currentRetryAttempt || 0) >= config.noResponseRetries) {
         return false;
       }
-      if (!config.httpMethodsToRetry || !config.httpMethodsToRetry.includes(err.config.method?.toUpperCase() || "GET")) {
+      if (!config.httpMethodsToRetry || !config.httpMethodsToRetry.includes(err2.config.method?.toUpperCase() || "GET")) {
         return false;
       }
-      if (err.response && err.response.status) {
+      if (err2.response && err2.response.status) {
         let isInRange = false;
         for (const [min, max] of config.statusCodesToRetry) {
-          const status = err.response.status;
+          const status = err2.response.status;
           if (status >= min && status <= max) {
             isInRange = true;
             break;
@@ -888,9 +888,9 @@ var require_retry3 = __commonJS({
       }
       return true;
     }
-    function getConfig(err) {
-      if (err && err.config && err.config.retryConfig) {
-        return err.config.retryConfig;
+    function getConfig(err2) {
+      if (err2 && err2.config && err2.config.retryConfig) {
+        return err2.config.retryConfig;
       }
       return;
     }
@@ -1614,9 +1614,9 @@ var require_helpers = __commonJS({
       try {
         return JSON.parse(str);
       } catch (_err) {
-        const err = _err;
-        err.message += ` (input: ${str})`;
-        throw err;
+        const err2 = _err;
+        err2.message += ` (input: ${str})`;
+        throw err2;
       }
     }
     exports.json = json2;
@@ -1749,15 +1749,15 @@ var require_dist = __commonJS({
           if (socket instanceof http3.Agent) {
             try {
               return socket.addRequest(req, connectOpts);
-            } catch (err) {
-              return cb(err);
+            } catch (err2) {
+              return cb(err2);
             }
           }
           this[INTERNAL].currentSocket = socket;
           super.createSocket(req, options, cb);
-        }, (err) => {
+        }, (err2) => {
           this.decrementSockets(name, fakeSocket);
-          cb(err);
+          cb(err2);
         });
       }
       createConnection() {
@@ -1821,10 +1821,10 @@ var require_parse_proxy_response = __commonJS({
           debug("onend");
           reject(new Error("Proxy connection ended before receiving CONNECT response"));
         }
-        function onerror(err) {
+        function onerror(err2) {
           cleanup();
-          debug("onerror %o", err);
-          reject(err);
+          debug("onerror %o", err2);
+          reject(err2);
         }
         function ondata(b) {
           buffers.push(b);
@@ -6819,10 +6819,10 @@ var require_node_domexception = __commonJS({
   "node_modules/node-domexception/index.js"(exports, module) {
     if (!globalThis.DOMException) {
       try {
-        const { MessageChannel } = __require("worker_threads"), port = new MessageChannel().port1, ab = new ArrayBuffer();
-        port.postMessage(ab, [ab, ab]);
-      } catch (err) {
-        err.constructor.name === "DOMException" && (globalThis.DOMException = err.constructor);
+        const { MessageChannel } = __require("worker_threads"), port = new MessageChannel().port1, ab2 = new ArrayBuffer();
+        port.postMessage(ab2, [ab2, ab2]);
+      } catch (err2) {
+        err2.constructor.name === "DOMException" && (globalThis.DOMException = err2.constructor);
       }
     }
     module.exports = globalThis.DOMException;
@@ -8655,25 +8655,25 @@ var require_gaxios = __commonJS({
           }
           return translatedResponse;
         } catch (e2) {
-          let err;
+          let err2;
           if (e2 instanceof common_js_1.GaxiosError) {
-            err = e2;
+            err2 = e2;
           } else if (e2 instanceof Error) {
-            err = new common_js_1.GaxiosError(e2.message, opts, void 0, e2);
+            err2 = new common_js_1.GaxiosError(e2.message, opts, void 0, e2);
           } else {
-            err = new common_js_1.GaxiosError("Unexpected Gaxios Error", opts, void 0, e2);
+            err2 = new common_js_1.GaxiosError("Unexpected Gaxios Error", opts, void 0, e2);
           }
-          const { shouldRetry, config } = await (0, retry_js_1.getRetryConfig)(err);
+          const { shouldRetry, config } = await (0, retry_js_1.getRetryConfig)(err2);
           if (shouldRetry && config) {
-            err.config.retryConfig.currentRetryAttempt = config.retryConfig.currentRetryAttempt;
-            opts.retryConfig = err.config?.retryConfig;
+            err2.config.retryConfig.currentRetryAttempt = config.retryConfig.currentRetryAttempt;
+            opts.retryConfig = err2.config?.retryConfig;
             this.#appendTimeoutToSignal(opts);
             return this._request(opts);
           }
           if (opts.errorRedactor) {
-            opts.errorRedactor(err);
+            opts.errorRedactor(err2);
           }
-          throw err;
+          throw err2;
         }
       }
       async getResponseData(opts, res) {
@@ -11432,30 +11432,30 @@ var require_src4 = __commonJS({
         await cachedIsAvailableResponse;
         return true;
       } catch (e2) {
-        const err = e2;
+        const err2 = e2;
         if (process.env.DEBUG_AUTH) {
-          console.info(err);
+          console.info(err2);
         }
-        if (err.type === "request-timeout") {
+        if (err2.type === "request-timeout") {
           return false;
         }
-        if (err.response && err.response.status === 404) {
+        if (err2.response && err2.response.status === 404) {
           return false;
         } else {
-          if (!(err.response && err.response.status === 404) && // A warning is emitted if we see an unexpected err.code, or err.code
+          if (!(err2.response && err2.response.status === 404) && // A warning is emitted if we see an unexpected err.code, or err.code
           // is not populated:
-          (!err.code || ![
+          (!err2.code || ![
             "EHOSTDOWN",
             "EHOSTUNREACH",
             "ENETUNREACH",
             "ENOENT",
             "ENOTFOUND",
             "ECONNREFUSED"
-          ].includes(err.code.toString()))) {
+          ].includes(err2.code.toString()))) {
             let code = "UNKNOWN";
-            if (err.code)
-              code = err.code.toString();
-            process.emitWarning(`received unexpected error = ${err.message} code = ${code}`, "MetadataLookupWarning");
+            if (err2.code)
+              code = err2.code.toString();
+            process.emitWarning(`received unexpected error = ${err2.message} code = ${code}`, "MetadataLookupWarning");
           }
           return false;
         }
@@ -11749,12 +11749,12 @@ var require_crypto2 = __commonJS({
     };
     exports.NodeCrypto = NodeCrypto;
     function toArrayBuffer(buffer) {
-      const ab = new ArrayBuffer(buffer.length);
-      const view = new Uint8Array(ab);
+      const ab2 = new ArrayBuffer(buffer.length);
+      const view = new Uint8Array(ab2);
       for (let i2 = 0; i2 < buffer.length; ++i2) {
         view[i2] = buffer[i2];
       }
-      return ab;
+      return ab2;
     }
     function toBuffer(arrayBuffer) {
       return Buffer.from(arrayBuffer);
@@ -11827,16 +11827,16 @@ var require_safe_buffer = __commonJS({
       }
       return Buffer4(arg, encodingOrOffset, length);
     };
-    SafeBuffer.alloc = function(size, fill, encoding) {
+    SafeBuffer.alloc = function(size, fill2, encoding) {
       if (typeof size !== "number") {
         throw new TypeError("Argument must be a number");
       }
       var buf = Buffer4(size);
-      if (fill !== void 0) {
+      if (fill2 !== void 0) {
         if (typeof encoding === "string") {
-          buf.fill(fill, encoding);
+          buf.fill(fill2, encoding);
         } else {
-          buf.fill(fill);
+          buf.fill(fill2);
         }
       } else {
         buf.fill(0);
@@ -12850,8 +12850,8 @@ var require_oauth2client = __commonJS({
         try {
           r2 = await this.refreshToken(thisCreds.refresh_token);
           tokens = r2.tokens;
-        } catch (err) {
-          const e2 = err;
+        } catch (err2) {
+          const e2 = err2;
           if (e2.response && (e2.response.status === 403 || e2.response.status === 404)) {
             e2.message = `Could not refresh access token: ${e2.message}`;
           }
@@ -13115,22 +13115,22 @@ var require_oauth2client = __commonJS({
         let payload;
         try {
           envelope = JSON.parse(crypto10.decodeBase64StringUtf8(segments[0]));
-        } catch (err) {
-          if (err instanceof Error) {
-            err.message = `Can't parse token envelope: ${segments[0]}': ${err.message}`;
+        } catch (err2) {
+          if (err2 instanceof Error) {
+            err2.message = `Can't parse token envelope: ${segments[0]}': ${err2.message}`;
           }
-          throw err;
+          throw err2;
         }
         if (!envelope) {
           throw new Error("Can't parse token envelope: " + segments[0]);
         }
         try {
           payload = JSON.parse(crypto10.decodeBase64StringUtf8(segments[1]));
-        } catch (err) {
-          if (err instanceof Error) {
-            err.message = `Can't parse token payload '${segments[0]}`;
+        } catch (err2) {
+          if (err2 instanceof Error) {
+            err2.message = `Can't parse token payload '${segments[0]}`;
           }
-          throw err;
+          throw err2;
         }
         if (!payload) {
           throw new Error("Can't parse token payload: " + segments[1]);
@@ -13868,9 +13868,9 @@ var require_verify_stream = __commonJS({
     }
     function jwsVerify(jwsSig, algorithm, secretOrKey) {
       if (!algorithm) {
-        var err = new Error("Missing algorithm parameter for jws.verify");
-        err.code = "MISSING_ALGORITHM";
-        throw err;
+        var err2 = new Error("Missing algorithm parameter for jws.verify");
+        err2.code = "MISSING_ALGORITHM";
+        throw err2;
       }
       jwsSig = toString(jwsSig);
       var signature = signatureFromJWS(jwsSig);
@@ -14041,12 +14041,12 @@ var require_getToken = __commonJS({
         const response = await tokenOptions.transporter.request(gaxiosOptions);
         return response.data;
       } catch (e2) {
-        const err = e2;
-        const errorData = err.response?.data;
+        const err2 = e2;
+        const errorData = err2.response?.data;
         if (errorData?.error) {
-          err.message = `${errorData.error}: ${errorData.error_description}`;
+          err2.message = `${errorData.error}: ${errorData.error_description}`;
         }
-        throw err;
+        throw err2;
       }
     }
   }
@@ -14106,8 +14106,8 @@ var require_getCredentials = __commonJS({
         try {
           body = JSON.parse(key);
         } catch (error) {
-          const err = error;
-          throw new Error(`Invalid JSON key file: ${err.message}`);
+          const err2 = error;
+          throw new Error(`Invalid JSON key file: ${err2.message}`);
         }
         const privateKey = body.private_key;
         const clientEmail = body.client_email;
@@ -14544,8 +14544,8 @@ var require_jwtaccess = __commonJS({
               const data = JSON.parse(s2);
               this.fromJSON(data);
               resolve();
-            } catch (err) {
-              reject(err);
+            } catch (err2) {
+              reject(err2);
             }
           });
         });
@@ -14934,8 +14934,8 @@ var require_refreshclient = __commonJS({
               const data = JSON.parse(s2);
               this.fromJSON(data);
               return resolve();
-            } catch (err) {
-              return reject(err);
+            } catch (err2) {
+              return reject(err2);
             }
           });
         });
@@ -15250,7 +15250,7 @@ var require_oauth2common = __commonJS({
       }
     };
     exports.OAuthClientAuthHandler = OAuthClientAuthHandler;
-    function getErrorFromOAuthErrorResponse(resp, err) {
+    function getErrorFromOAuthErrorResponse(resp, err2) {
       const errorCode = resp.error;
       const errorDescription = resp.error_description;
       const errorUri = resp.error_uri;
@@ -15262,15 +15262,15 @@ var require_oauth2common = __commonJS({
         message += ` - ${errorUri}`;
       }
       const newError = new Error(message);
-      if (err) {
-        const keys = Object.keys(err);
-        if (err.stack) {
+      if (err2) {
+        const keys = Object.keys(err2);
+        if (err2.stack) {
           keys.push("stack");
         }
         keys.forEach((key) => {
           if (key !== "message") {
             Object.defineProperty(newError, key, {
-              value: err[key],
+              value: err2[key],
               writable: false,
               enumerable: true
             });
@@ -15790,11 +15790,11 @@ var require_filesubjecttokensupplier = __commonJS({
           if (!(await lstat(parsedFilePath)).isFile()) {
             throw new Error();
           }
-        } catch (err) {
-          if (err instanceof Error) {
-            err.message = `The file at ${parsedFilePath} does not exist, or it is not a file. ${err.message}`;
+        } catch (err2) {
+          if (err2 instanceof Error) {
+            err2.message = `The file at ${parsedFilePath} does not exist, or it is not a file. ${err2.message}`;
           }
-          throw err;
+          throw err2;
         }
         let subjectToken;
         const rawText = await readFile(parsedFilePath, { encoding: "utf8" });
@@ -15974,7 +15974,7 @@ var require_certificatesubjecttokensupplier = __commonJS({
         let fileContents;
         try {
           fileContents = await fs13.promises.readFile(configPath, "utf8");
-        } catch (err) {
+        } catch (err2) {
           throw new CertificateSourceUnavailableError(`Failed to read certificate config file at: ${configPath}`);
         }
         try {
@@ -16000,15 +16000,15 @@ var require_certificatesubjecttokensupplier = __commonJS({
         try {
           cert = await fs13.promises.readFile(certPath);
           new crypto_1.X509Certificate(cert);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+        } catch (err2) {
+          const message = err2 instanceof Error ? err2.message : String(err2);
           throw new CertificateSourceUnavailableError(`Failed to read certificate file at ${certPath}: ${message}`);
         }
         try {
           key = await fs13.promises.readFile(keyPath);
           (0, crypto_1.createPrivateKey)(key);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+        } catch (err2) {
+          const message = err2 instanceof Error ? err2.message : String(err2);
           throw new CertificateSourceUnavailableError(`Failed to read private key file at ${keyPath}: ${message}`);
         }
         return { cert, key };
@@ -16029,8 +16029,8 @@ var require_certificatesubjecttokensupplier = __commonJS({
           const chainCerts = pemBlocks.map((pem, index) => {
             try {
               return new crypto_1.X509Certificate(pem);
-            } catch (err) {
-              const message = err instanceof Error ? err.message : String(err);
+            } catch (err2) {
+              const message = err2 instanceof Error ? err2.message : String(err2);
               throw new InvalidConfigurationError(`Failed to parse certificate at index ${index} in trust chain file ${this.trustChainPath}: ${message}`);
             }
           });
@@ -16044,10 +16044,10 @@ var require_certificatesubjecttokensupplier = __commonJS({
             throw new InvalidConfigurationError(`Leaf certificate exists in the trust chain but is not the first entry (found at index ${leafIndex}).`);
           }
           return JSON.stringify(finalChain.map((cert) => cert.raw.toString("base64")));
-        } catch (err) {
-          if (err instanceof InvalidConfigurationError)
-            throw err;
-          const message = err instanceof Error ? err.message : String(err);
+        } catch (err2) {
+          if (err2 instanceof InvalidConfigurationError)
+            throw err2;
+          const message = err2 instanceof Error ? err2.message : String(err2);
           throw new CertificateSourceUnavailableError(`Failed to process certificate chain from ${this.trustChainPath}: ${message}`);
         }
       }
@@ -16774,8 +16774,8 @@ var require_pluggable_auth_handler = __commonJS({
           child.stdout.on("data", (data) => {
             output += data;
           });
-          child.stderr.on("data", (err) => {
-            output += err;
+          child.stderr.on("data", (err2) => {
+            output += err2;
           });
           const timeout = setTimeout(() => {
             child.removeAllListeners();
@@ -17454,16 +17454,16 @@ var require_gdchclient = __commonJS({
           try {
             const ca = await fs13.promises.readFile(currentPath);
             return new https2.Agent({ ca });
-          } catch (err) {
+          } catch (err2) {
             if (this.cachedCaCertPath === currentPath) {
               this.caAgentPromise = void 0;
               this.cachedCaCertPath = void 0;
               this.lastCaCertReadTime = 0;
             }
-            if (err instanceof Error) {
-              err.message = `Error reading certificate file from CA cert path, value '${currentPath}': ${err.message}`;
+            if (err2 instanceof Error) {
+              err2.message = `Error reading certificate file from CA cert path, value '${currentPath}': ${err2.message}`;
             }
-            throw err;
+            throw err2;
           }
         })();
         return this.caAgentPromise;
@@ -17835,11 +17835,11 @@ var require_googleauth = __commonJS({
           if (!fs13.lstatSync(filePath).isFile()) {
             throw new Error();
           }
-        } catch (err) {
-          if (err instanceof Error) {
-            err.message = `The file at ${filePath} does not exist, or it is not a file. ${err.message}`;
+        } catch (err2) {
+          if (err2 instanceof Error) {
+            err2.message = `The file at ${filePath} does not exist, or it is not a file. ${err2.message}`;
           }
-          throw err;
+          throw err2;
         }
         const readStream = fs13.createReadStream(filePath);
         return this.fromStream(readStream, options);
@@ -17991,9 +17991,9 @@ var require_googleauth = __commonJS({
                 const data = JSON.parse(chunks.join(""));
                 const r2 = this._cacheClientFromJSON(data, options);
                 return resolve(r2);
-              } catch (err) {
+              } catch (err2) {
                 if (!this.keyFilename)
-                  throw err;
+                  throw err2;
                 const client = new jwtclient_1.JWT({
                   ...this.clientOptions,
                   keyFile: this.keyFilename
@@ -18002,8 +18002,8 @@ var require_googleauth = __commonJS({
                 this.setGapicJWTValues(client);
                 return resolve(client);
               }
-            } catch (err) {
-              return reject(err);
+            } catch (err2) {
+              return reject(err2);
             }
           });
         });
@@ -18037,8 +18037,8 @@ var require_googleauth = __commonJS({
        */
       async getDefaultServiceProjectId() {
         return new Promise((resolve) => {
-          (0, child_process_1.exec)("gcloud config config-helper --format json", (err, stdout) => {
-            if (!err && stdout) {
+          (0, child_process_1.exec)("gcloud config config-helper --format json", (err2, stdout) => {
+            if (!err2 && stdout) {
               try {
                 const projectId = JSON.parse(stdout).configuration.properties.core.project;
                 resolve(projectId);
@@ -19112,9 +19112,9 @@ var require_permessage_deflate = __commonJS({
        */
       decompress(data, fin, callback) {
         zlibLimiter.add((done) => {
-          this._decompress(data, fin, (err, result) => {
+          this._decompress(data, fin, (err2, result) => {
             done();
-            callback(err, result);
+            callback(err2, result);
           });
         });
       }
@@ -19128,9 +19128,9 @@ var require_permessage_deflate = __commonJS({
        */
       compress(data, fin, callback) {
         zlibLimiter.add((done) => {
-          this._compress(data, fin, (err, result) => {
+          this._compress(data, fin, (err2, result) => {
             done();
-            callback(err, result);
+            callback(err2, result);
           });
         });
       }
@@ -19161,11 +19161,11 @@ var require_permessage_deflate = __commonJS({
         this._inflate.write(data);
         if (fin) this._inflate.write(TRAILER);
         this._inflate.flush(() => {
-          const err = this._inflate[kError];
-          if (err) {
+          const err2 = this._inflate[kError];
+          if (err2) {
             this._inflate.close();
             this._inflate = null;
-            callback(err);
+            callback(err2);
             return;
           }
           const data2 = bufferUtil.concat(
@@ -19246,14 +19246,14 @@ var require_permessage_deflate = __commonJS({
       this.removeListener("data", inflateOnData);
       this.reset();
     }
-    function inflateOnError(err) {
+    function inflateOnError(err2) {
       this[kPerMessageDeflate]._inflate = null;
       if (this[kError]) {
         this[kCallback](this[kError]);
         return;
       }
-      err[kStatusCode] = 1007;
-      this[kCallback](err);
+      err2[kStatusCode] = 1007;
+      this[kCallback](err2);
     }
   }
 });
@@ -19917,8 +19917,8 @@ var require_receiver = __commonJS({
        */
       decompress(data, cb) {
         const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
-        perMessageDeflate.decompress(data, this._fin, (err, buf) => {
-          if (err) return cb(err);
+        perMessageDeflate.decompress(data, this._fin, (err2, buf) => {
+          if (err2) return cb(err2);
           if (buf.length) {
             this._messageLength += buf.length;
             if (this._messageLength > this._maxPayload && this._maxPayload > 0) {
@@ -20080,13 +20080,13 @@ var require_receiver = __commonJS({
       createError(ErrorCtor, message, prefix, statusCode, errorCode) {
         this._loop = false;
         this._errored = true;
-        const err = new ErrorCtor(
+        const err2 = new ErrorCtor(
           prefix ? `Invalid WebSocket frame: ${message}` : message
         );
-        Error.captureStackTrace(err, this.createError);
-        err.code = errorCode;
-        err[kStatusCode] = statusCode;
-        return err;
+        Error.captureStackTrace(err2, this.createError);
+        err2.code = errorCode;
+        err2[kStatusCode] = statusCode;
+        return err2;
       }
     };
     module.exports = Receiver2;
@@ -20468,10 +20468,10 @@ var require_sender = __commonJS({
         this._state = GET_BLOB_DATA;
         blob.arrayBuffer().then((arrayBuffer) => {
           if (this._socket.destroyed) {
-            const err = new Error(
+            const err2 = new Error(
               "The socket was closed while the blob was being read"
             );
-            process.nextTick(callCallbacks, this, err, cb);
+            process.nextTick(callCallbacks, this, err2, cb);
             return;
           }
           this._bufferedBytes -= options[kByteLength];
@@ -20483,8 +20483,8 @@ var require_sender = __commonJS({
           } else {
             this.dispatch(data, compress, options, cb);
           }
-        }).catch((err) => {
-          process.nextTick(onError, this, err, cb);
+        }).catch((err2) => {
+          process.nextTick(onError, this, err2, cb);
         });
       }
       /**
@@ -20520,10 +20520,10 @@ var require_sender = __commonJS({
         this._state = DEFLATING;
         perMessageDeflate.compress(data, options.fin, (_, buf) => {
           if (this._socket.destroyed) {
-            const err = new Error(
+            const err2 = new Error(
               "The socket was closed while data was being compressed"
             );
-            callCallbacks(this, err, cb);
+            callCallbacks(this, err2, cb);
             return;
           }
           this._bufferedBytes -= options[kByteLength];
@@ -20574,17 +20574,17 @@ var require_sender = __commonJS({
       }
     };
     module.exports = Sender2;
-    function callCallbacks(sender, err, cb) {
-      if (typeof cb === "function") cb(err);
+    function callCallbacks(sender, err2, cb) {
+      if (typeof cb === "function") cb(err2);
       for (let i2 = 0; i2 < sender._queue.length; i2++) {
         const params = sender._queue[i2];
         const callback = params[params.length - 1];
-        if (typeof callback === "function") callback(err);
+        if (typeof callback === "function") callback(err2);
       }
     }
-    function onError(sender, err, cb) {
-      callCallbacks(sender, err, cb);
-      sender.onerror(err);
+    function onError(sender, err2, cb) {
+      callCallbacks(sender, err2, cb);
+      sender.onerror(err2);
     }
   }
 });
@@ -21255,8 +21255,8 @@ var require_websocket = __commonJS({
           }
           return;
         }
-        this._sender.close(code, data, !this._isServer, (err) => {
-          if (err) return;
+        this._sender.close(code, data, !this._isServer, (err2) => {
+          if (err2) return;
           this._closeFrameSent = true;
           if (this._closeFrameReceived || this._receiver._writableState.errorEmitted) {
             this._socket.end();
@@ -21526,11 +21526,11 @@ var require_websocket = __commonJS({
         invalidUrlMessage = "The URL contains a fragment identifier";
       }
       if (invalidUrlMessage) {
-        const err = new SyntaxError(invalidUrlMessage);
+        const err2 = new SyntaxError(invalidUrlMessage);
         if (websocket._redirects === 0) {
-          throw err;
+          throw err2;
         } else {
-          emitErrorAndClose(websocket, err);
+          emitErrorAndClose(websocket, err2);
           return;
         }
       }
@@ -21622,9 +21622,9 @@ var require_websocket = __commonJS({
         }
         try {
           req = websocket._req = request(opts);
-        } catch (err) {
-          if (websocket._redirects === 0) throw err;
-          emitErrorAndClose(websocket, err);
+        } catch (err2) {
+          if (websocket._redirects === 0) throw err2;
+          emitErrorAndClose(websocket, err2);
           return;
         }
         if (websocket._redirects) {
@@ -21638,10 +21638,10 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, req, "Opening handshake has timed out");
         });
       }
-      req.on("error", (err) => {
+      req.on("error", (err2) => {
         if (req === null || req[kAborted]) return;
         req = websocket._req = null;
-        emitErrorAndClose(websocket, err);
+        emitErrorAndClose(websocket, err2);
       });
       req.on("response", (res) => {
         const location = res.headers.location;
@@ -21656,8 +21656,8 @@ var require_websocket = __commonJS({
           try {
             addr = new URL2(location, address);
           } catch (e2) {
-            const err = new SyntaxError(`Invalid URL: ${location}`);
-            emitErrorAndClose(websocket, err);
+            const err2 = new SyntaxError(`Invalid URL: ${location}`);
+            emitErrorAndClose(websocket, err2);
             return;
           }
           initAsClient(websocket, addr, protocols, options);
@@ -21709,7 +21709,7 @@ var require_websocket = __commonJS({
           let extensions;
           try {
             extensions = parse(secWebSocketExtensions);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
             return;
@@ -21722,7 +21722,7 @@ var require_websocket = __commonJS({
           }
           try {
             perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
             return;
@@ -21745,10 +21745,10 @@ var require_websocket = __commonJS({
       }
       return opts;
     }
-    function emitErrorAndClose(websocket, err) {
+    function emitErrorAndClose(websocket, err2) {
       websocket._readyState = WebSocket2.CLOSING;
       websocket._errorEmitted = true;
-      websocket.emit("error", err);
+      websocket.emit("error", err2);
       websocket.emitClose();
     }
     function netConnect(options) {
@@ -21764,17 +21764,17 @@ var require_websocket = __commonJS({
     }
     function abortHandshake(websocket, stream, message) {
       websocket._readyState = WebSocket2.CLOSING;
-      const err = new Error(message);
-      Error.captureStackTrace(err, abortHandshake);
+      const err2 = new Error(message);
+      Error.captureStackTrace(err2, abortHandshake);
       if (stream.setHeader) {
         stream[kAborted] = true;
         stream.abort();
         if (stream.socket && !stream.socket.destroyed) {
           stream.socket.destroy();
         }
-        process.nextTick(emitErrorAndClose, websocket, err);
+        process.nextTick(emitErrorAndClose, websocket, err2);
       } else {
-        stream.destroy(err);
+        stream.destroy(err2);
         stream.once("error", websocket.emit.bind(websocket, "error"));
         stream.once("close", websocket.emitClose.bind(websocket));
       }
@@ -21786,10 +21786,10 @@ var require_websocket = __commonJS({
         else websocket._bufferedAmount += length;
       }
       if (cb) {
-        const err = new Error(
+        const err2 = new Error(
           `WebSocket is not open: readyState ${websocket.readyState} (${readyStates[websocket.readyState]})`
         );
-        process.nextTick(cb, err);
+        process.nextTick(cb, err2);
       }
     }
     function receiverOnConclude(code, reason) {
@@ -21812,16 +21812,16 @@ var require_websocket = __commonJS({
       const websocket = this[kWebSocket];
       if (!websocket.isPaused) websocket._socket.resume();
     }
-    function receiverOnError(err) {
+    function receiverOnError(err2) {
       const websocket = this[kWebSocket];
       if (websocket._socket[kWebSocket] !== void 0) {
         websocket._socket.removeListener("data", socketOnData);
         process.nextTick(resume, websocket._socket);
-        websocket.close(err[kStatusCode]);
+        websocket.close(err2[kStatusCode]);
       }
       if (!websocket._errorEmitted) {
         websocket._errorEmitted = true;
-        websocket.emit("error", err);
+        websocket.emit("error", err2);
       }
     }
     function receiverOnFinish() {
@@ -21851,7 +21851,7 @@ var require_websocket = __commonJS({
     function resume(stream) {
       stream.resume();
     }
-    function senderOnError(err) {
+    function senderOnError(err2) {
       const websocket = this[kWebSocket];
       if (websocket.readyState === WebSocket2.CLOSED) return;
       if (websocket.readyState === WebSocket2.OPEN) {
@@ -21861,7 +21861,7 @@ var require_websocket = __commonJS({
       this._socket.end();
       if (!websocket._errorEmitted) {
         websocket._errorEmitted = true;
-        websocket.emit("error", err);
+        websocket.emit("error", err2);
       }
     }
     function setCloseTimer(websocket) {
@@ -21927,11 +21927,11 @@ var require_stream = __commonJS({
         this.destroy();
       }
     }
-    function duplexOnError(err) {
+    function duplexOnError(err2) {
       this.removeListener("error", duplexOnError);
       this.destroy();
       if (this.listenerCount("error") === 0) {
-        this.emit("error", err);
+        this.emit("error", err2);
       }
     }
     function createWebSocketStream2(ws, options) {
@@ -21947,28 +21947,28 @@ var require_stream = __commonJS({
         const data = !isBinary && duplex._readableState.objectMode ? msg.toString() : msg;
         if (!duplex.push(data)) ws.pause();
       });
-      ws.once("error", function error(err) {
+      ws.once("error", function error(err2) {
         if (duplex.destroyed) return;
         terminateOnDestroy = false;
-        duplex.destroy(err);
+        duplex.destroy(err2);
       });
       ws.once("close", function close() {
         if (duplex.destroyed) return;
         duplex.push(null);
       });
-      duplex._destroy = function(err, callback) {
+      duplex._destroy = function(err2, callback) {
         if (ws.readyState === ws.CLOSED) {
-          callback(err);
+          callback(err2);
           process.nextTick(emitClose, duplex);
           return;
         }
         let called = false;
-        ws.once("error", function error(err2) {
+        ws.once("error", function error(err3) {
           called = true;
-          callback(err2);
+          callback(err3);
         });
         ws.once("close", function close() {
-          if (!called) callback(err);
+          if (!called) callback(err2);
           process.nextTick(emitClose, duplex);
         });
         if (terminateOnDestroy) ws.terminate();
@@ -22299,7 +22299,7 @@ var require_websocket_server = __commonJS({
         if (secWebSocketProtocol !== void 0) {
           try {
             protocols = subprotocol2.parse(secWebSocketProtocol);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Protocol header";
             abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
             return;
@@ -22319,7 +22319,7 @@ var require_websocket_server = __commonJS({
               perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
               extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
             }
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
             abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
             return;
@@ -22450,9 +22450,9 @@ var require_websocket_server = __commonJS({
     }
     function abortHandshakeOrEmitwsClientError(server, req, socket, code, message, headers) {
       if (server.listenerCount("wsClientError")) {
-        const err = new Error(message);
-        Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
-        server.emit("wsClientError", err, socket, req);
+        const err2 = new Error(message);
+        Error.captureStackTrace(err2, abortHandshakeOrEmitwsClientError);
+        server.emit("wsClientError", err2, socket, req);
       } else {
         abortHandshake(socket, code, message, headers);
       }
@@ -22591,8 +22591,8 @@ var require_depd = __commonJS({
         msg = callSite === depSite || !callSite.name ? defaultMessage(depSite) : defaultMessage(callSite);
       }
       if (haslisteners) {
-        var err = DeprecationError(this._namespace, msg, stack.slice(i2));
-        process.emit("deprecation", err);
+        var err2 = DeprecationError(this._namespace, msg, stack.slice(i2));
+        process.emit("deprecation", err2);
         return;
       }
       var format = process.stderr.isTTY ? formatColor : formatPlain;
@@ -23197,7 +23197,7 @@ var require_http_errors = __commonJS({
       return Number(String(status).charAt(0) + "00");
     }
     function createError() {
-      var err;
+      var err2;
       var msg;
       var status = 500;
       var props = {};
@@ -23205,8 +23205,8 @@ var require_http_errors = __commonJS({
         var arg = arguments[i2];
         var type = typeof arg;
         if (type === "object" && arg instanceof Error) {
-          err = arg;
-          status = err.status || err.statusCode || status;
+          err2 = arg;
+          status = err2.status || err2.statusCode || status;
         } else if (type === "number" && i2 === 0) {
           status = arg;
         } else if (type === "string") {
@@ -23224,20 +23224,20 @@ var require_http_errors = __commonJS({
         status = 500;
       }
       var HttpError = createError[status] || createError[codeClass(status)];
-      if (!err) {
-        err = HttpError ? new HttpError(msg) : new Error(msg || statuses.message[status]);
-        Error.captureStackTrace(err, createError);
+      if (!err2) {
+        err2 = HttpError ? new HttpError(msg) : new Error(msg || statuses.message[status]);
+        Error.captureStackTrace(err2, createError);
       }
-      if (!HttpError || !(err instanceof HttpError) || err.status !== status) {
-        err.expose = status < 500;
-        err.status = err.statusCode = status;
+      if (!HttpError || !(err2 instanceof HttpError) || err2.status !== status) {
+        err2.expose = status < 500;
+        err2.status = err2.statusCode = status;
       }
       for (var key in props) {
         if (key !== "status" && key !== "statusCode") {
-          err[key] = props[key];
+          err2[key] = props[key];
         }
       }
-      return err;
+      return err2;
     }
     function createHttpErrorConstructor() {
       function HttpError() {
@@ -23250,22 +23250,22 @@ var require_http_errors = __commonJS({
       var className = toClassName(name);
       function ClientError(message) {
         var msg = message != null ? message : statuses.message[code];
-        var err = new Error(msg);
-        Error.captureStackTrace(err, ClientError);
-        setPrototypeOf(err, ClientError.prototype);
-        Object.defineProperty(err, "message", {
+        var err2 = new Error(msg);
+        Error.captureStackTrace(err2, ClientError);
+        setPrototypeOf(err2, ClientError.prototype);
+        Object.defineProperty(err2, "message", {
           enumerable: true,
           configurable: true,
           value: msg,
           writable: true
         });
-        Object.defineProperty(err, "name", {
+        Object.defineProperty(err2, "name", {
           enumerable: false,
           configurable: true,
           value: className,
           writable: true
         });
-        return err;
+        return err2;
       }
       inherits(ClientError, HttpError);
       nameFunc(ClientError, className);
@@ -23289,22 +23289,22 @@ var require_http_errors = __commonJS({
       var className = toClassName(name);
       function ServerError(message) {
         var msg = message != null ? message : statuses.message[code];
-        var err = new Error(msg);
-        Error.captureStackTrace(err, ServerError);
-        setPrototypeOf(err, ServerError.prototype);
-        Object.defineProperty(err, "message", {
+        var err2 = new Error(msg);
+        Error.captureStackTrace(err2, ServerError);
+        setPrototypeOf(err2, ServerError.prototype);
+        Object.defineProperty(err2, "message", {
           enumerable: true,
           configurable: true,
           value: msg,
           writable: true
         });
-        Object.defineProperty(err, "name", {
+        Object.defineProperty(err2, "name", {
           enumerable: false,
           configurable: true,
           value: className,
           writable: true
         });
-        return err;
+        return err2;
       }
       inherits(ServerError, HttpError);
       nameFunc(ServerError, className);
@@ -23582,8 +23582,8 @@ var require_browser2 = __commonJS({
     exports.formatters.j = function(v) {
       try {
         return JSON.stringify(v);
-      } catch (err) {
-        return "[UnexpectedJSONParseError]: " + err.message;
+      } catch (err2) {
+        return "[UnexpectedJSONParseError]: " + err2.message;
       }
     };
     function formatArgs(args) {
@@ -23887,7 +23887,7 @@ var require_safer = __commonJS({
       };
     }
     if (!Safer.alloc) {
-      Safer.alloc = function(size, fill, encoding) {
+      Safer.alloc = function(size, fill2, encoding) {
         if (typeof size !== "number") {
           throw new TypeError('The "size" argument must be of type number. Received type ' + typeof size);
         }
@@ -23895,12 +23895,12 @@ var require_safer = __commonJS({
           throw new RangeError('The value "' + size + '" is invalid for option "size"');
         }
         var buf = Buffer4(size);
-        if (!fill || fill.length === 0) {
+        if (!fill2 || fill2.length === 0) {
           buf.fill(0);
         } else if (typeof encoding === "string") {
-          buf.fill(fill, encoding);
+          buf.fill(fill2, encoding);
         } else {
-          buf.fill(fill);
+          buf.fill(fill2);
         }
         return buf;
       };
@@ -27374,8 +27374,8 @@ var require_raw_body = __commonJS({
         return readStream(stream, encoding, length, limit, wrap(done));
       }
       return new Promise(function executor(resolve, reject) {
-        readStream(stream, encoding, length, limit, function onRead(err, buf) {
-          if (err) return reject(err);
+        readStream(stream, encoding, length, limit, function onRead(err2, buf) {
+          if (err2) return reject(err2);
           resolve(buf);
         });
       });
@@ -27412,8 +27412,8 @@ var require_raw_body = __commonJS({
       var decoder;
       try {
         decoder = getDecoder(encoding);
-      } catch (err) {
-        return done(err);
+      } catch (err2) {
+        return done(err2);
       }
       var buffer = decoder ? "" : [];
       stream.on("aborted", onAborted);
@@ -27466,9 +27466,9 @@ var require_raw_body = __commonJS({
           buffer.push(chunk);
         }
       }
-      function onEnd(err) {
+      function onEnd(err2) {
         if (complete) return;
-        if (err) return done(err);
+        if (err2) return done(err2);
         if (length !== null && received !== length) {
           done(createError(400, "request size did not match content length", {
             expected: length,
@@ -27556,11 +27556,11 @@ var require_ee_first = __commonJS({
       return function onevent(arg1) {
         var args = new Array(arguments.length);
         var ee = this;
-        var err = event === "error" ? arg1 : null;
+        var err2 = event === "error" ? arg1 : null;
         for (var i2 = 0; i2 < args.length; i2++) {
           args[i2] = arguments[i2];
         }
-        done(err, ee, event, args);
+        done(err2, ee, event, args);
       };
     }
   }
@@ -27631,13 +27631,13 @@ var require_on_finished = __commonJS({
       attached.queue.push(listener);
     }
     function createListener(msg) {
-      function listener(err) {
+      function listener(err2) {
         if (msg.__onFinished === listener) msg.__onFinished = null;
         if (!listener.queue) return;
         var queue = listener.queue;
         listener.queue = null;
         for (var i2 = 0; i2 < queue.length; i2++) {
-          queue[i2](err, msg);
+          queue[i2](err2, msg);
         }
       }
       listener.queue = [];
@@ -27703,8 +27703,8 @@ var require_read = __commonJS({
         stream = contentstream(req, debug, opts.inflate);
         length = stream.length;
         stream.length = void 0;
-      } catch (err) {
-        return next(err);
+      } catch (err2) {
+        return next(err2);
       }
       opts.length = length;
       opts.encoding = verify ? null : encoding;
@@ -27744,10 +27744,10 @@ var require_read = __commonJS({
           try {
             debug("verify body");
             verify(req, res, body, encoding);
-          } catch (err) {
-            next(createError(403, err, {
+          } catch (err2) {
+            next(createError(403, err2, {
               body,
-              type: err.type || "entity.verify.failed"
+              type: err2.type || "entity.verify.failed"
             }));
             return;
           }
@@ -27757,10 +27757,10 @@ var require_read = __commonJS({
           debug("parse body");
           str = typeof body !== "string" && encoding !== null ? iconv.decode(body, encoding) : body;
           req.body = parse(str);
-        } catch (err) {
-          next(createError(400, err, {
+        } catch (err2) {
+          next(createError(400, err2, {
             body: str,
-            type: err.type || "entity.parse.failed"
+            type: err2.type || "entity.parse.failed"
           }));
           return;
         }
@@ -36656,7 +36656,7 @@ var require_type_is = __commonJS({
       }
       try {
         return normalizeType(value);
-      } catch (err) {
+      } catch (err2) {
         return null;
       }
     }
@@ -37668,8 +37668,8 @@ var require_object_inspect = __commonJS({
       return true;
     }
     function padTo(str, width, atStart) {
-      var fill = width > str.length ? $join.call(Array(width - str.length + 1), " ") : "";
-      return atStart ? fill + str : str + fill;
+      var fill2 = width > str.length ? $join.call(Array(width - str.length + 1), " ") : "";
+      return atStart ? fill2 + str : str + fill2;
     }
     function groupArrayElements(entries, layout, value) {
       var separatorSpace = 2;
@@ -40170,13 +40170,13 @@ var require_urlencoded = __commonJS({
             strictDepth: true,
             parameterLimit
           });
-        } catch (err) {
-          if (err instanceof RangeError) {
+        } catch (err2) {
+          if (err2 instanceof RangeError) {
             throw createError(400, "The input exceeded the depth", {
               type: "querystring.parse.rangeError"
             });
           } else {
-            throw err;
+            throw err2;
           }
         }
       };
@@ -40287,8 +40287,8 @@ var require_body_parser = __commonJS({
       var _urlencoded = exports.urlencoded(opts);
       var _json = exports.json(opts);
       return function bodyParser2(req, res, next) {
-        _json(req, res, function(err) {
-          if (err) return next(err);
+        _json(req, res, function(err2) {
+          if (err2) return next(err2);
           _urlencoded(req, res, next);
         });
       };
@@ -40522,29 +40522,29 @@ var require_finalhandler = __commonJS({
       var opts = options || {};
       var env2 = opts.env || process.env.NODE_ENV || "development";
       var onerror = opts.onerror;
-      return function(err) {
+      return function(err2) {
         var headers;
         var msg;
         var status;
-        if (!err && headersSent(res)) {
+        if (!err2 && headersSent(res)) {
           debug("cannot 404 after headers sent");
           return;
         }
-        if (err) {
-          status = getErrorStatusCode(err);
+        if (err2) {
+          status = getErrorStatusCode(err2);
           if (status === void 0) {
             status = getResponseStatusCode(res);
           } else {
-            headers = getErrorHeaders(err);
+            headers = getErrorHeaders(err2);
           }
-          msg = getErrorMessage(err, status, env2);
+          msg = getErrorMessage(err2, status, env2);
         } else {
           status = 404;
           msg = "Cannot " + req.method + " " + encodeUrl(getResourceName(req));
         }
         debug("default %s", status);
-        if (err && onerror) {
-          defer(onerror, err, req, res);
+        if (err2 && onerror) {
+          defer(onerror, err2, req, res);
         }
         if (headersSent(res)) {
           debug("cannot %d after headers sent", status);
@@ -40556,34 +40556,34 @@ var require_finalhandler = __commonJS({
         send(req, res, status, headers, msg);
       };
     }
-    function getErrorHeaders(err) {
-      if (!err.headers || typeof err.headers !== "object") {
+    function getErrorHeaders(err2) {
+      if (!err2.headers || typeof err2.headers !== "object") {
         return void 0;
       }
       var headers = /* @__PURE__ */ Object.create(null);
-      var keys = Object.keys(err.headers);
+      var keys = Object.keys(err2.headers);
       for (var i2 = 0; i2 < keys.length; i2++) {
         var key = keys[i2];
-        headers[key] = err.headers[key];
+        headers[key] = err2.headers[key];
       }
       return headers;
     }
-    function getErrorMessage(err, status, env2) {
+    function getErrorMessage(err2, status, env2) {
       var msg;
       if (env2 !== "production") {
-        msg = err.stack;
-        if (!msg && typeof err.toString === "function") {
-          msg = err.toString();
+        msg = err2.stack;
+        if (!msg && typeof err2.toString === "function") {
+          msg = err2.toString();
         }
       }
       return msg || statuses.message[status];
     }
-    function getErrorStatusCode(err) {
-      if (typeof err.status === "number" && err.status >= 400 && err.status < 600) {
-        return err.status;
+    function getErrorStatusCode(err2) {
+      if (typeof err2.status === "number" && err2.status >= 400 && err2.status < 600) {
+        return err2.status;
       }
-      if (typeof err.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 600) {
-        return err.statusCode;
+      if (typeof err2.statusCode === "number" && err2.statusCode >= 400 && err2.statusCode < 600) {
+        return err2.statusCode;
       }
       return void 0;
     }
@@ -40820,8 +40820,8 @@ var require_layer = __commonJS({
       }
       try {
         fn(error, req, res, next);
-      } catch (err) {
-        next(err);
+      } catch (err2) {
+        next(err2);
       }
     };
     Layer.prototype.handle_request = function handle(req, res, next) {
@@ -40831,8 +40831,8 @@ var require_layer = __commonJS({
       }
       try {
         fn(req, res, next);
-      } catch (err) {
-        next(err);
+      } catch (err2) {
+        next(err2);
       }
     };
     Layer.prototype.match = function match2(path11) {
@@ -40875,12 +40875,12 @@ var require_layer = __commonJS({
       }
       try {
         return decodeURIComponent(val);
-      } catch (err) {
-        if (err instanceof URIError) {
-          err.message = "Failed to decode param '" + val + "'";
-          err.status = err.statusCode = 400;
+      } catch (err2) {
+        if (err2 instanceof URIError) {
+          err2.message = "Failed to decode param '" + val + "'";
+          err2.status = err2.statusCode = 400;
         }
-        throw err;
+        throw err2;
       }
     }
   }
@@ -40980,24 +40980,24 @@ var require_route = __commonJS({
       }
       req.route = this;
       next();
-      function next(err) {
-        if (err && err === "route") {
+      function next(err2) {
+        if (err2 && err2 === "route") {
           return done();
         }
-        if (err && err === "router") {
-          return done(err);
+        if (err2 && err2 === "router") {
+          return done(err2);
         }
         if (++sync > 100) {
-          return setImmediate(next, err);
+          return setImmediate(next, err2);
         }
         var layer = stack[idx++];
         if (!layer) {
-          return done(err);
+          return done(err2);
         }
         if (layer.method && layer.method !== method) {
-          next(err);
-        } else if (err) {
-          layer.handle_error(err, req, res, next);
+          next(err2);
+        } else if (err2) {
+          layer.handle_error(err2, req, res, next);
         } else {
           layer.handle_request(req, res, next);
         }
@@ -41126,16 +41126,16 @@ var require_router = __commonJS({
       var done = restore(out, req, "baseUrl", "next", "params");
       req.next = next;
       if (req.method === "OPTIONS") {
-        done = wrap(done, function(old, err) {
-          if (err || options.length === 0) return old(err);
+        done = wrap(done, function(old, err2) {
+          if (err2 || options.length === 0) return old(err2);
           sendOptionsResponse(res, options, old);
         });
       }
       req.baseUrl = parentUrl;
       req.originalUrl = req.originalUrl || req.url;
       next();
-      function next(err) {
-        var layerError = err === "route" ? null : err;
+      function next(err2) {
+        var layerError = err2 === "route" ? null : err2;
         if (slashAdded) {
           req.url = req.url.slice(1);
           slashAdded = false;
@@ -41154,7 +41154,7 @@ var require_router = __commonJS({
           return;
         }
         if (++sync > 100) {
-          return setImmediate(next, err);
+          return setImmediate(next, err2);
         }
         var path11 = getPathname(req);
         if (path11 == null) {
@@ -41197,9 +41197,9 @@ var require_router = __commonJS({
         }
         req.params = self2.mergeParams ? mergeParams(layer.params, parentParams) : layer.params;
         var layerPath = layer.path;
-        self2.process_params(layer, paramcalled, req, res, function(err2) {
-          if (err2) {
-            next(layerError || err2);
+        self2.process_params(layer, paramcalled, req, res, function(err3) {
+          if (err3) {
+            next(layerError || err3);
           } else if (route) {
             layer.handle_request(req, res, next);
           } else {
@@ -41246,9 +41246,9 @@ var require_router = __commonJS({
       var paramVal;
       var paramCallbacks;
       var paramCalled;
-      function param(err) {
-        if (err) {
-          return done(err);
+      function param(err2) {
+        if (err2) {
+          return done(err2);
         }
         if (i2 >= keys.length) {
           return done();
@@ -41273,12 +41273,12 @@ var require_router = __commonJS({
         };
         paramCallback();
       }
-      function paramCallback(err) {
+      function paramCallback(err2) {
         var fn = paramCallbacks[paramIndex++];
         paramCalled.value = req.params[key.name];
-        if (err) {
-          paramCalled.error = err;
-          param(err);
+        if (err2) {
+          paramCalled.error = err2;
+          param(err2);
           return;
         }
         if (!fn) return param();
@@ -41352,7 +41352,7 @@ var require_router = __commonJS({
     function getPathname(req) {
       try {
         return parseUrl(req).pathname;
-      } catch (err) {
+      } catch (err2) {
         return void 0;
       }
     }
@@ -41375,8 +41375,8 @@ var require_router = __commonJS({
     function matchLayer(layer, path11) {
       try {
         return layer.match(path11);
-      } catch (err) {
-        return err;
+      } catch (err2) {
+        return err2;
       }
     }
     function mergeParams(params, parent) {
@@ -41422,8 +41422,8 @@ var require_router = __commonJS({
         var body = options.join(",");
         res.set("Allow", body);
         res.send(body);
-      } catch (err) {
-        next(err);
+      } catch (err2) {
+        next(err2);
       }
     }
     function wrap(old, fn) {
@@ -42206,16 +42206,16 @@ var require_send = __commonJS({
       debug("max-age %d", this._maxage);
       return this;
     }, "send.maxage: pass maxAge as option");
-    SendStream.prototype.error = function error(status, err) {
+    SendStream.prototype.error = function error(status, err2) {
       if (hasListeners(this, "error")) {
-        return this.emit("error", createHttpError(status, err));
+        return this.emit("error", createHttpError(status, err2));
       }
       var res = this.res;
       var msg = statuses.message[status] || String(status);
       var doc = createHtmlDocument("Error", escapeHtml(msg));
       clearHeaders(res);
-      if (err && err.headers) {
-        setHeaders(res, err.headers);
+      if (err2 && err2.headers) {
+        setHeaders(res, err2.headers);
       }
       res.statusCode = status;
       res.setHeader("Content-Type", "text/html; charset=UTF-8");
@@ -42263,9 +42263,9 @@ var require_send = __commonJS({
       res.end();
     };
     SendStream.prototype.headersAlreadySent = function headersAlreadySent() {
-      var err = new Error("Can't set headers after they are sent.");
+      var err2 = new Error("Can't set headers after they are sent.");
       debug("headers already sent");
-      this.error(500, err);
+      this.error(500, err2);
     };
     SendStream.prototype.isCachable = function isCachable() {
       var statusCode = this.res.statusCode;
@@ -42448,23 +42448,23 @@ var require_send = __commonJS({
       var i2 = 0;
       var self2 = this;
       debug('stat "%s"', path12);
-      fs13.stat(path12, function onstat(err, stat3) {
-        if (err && err.code === "ENOENT" && !extname(path12) && path12[path12.length - 1] !== sep) {
-          return next(err);
+      fs13.stat(path12, function onstat(err2, stat3) {
+        if (err2 && err2.code === "ENOENT" && !extname(path12) && path12[path12.length - 1] !== sep) {
+          return next(err2);
         }
-        if (err) return self2.onStatError(err);
+        if (err2) return self2.onStatError(err2);
         if (stat3.isDirectory()) return self2.redirect(path12);
         self2.emit("file", path12, stat3);
         self2.send(path12, stat3);
       });
-      function next(err) {
+      function next(err2) {
         if (self2._extensions.length <= i2) {
-          return err ? self2.onStatError(err) : self2.error(404);
+          return err2 ? self2.onStatError(err2) : self2.error(404);
         }
         var p = path12 + "." + self2._extensions[i2++];
         debug('stat "%s"', p);
-        fs13.stat(p, function(err2, stat3) {
-          if (err2) return next(err2);
+        fs13.stat(p, function(err3, stat3) {
+          if (err3) return next(err3);
           if (stat3.isDirectory()) return next();
           self2.emit("file", p, stat3);
           self2.send(p, stat3);
@@ -42474,15 +42474,15 @@ var require_send = __commonJS({
     SendStream.prototype.sendIndex = function sendIndex(path12) {
       var i2 = -1;
       var self2 = this;
-      function next(err) {
+      function next(err2) {
         if (++i2 >= self2._index.length) {
-          if (err) return self2.onStatError(err);
+          if (err2) return self2.onStatError(err2);
           return self2.error(404);
         }
         var p = join(path12, self2._index[i2]);
         debug('stat "%s"', p);
-        fs13.stat(p, function(err2, stat3) {
-          if (err2) return next(err2);
+        fs13.stat(p, function(err3, stat3) {
+          if (err3) return next(err3);
           if (stat3.isDirectory()) return next();
           self2.emit("file", p, stat3);
           self2.send(p, stat3);
@@ -42500,9 +42500,9 @@ var require_send = __commonJS({
         destroy(stream2, true);
       }
       onFinished(res, cleanup);
-      stream2.on("error", function onerror(err) {
+      stream2.on("error", function onerror(err2) {
         cleanup();
-        self2.onStatError(err);
+        self2.onStatError(err2);
       });
       stream2.on("end", function onend() {
         self2.emit("end");
@@ -42575,16 +42575,16 @@ var require_send = __commonJS({
     function createHtmlDocument(title, body) {
       return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>' + title + "</title>\n</head>\n<body>\n<pre>" + body + "</pre>\n</body>\n</html>\n";
     }
-    function createHttpError(status, err) {
-      if (!err) {
+    function createHttpError(status, err2) {
+      if (!err2) {
         return createError(status);
       }
-      return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
+      return err2 instanceof Error ? createError(status, err2, { expose: false }) : createError(status, err2);
     }
     function decode(path12) {
       try {
         return decodeURIComponent(path12);
-      } catch (err) {
+      } catch (err2) {
         return -1;
       }
     }
@@ -43749,10 +43749,10 @@ var require_application = __commonJS({
         fn2.parent = this;
         router.use(path11, function mounted_app(req, res, next) {
           var orig = req.app;
-          fn2.handle(req, res, function(err) {
+          fn2.handle(req, res, function(err2) {
             setPrototypeOf(req, orig.request);
             setPrototypeOf(res, orig.response);
-            next(err);
+            next(err2);
           });
         });
         fn2.emit("mount", this);
@@ -43879,9 +43879,9 @@ var require_application = __commonJS({
         });
         if (!view.path) {
           var dirs = Array.isArray(view.root) && view.root.length > 1 ? 'directories "' + view.root.slice(0, -1).join('", "') + '" or "' + view.root[view.root.length - 1] + '"' : 'directory "' + view.root + '"';
-          var err = new Error('Failed to lookup view "' + name + '" in views ' + dirs);
-          err.view = view;
-          return done(err);
+          var err2 = new Error('Failed to lookup view "' + name + '" in views ' + dirs);
+          err2.view = view;
+          return done(err2);
         }
         if (renderOptions.cache) {
           cache[name] = view;
@@ -43893,14 +43893,14 @@ var require_application = __commonJS({
       var server = http3.createServer(this);
       return server.listen.apply(server, arguments);
     };
-    function logerror(err) {
-      if (this.get("env") !== "test") console.error(err.stack || err.toString());
+    function logerror(err2) {
+      if (this.get("env") !== "test") console.error(err2.stack || err2.toString());
     }
     function tryRender(view, options, callback) {
       try {
         view.render(options, callback);
-      } catch (err) {
-        callback(err);
+      } catch (err2) {
+        callback(err2);
       }
     }
   }
@@ -45130,11 +45130,11 @@ var require_response = __commonJS({
       }
       var pathname = encodeURI(path12);
       var file = send(req, pathname, opts);
-      sendfile(res2, file, opts, function(err) {
-        if (done) return done(err);
-        if (err && err.code === "EISDIR") return next();
-        if (err && err.code !== "ECONNABORTED" && err.syscall !== "write") {
-          next(err);
+      sendfile(res2, file, opts, function(err2) {
+        if (done) return done(err2);
+        if (err2 && err2.code === "EISDIR") return next();
+        if (err2 && err2.code !== "ECONNABORTED" && err2.syscall !== "write") {
+          next(err2);
         }
       });
     };
@@ -45149,11 +45149,11 @@ var require_response = __commonJS({
         opts = {};
       }
       var file = send(req, path12, opts);
-      sendfile(res2, file, opts, function(err) {
-        if (done) return done(err);
-        if (err && err.code === "EISDIR") return next();
-        if (err && err.code !== "ECONNABORTED" && err.syscall !== "write") {
-          next(err);
+      sendfile(res2, file, opts, function(err2) {
+        if (done) return done(err2);
+        if (err2 && err2.code === "EISDIR") return next();
+        if (err2 && err2.code !== "ECONNABORTED" && err2.syscall !== "write") {
+          next(err2);
         }
       });
     };
@@ -45357,8 +45357,8 @@ var require_response = __commonJS({
         opts = {};
       }
       opts._locals = self2.locals;
-      done = done || function(err, str) {
-        if (err) return req.next(err);
+      done = done || function(err2, str) {
+        if (err2) return req.next(err2);
         self2.send(str);
       };
       app.render(view, opts, done);
@@ -45369,21 +45369,21 @@ var require_response = __commonJS({
       function onaborted() {
         if (done) return;
         done = true;
-        var err = new Error("Request aborted");
-        err.code = "ECONNABORTED";
-        callback(err);
+        var err2 = new Error("Request aborted");
+        err2.code = "ECONNABORTED";
+        callback(err2);
       }
       function ondirectory() {
         if (done) return;
         done = true;
-        var err = new Error("EISDIR, read");
-        err.code = "EISDIR";
-        callback(err);
+        var err2 = new Error("EISDIR, read");
+        err2.code = "EISDIR";
+        callback(err2);
       }
-      function onerror(err) {
+      function onerror(err2) {
         if (done) return;
         done = true;
-        callback(err);
+        callback(err2);
       }
       function onend() {
         if (done) return;
@@ -45393,9 +45393,9 @@ var require_response = __commonJS({
       function onfile() {
         streaming = false;
       }
-      function onfinish(err) {
-        if (err && err.code === "ECONNRESET") return onaborted();
-        if (err) return onerror(err);
+      function onfinish(err2) {
+        if (err2 && err2.code === "ECONNRESET") return onaborted();
+        if (err2) return onerror(err2);
         if (done) return;
         setImmediate(function() {
           if (streaming !== false && !done) {
@@ -45506,9 +45506,9 @@ var require_serve_static = __commonJS({
             forwardError = true;
           });
         }
-        stream.on("error", function error(err) {
-          if (forwardError || !(err.statusCode < 500)) {
-            next(err);
+        stream.on("error", function error(err2) {
+          if (forwardError || !(err2.statusCode < 500)) {
+            next(err2);
             return;
           }
           next();
@@ -45690,9 +45690,9 @@ var require_main = __commonJS({
       options.path = vaultPath;
       const result = DotenvModule.configDotenv(options);
       if (!result.parsed) {
-        const err = new Error(`MISSING_DATA: Cannot parse ${vaultPath} for an unknown reason`);
-        err.code = "MISSING_DATA";
-        throw err;
+        const err2 = new Error(`MISSING_DATA: Cannot parse ${vaultPath} for an unknown reason`);
+        err2.code = "MISSING_DATA";
+        throw err2;
       }
       const keys = _dotenvKey(options).split(",");
       const length = keys.length;
@@ -45735,30 +45735,30 @@ var require_main = __commonJS({
         uri = new URL(dotenvKey);
       } catch (error) {
         if (error.code === "ERR_INVALID_URL") {
-          const err = new Error("INVALID_DOTENV_KEY: Wrong format. Must be in valid uri format like dotenv://:key_1234@dotenvx.com/vault/.env.vault?environment=development");
-          err.code = "INVALID_DOTENV_KEY";
-          throw err;
+          const err2 = new Error("INVALID_DOTENV_KEY: Wrong format. Must be in valid uri format like dotenv://:key_1234@dotenvx.com/vault/.env.vault?environment=development");
+          err2.code = "INVALID_DOTENV_KEY";
+          throw err2;
         }
         throw error;
       }
       const key = uri.password;
       if (!key) {
-        const err = new Error("INVALID_DOTENV_KEY: Missing key part");
-        err.code = "INVALID_DOTENV_KEY";
-        throw err;
+        const err2 = new Error("INVALID_DOTENV_KEY: Missing key part");
+        err2.code = "INVALID_DOTENV_KEY";
+        throw err2;
       }
       const environment = uri.searchParams.get("environment");
       if (!environment) {
-        const err = new Error("INVALID_DOTENV_KEY: Missing environment part");
-        err.code = "INVALID_DOTENV_KEY";
-        throw err;
+        const err2 = new Error("INVALID_DOTENV_KEY: Missing environment part");
+        err2.code = "INVALID_DOTENV_KEY";
+        throw err2;
       }
       const environmentKey = `DOTENV_VAULT_${environment.toUpperCase()}`;
       const ciphertext = result.parsed[environmentKey];
       if (!ciphertext) {
-        const err = new Error(`NOT_FOUND_DOTENV_ENVIRONMENT: Cannot locate environment ${environmentKey} in your .env.vault file.`);
-        err.code = "NOT_FOUND_DOTENV_ENVIRONMENT";
-        throw err;
+        const err2 = new Error(`NOT_FOUND_DOTENV_ENVIRONMENT: Cannot locate environment ${environmentKey} in your .env.vault file.`);
+        err2.code = "NOT_FOUND_DOTENV_ENVIRONMENT";
+        throw err2;
       }
       return { ciphertext, key };
     }
@@ -45890,13 +45890,13 @@ var require_main = __commonJS({
         const invalidKeyLength = error.message === "Invalid key length";
         const decryptionFailed = error.message === "Unsupported state or unable to authenticate data";
         if (isRange || invalidKeyLength) {
-          const err = new Error("INVALID_DOTENV_KEY: It must be 64 characters long (or more)");
-          err.code = "INVALID_DOTENV_KEY";
-          throw err;
+          const err2 = new Error("INVALID_DOTENV_KEY: It must be 64 characters long (or more)");
+          err2.code = "INVALID_DOTENV_KEY";
+          throw err2;
         } else if (decryptionFailed) {
-          const err = new Error("DECRYPTION_FAILED: Please check your DOTENV_KEY");
-          err.code = "DECRYPTION_FAILED";
-          throw err;
+          const err2 = new Error("DECRYPTION_FAILED: Please check your DOTENV_KEY");
+          err2.code = "DECRYPTION_FAILED";
+          throw err2;
         } else {
           throw error;
         }
@@ -45907,9 +45907,9 @@ var require_main = __commonJS({
       const override = Boolean(options && options.override);
       const populated = {};
       if (typeof parsed !== "object") {
-        const err = new Error("OBJECT_REQUIRED: Please check the processEnv argument being passed to populate");
-        err.code = "OBJECT_REQUIRED";
-        throw err;
+        const err2 = new Error("OBJECT_REQUIRED: Please check the processEnv argument being passed to populate");
+        err2.code = "OBJECT_REQUIRED";
+        throw err2;
       }
       for (const key of Object.keys(parsed)) {
         if (Object.prototype.hasOwnProperty.call(processEnv, key)) {
@@ -45948,6 +45948,2157 @@ var require_main = __commonJS({
     module.exports.parse = DotenvModule.parse;
     module.exports.populate = DotenvModule.populate;
     module.exports = DotenvModule;
+  }
+});
+
+// node_modules/jpeg-js/lib/encoder.js
+var require_encoder = __commonJS({
+  "node_modules/jpeg-js/lib/encoder.js"(exports, module) {
+    var btoa2 = btoa2 || function(buf) {
+      return Buffer.from(buf).toString("base64");
+    };
+    function JPEGEncoder(quality) {
+      var self2 = this;
+      var fround = Math.round;
+      var ffloor = Math.floor;
+      var YTable = new Array(64);
+      var UVTable = new Array(64);
+      var fdtbl_Y = new Array(64);
+      var fdtbl_UV = new Array(64);
+      var YDC_HT;
+      var UVDC_HT;
+      var YAC_HT;
+      var UVAC_HT;
+      var bitcode = new Array(65535);
+      var category = new Array(65535);
+      var outputfDCTQuant = new Array(64);
+      var DU = new Array(64);
+      var byteout = [];
+      var bytenew = 0;
+      var bytepos = 7;
+      var YDU = new Array(64);
+      var UDU = new Array(64);
+      var VDU = new Array(64);
+      var clt = new Array(256);
+      var RGB_YUV_TABLE = new Array(2048);
+      var currentQuality;
+      var ZigZag = [
+        0,
+        1,
+        5,
+        6,
+        14,
+        15,
+        27,
+        28,
+        2,
+        4,
+        7,
+        13,
+        16,
+        26,
+        29,
+        42,
+        3,
+        8,
+        12,
+        17,
+        25,
+        30,
+        41,
+        43,
+        9,
+        11,
+        18,
+        24,
+        31,
+        40,
+        44,
+        53,
+        10,
+        19,
+        23,
+        32,
+        39,
+        45,
+        52,
+        54,
+        20,
+        22,
+        33,
+        38,
+        46,
+        51,
+        55,
+        60,
+        21,
+        34,
+        37,
+        47,
+        50,
+        56,
+        59,
+        61,
+        35,
+        36,
+        48,
+        49,
+        57,
+        58,
+        62,
+        63
+      ];
+      var std_dc_luminance_nrcodes = [0, 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+      var std_dc_luminance_values = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+      var std_ac_luminance_nrcodes = [0, 0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125];
+      var std_ac_luminance_values = [
+        1,
+        2,
+        3,
+        0,
+        4,
+        17,
+        5,
+        18,
+        33,
+        49,
+        65,
+        6,
+        19,
+        81,
+        97,
+        7,
+        34,
+        113,
+        20,
+        50,
+        129,
+        145,
+        161,
+        8,
+        35,
+        66,
+        177,
+        193,
+        21,
+        82,
+        209,
+        240,
+        36,
+        51,
+        98,
+        114,
+        130,
+        9,
+        10,
+        22,
+        23,
+        24,
+        25,
+        26,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        146,
+        147,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168,
+        169,
+        170,
+        178,
+        179,
+        180,
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        200,
+        201,
+        202,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217,
+        218,
+        225,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        241,
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250
+      ];
+      var std_dc_chrominance_nrcodes = [0, 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+      var std_dc_chrominance_values = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+      var std_ac_chrominance_nrcodes = [0, 0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119];
+      var std_ac_chrominance_values = [
+        0,
+        1,
+        2,
+        3,
+        17,
+        4,
+        5,
+        33,
+        49,
+        6,
+        18,
+        65,
+        81,
+        7,
+        97,
+        113,
+        19,
+        34,
+        50,
+        129,
+        8,
+        20,
+        66,
+        145,
+        161,
+        177,
+        193,
+        9,
+        35,
+        51,
+        82,
+        240,
+        21,
+        98,
+        114,
+        209,
+        10,
+        22,
+        36,
+        52,
+        225,
+        37,
+        241,
+        23,
+        24,
+        25,
+        26,
+        38,
+        39,
+        40,
+        41,
+        42,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        146,
+        147,
+        148,
+        149,
+        150,
+        151,
+        152,
+        153,
+        154,
+        162,
+        163,
+        164,
+        165,
+        166,
+        167,
+        168,
+        169,
+        170,
+        178,
+        179,
+        180,
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        194,
+        195,
+        196,
+        197,
+        198,
+        199,
+        200,
+        201,
+        202,
+        210,
+        211,
+        212,
+        213,
+        214,
+        215,
+        216,
+        217,
+        218,
+        226,
+        227,
+        228,
+        229,
+        230,
+        231,
+        232,
+        233,
+        234,
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250
+      ];
+      function initQuantTables(sf) {
+        var YQT = [
+          16,
+          11,
+          10,
+          16,
+          24,
+          40,
+          51,
+          61,
+          12,
+          12,
+          14,
+          19,
+          26,
+          58,
+          60,
+          55,
+          14,
+          13,
+          16,
+          24,
+          40,
+          57,
+          69,
+          56,
+          14,
+          17,
+          22,
+          29,
+          51,
+          87,
+          80,
+          62,
+          18,
+          22,
+          37,
+          56,
+          68,
+          109,
+          103,
+          77,
+          24,
+          35,
+          55,
+          64,
+          81,
+          104,
+          113,
+          92,
+          49,
+          64,
+          78,
+          87,
+          103,
+          121,
+          120,
+          101,
+          72,
+          92,
+          95,
+          98,
+          112,
+          100,
+          103,
+          99
+        ];
+        for (var i2 = 0; i2 < 64; i2++) {
+          var t2 = ffloor((YQT[i2] * sf + 50) / 100);
+          if (t2 < 1) {
+            t2 = 1;
+          } else if (t2 > 255) {
+            t2 = 255;
+          }
+          YTable[ZigZag[i2]] = t2;
+        }
+        var UVQT = [
+          17,
+          18,
+          24,
+          47,
+          99,
+          99,
+          99,
+          99,
+          18,
+          21,
+          26,
+          66,
+          99,
+          99,
+          99,
+          99,
+          24,
+          26,
+          56,
+          99,
+          99,
+          99,
+          99,
+          99,
+          47,
+          66,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99
+        ];
+        for (var j = 0; j < 64; j++) {
+          var u = ffloor((UVQT[j] * sf + 50) / 100);
+          if (u < 1) {
+            u = 1;
+          } else if (u > 255) {
+            u = 255;
+          }
+          UVTable[ZigZag[j]] = u;
+        }
+        var aasf = [
+          1,
+          1.387039845,
+          1.306562965,
+          1.175875602,
+          1,
+          0.785694958,
+          0.5411961,
+          0.275899379
+        ];
+        var k = 0;
+        for (var row = 0; row < 8; row++) {
+          for (var col = 0; col < 8; col++) {
+            fdtbl_Y[k] = 1 / (YTable[ZigZag[k]] * aasf[row] * aasf[col] * 8);
+            fdtbl_UV[k] = 1 / (UVTable[ZigZag[k]] * aasf[row] * aasf[col] * 8);
+            k++;
+          }
+        }
+      }
+      function computeHuffmanTbl(nrcodes, std_table) {
+        var codevalue = 0;
+        var pos_in_table = 0;
+        var HT = new Array();
+        for (var k = 1; k <= 16; k++) {
+          for (var j = 1; j <= nrcodes[k]; j++) {
+            HT[std_table[pos_in_table]] = [];
+            HT[std_table[pos_in_table]][0] = codevalue;
+            HT[std_table[pos_in_table]][1] = k;
+            pos_in_table++;
+            codevalue++;
+          }
+          codevalue *= 2;
+        }
+        return HT;
+      }
+      function initHuffmanTbl() {
+        YDC_HT = computeHuffmanTbl(std_dc_luminance_nrcodes, std_dc_luminance_values);
+        UVDC_HT = computeHuffmanTbl(std_dc_chrominance_nrcodes, std_dc_chrominance_values);
+        YAC_HT = computeHuffmanTbl(std_ac_luminance_nrcodes, std_ac_luminance_values);
+        UVAC_HT = computeHuffmanTbl(std_ac_chrominance_nrcodes, std_ac_chrominance_values);
+      }
+      function initCategoryNumber() {
+        var nrlower = 1;
+        var nrupper = 2;
+        for (var cat = 1; cat <= 15; cat++) {
+          for (var nr = nrlower; nr < nrupper; nr++) {
+            category[32767 + nr] = cat;
+            bitcode[32767 + nr] = [];
+            bitcode[32767 + nr][1] = cat;
+            bitcode[32767 + nr][0] = nr;
+          }
+          for (var nrneg = -(nrupper - 1); nrneg <= -nrlower; nrneg++) {
+            category[32767 + nrneg] = cat;
+            bitcode[32767 + nrneg] = [];
+            bitcode[32767 + nrneg][1] = cat;
+            bitcode[32767 + nrneg][0] = nrupper - 1 + nrneg;
+          }
+          nrlower <<= 1;
+          nrupper <<= 1;
+        }
+      }
+      function initRGBYUVTable() {
+        for (var i2 = 0; i2 < 256; i2++) {
+          RGB_YUV_TABLE[i2] = 19595 * i2;
+          RGB_YUV_TABLE[i2 + 256 >> 0] = 38470 * i2;
+          RGB_YUV_TABLE[i2 + 512 >> 0] = 7471 * i2 + 32768;
+          RGB_YUV_TABLE[i2 + 768 >> 0] = -11059 * i2;
+          RGB_YUV_TABLE[i2 + 1024 >> 0] = -21709 * i2;
+          RGB_YUV_TABLE[i2 + 1280 >> 0] = 32768 * i2 + 8421375;
+          RGB_YUV_TABLE[i2 + 1536 >> 0] = -27439 * i2;
+          RGB_YUV_TABLE[i2 + 1792 >> 0] = -5329 * i2;
+        }
+      }
+      function writeBits(bs) {
+        var value = bs[0];
+        var posval = bs[1] - 1;
+        while (posval >= 0) {
+          if (value & 1 << posval) {
+            bytenew |= 1 << bytepos;
+          }
+          posval--;
+          bytepos--;
+          if (bytepos < 0) {
+            if (bytenew == 255) {
+              writeByte(255);
+              writeByte(0);
+            } else {
+              writeByte(bytenew);
+            }
+            bytepos = 7;
+            bytenew = 0;
+          }
+        }
+      }
+      function writeByte(value) {
+        byteout.push(value);
+      }
+      function writeWord(value) {
+        writeByte(value >> 8 & 255);
+        writeByte(value & 255);
+      }
+      function fDCTQuant(data, fdtbl) {
+        var d0, d1, d2, d3, d4, d5, d6, d7;
+        var dataOff = 0;
+        var i2;
+        var I8 = 8;
+        var I64 = 64;
+        for (i2 = 0; i2 < I8; ++i2) {
+          d0 = data[dataOff];
+          d1 = data[dataOff + 1];
+          d2 = data[dataOff + 2];
+          d3 = data[dataOff + 3];
+          d4 = data[dataOff + 4];
+          d5 = data[dataOff + 5];
+          d6 = data[dataOff + 6];
+          d7 = data[dataOff + 7];
+          var tmp0 = d0 + d7;
+          var tmp7 = d0 - d7;
+          var tmp1 = d1 + d6;
+          var tmp6 = d1 - d6;
+          var tmp2 = d2 + d5;
+          var tmp5 = d2 - d5;
+          var tmp3 = d3 + d4;
+          var tmp4 = d3 - d4;
+          var tmp10 = tmp0 + tmp3;
+          var tmp13 = tmp0 - tmp3;
+          var tmp11 = tmp1 + tmp2;
+          var tmp12 = tmp1 - tmp2;
+          data[dataOff] = tmp10 + tmp11;
+          data[dataOff + 4] = tmp10 - tmp11;
+          var z1 = (tmp12 + tmp13) * 0.707106781;
+          data[dataOff + 2] = tmp13 + z1;
+          data[dataOff + 6] = tmp13 - z1;
+          tmp10 = tmp4 + tmp5;
+          tmp11 = tmp5 + tmp6;
+          tmp12 = tmp6 + tmp7;
+          var z5 = (tmp10 - tmp12) * 0.382683433;
+          var z2 = 0.5411961 * tmp10 + z5;
+          var z4 = 1.306562965 * tmp12 + z5;
+          var z3 = tmp11 * 0.707106781;
+          var z11 = tmp7 + z3;
+          var z13 = tmp7 - z3;
+          data[dataOff + 5] = z13 + z2;
+          data[dataOff + 3] = z13 - z2;
+          data[dataOff + 1] = z11 + z4;
+          data[dataOff + 7] = z11 - z4;
+          dataOff += 8;
+        }
+        dataOff = 0;
+        for (i2 = 0; i2 < I8; ++i2) {
+          d0 = data[dataOff];
+          d1 = data[dataOff + 8];
+          d2 = data[dataOff + 16];
+          d3 = data[dataOff + 24];
+          d4 = data[dataOff + 32];
+          d5 = data[dataOff + 40];
+          d6 = data[dataOff + 48];
+          d7 = data[dataOff + 56];
+          var tmp0p2 = d0 + d7;
+          var tmp7p2 = d0 - d7;
+          var tmp1p2 = d1 + d6;
+          var tmp6p2 = d1 - d6;
+          var tmp2p2 = d2 + d5;
+          var tmp5p2 = d2 - d5;
+          var tmp3p2 = d3 + d4;
+          var tmp4p2 = d3 - d4;
+          var tmp10p2 = tmp0p2 + tmp3p2;
+          var tmp13p2 = tmp0p2 - tmp3p2;
+          var tmp11p2 = tmp1p2 + tmp2p2;
+          var tmp12p2 = tmp1p2 - tmp2p2;
+          data[dataOff] = tmp10p2 + tmp11p2;
+          data[dataOff + 32] = tmp10p2 - tmp11p2;
+          var z1p2 = (tmp12p2 + tmp13p2) * 0.707106781;
+          data[dataOff + 16] = tmp13p2 + z1p2;
+          data[dataOff + 48] = tmp13p2 - z1p2;
+          tmp10p2 = tmp4p2 + tmp5p2;
+          tmp11p2 = tmp5p2 + tmp6p2;
+          tmp12p2 = tmp6p2 + tmp7p2;
+          var z5p2 = (tmp10p2 - tmp12p2) * 0.382683433;
+          var z2p2 = 0.5411961 * tmp10p2 + z5p2;
+          var z4p2 = 1.306562965 * tmp12p2 + z5p2;
+          var z3p2 = tmp11p2 * 0.707106781;
+          var z11p2 = tmp7p2 + z3p2;
+          var z13p2 = tmp7p2 - z3p2;
+          data[dataOff + 40] = z13p2 + z2p2;
+          data[dataOff + 24] = z13p2 - z2p2;
+          data[dataOff + 8] = z11p2 + z4p2;
+          data[dataOff + 56] = z11p2 - z4p2;
+          dataOff++;
+        }
+        var fDCTQuant2;
+        for (i2 = 0; i2 < I64; ++i2) {
+          fDCTQuant2 = data[i2] * fdtbl[i2];
+          outputfDCTQuant[i2] = fDCTQuant2 > 0 ? fDCTQuant2 + 0.5 | 0 : fDCTQuant2 - 0.5 | 0;
+        }
+        return outputfDCTQuant;
+      }
+      function writeAPP0() {
+        writeWord(65504);
+        writeWord(16);
+        writeByte(74);
+        writeByte(70);
+        writeByte(73);
+        writeByte(70);
+        writeByte(0);
+        writeByte(1);
+        writeByte(1);
+        writeByte(0);
+        writeWord(1);
+        writeWord(1);
+        writeByte(0);
+        writeByte(0);
+      }
+      function writeAPP1(exifBuffer) {
+        if (!exifBuffer) return;
+        writeWord(65505);
+        if (exifBuffer[0] === 69 && exifBuffer[1] === 120 && exifBuffer[2] === 105 && exifBuffer[3] === 102) {
+          writeWord(exifBuffer.length + 2);
+        } else {
+          writeWord(exifBuffer.length + 5 + 2);
+          writeByte(69);
+          writeByte(120);
+          writeByte(105);
+          writeByte(102);
+          writeByte(0);
+        }
+        for (var i2 = 0; i2 < exifBuffer.length; i2++) {
+          writeByte(exifBuffer[i2]);
+        }
+      }
+      function writeSOF0(width, height) {
+        writeWord(65472);
+        writeWord(17);
+        writeByte(8);
+        writeWord(height);
+        writeWord(width);
+        writeByte(3);
+        writeByte(1);
+        writeByte(17);
+        writeByte(0);
+        writeByte(2);
+        writeByte(17);
+        writeByte(1);
+        writeByte(3);
+        writeByte(17);
+        writeByte(1);
+      }
+      function writeDQT() {
+        writeWord(65499);
+        writeWord(132);
+        writeByte(0);
+        for (var i2 = 0; i2 < 64; i2++) {
+          writeByte(YTable[i2]);
+        }
+        writeByte(1);
+        for (var j = 0; j < 64; j++) {
+          writeByte(UVTable[j]);
+        }
+      }
+      function writeDHT() {
+        writeWord(65476);
+        writeWord(418);
+        writeByte(0);
+        for (var i2 = 0; i2 < 16; i2++) {
+          writeByte(std_dc_luminance_nrcodes[i2 + 1]);
+        }
+        for (var j = 0; j <= 11; j++) {
+          writeByte(std_dc_luminance_values[j]);
+        }
+        writeByte(16);
+        for (var k = 0; k < 16; k++) {
+          writeByte(std_ac_luminance_nrcodes[k + 1]);
+        }
+        for (var l = 0; l <= 161; l++) {
+          writeByte(std_ac_luminance_values[l]);
+        }
+        writeByte(1);
+        for (var m2 = 0; m2 < 16; m2++) {
+          writeByte(std_dc_chrominance_nrcodes[m2 + 1]);
+        }
+        for (var n = 0; n <= 11; n++) {
+          writeByte(std_dc_chrominance_values[n]);
+        }
+        writeByte(17);
+        for (var o = 0; o < 16; o++) {
+          writeByte(std_ac_chrominance_nrcodes[o + 1]);
+        }
+        for (var p = 0; p <= 161; p++) {
+          writeByte(std_ac_chrominance_values[p]);
+        }
+      }
+      function writeCOM(comments) {
+        if (typeof comments === "undefined" || comments.constructor !== Array) return;
+        comments.forEach((e2) => {
+          if (typeof e2 !== "string") return;
+          writeWord(65534);
+          var l = e2.length;
+          writeWord(l + 2);
+          var i2;
+          for (i2 = 0; i2 < l; i2++)
+            writeByte(e2.charCodeAt(i2));
+        });
+      }
+      function writeSOS() {
+        writeWord(65498);
+        writeWord(12);
+        writeByte(3);
+        writeByte(1);
+        writeByte(0);
+        writeByte(2);
+        writeByte(17);
+        writeByte(3);
+        writeByte(17);
+        writeByte(0);
+        writeByte(63);
+        writeByte(0);
+      }
+      function processDU(CDU, fdtbl, DC, HTDC, HTAC) {
+        var EOB = HTAC[0];
+        var M16zeroes = HTAC[240];
+        var pos;
+        var I16 = 16;
+        var I63 = 63;
+        var I64 = 64;
+        var DU_DCT = fDCTQuant(CDU, fdtbl);
+        for (var j = 0; j < I64; ++j) {
+          DU[ZigZag[j]] = DU_DCT[j];
+        }
+        var Diff = DU[0] - DC;
+        DC = DU[0];
+        if (Diff == 0) {
+          writeBits(HTDC[0]);
+        } else {
+          pos = 32767 + Diff;
+          writeBits(HTDC[category[pos]]);
+          writeBits(bitcode[pos]);
+        }
+        var end0pos = 63;
+        for (; end0pos > 0 && DU[end0pos] == 0; end0pos--) {
+        }
+        ;
+        if (end0pos == 0) {
+          writeBits(EOB);
+          return DC;
+        }
+        var i2 = 1;
+        var lng;
+        while (i2 <= end0pos) {
+          var startpos = i2;
+          for (; DU[i2] == 0 && i2 <= end0pos; ++i2) {
+          }
+          var nrzeroes = i2 - startpos;
+          if (nrzeroes >= I16) {
+            lng = nrzeroes >> 4;
+            for (var nrmarker = 1; nrmarker <= lng; ++nrmarker)
+              writeBits(M16zeroes);
+            nrzeroes = nrzeroes & 15;
+          }
+          pos = 32767 + DU[i2];
+          writeBits(HTAC[(nrzeroes << 4) + category[pos]]);
+          writeBits(bitcode[pos]);
+          i2++;
+        }
+        if (end0pos != I63) {
+          writeBits(EOB);
+        }
+        return DC;
+      }
+      function initCharLookupTable() {
+        var sfcc = String.fromCharCode;
+        for (var i2 = 0; i2 < 256; i2++) {
+          clt[i2] = sfcc(i2);
+        }
+      }
+      this.encode = function(image, quality2) {
+        var time_start = (/* @__PURE__ */ new Date()).getTime();
+        if (quality2) setQuality(quality2);
+        byteout = new Array();
+        bytenew = 0;
+        bytepos = 7;
+        writeWord(65496);
+        writeAPP0();
+        writeCOM(image.comments);
+        writeAPP1(image.exifBuffer);
+        writeDQT();
+        writeSOF0(image.width, image.height);
+        writeDHT();
+        writeSOS();
+        var DCY = 0;
+        var DCU = 0;
+        var DCV = 0;
+        bytenew = 0;
+        bytepos = 7;
+        this.encode.displayName = "_encode_";
+        var imageData = image.data;
+        var width = image.width;
+        var height = image.height;
+        var quadWidth = width * 4;
+        var tripleWidth = width * 3;
+        var x2, y = 0;
+        var r2, g, b;
+        var start, p, col, row, pos;
+        while (y < height) {
+          x2 = 0;
+          while (x2 < quadWidth) {
+            start = quadWidth * y + x2;
+            p = start;
+            col = -1;
+            row = 0;
+            for (pos = 0; pos < 64; pos++) {
+              row = pos >> 3;
+              col = (pos & 7) * 4;
+              p = start + row * quadWidth + col;
+              if (y + row >= height) {
+                p -= quadWidth * (y + 1 + row - height);
+              }
+              if (x2 + col >= quadWidth) {
+                p -= x2 + col - quadWidth + 4;
+              }
+              r2 = imageData[p++];
+              g = imageData[p++];
+              b = imageData[p++];
+              YDU[pos] = (RGB_YUV_TABLE[r2] + RGB_YUV_TABLE[g + 256 >> 0] + RGB_YUV_TABLE[b + 512 >> 0] >> 16) - 128;
+              UDU[pos] = (RGB_YUV_TABLE[r2 + 768 >> 0] + RGB_YUV_TABLE[g + 1024 >> 0] + RGB_YUV_TABLE[b + 1280 >> 0] >> 16) - 128;
+              VDU[pos] = (RGB_YUV_TABLE[r2 + 1280 >> 0] + RGB_YUV_TABLE[g + 1536 >> 0] + RGB_YUV_TABLE[b + 1792 >> 0] >> 16) - 128;
+            }
+            DCY = processDU(YDU, fdtbl_Y, DCY, YDC_HT, YAC_HT);
+            DCU = processDU(UDU, fdtbl_UV, DCU, UVDC_HT, UVAC_HT);
+            DCV = processDU(VDU, fdtbl_UV, DCV, UVDC_HT, UVAC_HT);
+            x2 += 32;
+          }
+          y += 8;
+        }
+        if (bytepos >= 0) {
+          var fillbits = [];
+          fillbits[1] = bytepos + 1;
+          fillbits[0] = (1 << bytepos + 1) - 1;
+          writeBits(fillbits);
+        }
+        writeWord(65497);
+        if (typeof module === "undefined") return new Uint8Array(byteout);
+        return Buffer.from(byteout);
+        var jpegDataUri = "data:image/jpeg;base64," + btoa2(byteout.join(""));
+        byteout = [];
+        var duration = (/* @__PURE__ */ new Date()).getTime() - time_start;
+        return jpegDataUri;
+      };
+      function setQuality(quality2) {
+        if (quality2 <= 0) {
+          quality2 = 1;
+        }
+        if (quality2 > 100) {
+          quality2 = 100;
+        }
+        if (currentQuality == quality2) return;
+        var sf = 0;
+        if (quality2 < 50) {
+          sf = Math.floor(5e3 / quality2);
+        } else {
+          sf = Math.floor(200 - quality2 * 2);
+        }
+        initQuantTables(sf);
+        currentQuality = quality2;
+      }
+      function init() {
+        var time_start = (/* @__PURE__ */ new Date()).getTime();
+        if (!quality) quality = 50;
+        initCharLookupTable();
+        initHuffmanTbl();
+        initCategoryNumber();
+        initRGBYUVTable();
+        setQuality(quality);
+        var duration = (/* @__PURE__ */ new Date()).getTime() - time_start;
+      }
+      init();
+    }
+    if (typeof module !== "undefined") {
+      module.exports = encode;
+    } else if (typeof window !== "undefined") {
+      window["jpeg-js"] = window["jpeg-js"] || {};
+      window["jpeg-js"].encode = encode;
+    }
+    function encode(imgData, qu) {
+      if (typeof qu === "undefined") qu = 50;
+      var encoder = new JPEGEncoder(qu);
+      var data = encoder.encode(imgData, qu);
+      return {
+        data,
+        width: imgData.width,
+        height: imgData.height
+      };
+    }
+  }
+});
+
+// node_modules/jpeg-js/lib/decoder.js
+var require_decoder = __commonJS({
+  "node_modules/jpeg-js/lib/decoder.js"(exports, module) {
+    var JpegImage = (function jpegImage() {
+      "use strict";
+      var dctZigZag = new Int32Array([
+        0,
+        1,
+        8,
+        16,
+        9,
+        2,
+        3,
+        10,
+        17,
+        24,
+        32,
+        25,
+        18,
+        11,
+        4,
+        5,
+        12,
+        19,
+        26,
+        33,
+        40,
+        48,
+        41,
+        34,
+        27,
+        20,
+        13,
+        6,
+        7,
+        14,
+        21,
+        28,
+        35,
+        42,
+        49,
+        56,
+        57,
+        50,
+        43,
+        36,
+        29,
+        22,
+        15,
+        23,
+        30,
+        37,
+        44,
+        51,
+        58,
+        59,
+        52,
+        45,
+        38,
+        31,
+        39,
+        46,
+        53,
+        60,
+        61,
+        54,
+        47,
+        55,
+        62,
+        63
+      ]);
+      var dctCos1 = 4017;
+      var dctSin1 = 799;
+      var dctCos3 = 3406;
+      var dctSin3 = 2276;
+      var dctCos6 = 1567;
+      var dctSin6 = 3784;
+      var dctSqrt2 = 5793;
+      var dctSqrt1d2 = 2896;
+      function constructor() {
+      }
+      function buildHuffmanTable(codeLengths, values) {
+        var k = 0, code = [], i2, j, length = 16;
+        while (length > 0 && !codeLengths[length - 1])
+          length--;
+        code.push({ children: [], index: 0 });
+        var p = code[0], q;
+        for (i2 = 0; i2 < length; i2++) {
+          for (j = 0; j < codeLengths[i2]; j++) {
+            p = code.pop();
+            p.children[p.index] = values[k];
+            while (p.index > 0) {
+              if (code.length === 0)
+                throw new Error("Could not recreate Huffman Table");
+              p = code.pop();
+            }
+            p.index++;
+            code.push(p);
+            while (code.length <= i2) {
+              code.push(q = { children: [], index: 0 });
+              p.children[p.index] = q.children;
+              p = q;
+            }
+            k++;
+          }
+          if (i2 + 1 < length) {
+            code.push(q = { children: [], index: 0 });
+            p.children[p.index] = q.children;
+            p = q;
+          }
+        }
+        return code[0].children;
+      }
+      function decodeScan(data, offset, frame, components, resetInterval, spectralStart, spectralEnd, successivePrev, successive, opts) {
+        var precision = frame.precision;
+        var samplesPerLine = frame.samplesPerLine;
+        var scanLines = frame.scanLines;
+        var mcusPerLine = frame.mcusPerLine;
+        var progressive = frame.progressive;
+        var maxH = frame.maxH, maxV = frame.maxV;
+        var startOffset = offset, bitsData = 0, bitsCount = 0;
+        function readBit() {
+          if (bitsCount > 0) {
+            bitsCount--;
+            return bitsData >> bitsCount & 1;
+          }
+          bitsData = data[offset++];
+          if (bitsData == 255) {
+            var nextByte = data[offset++];
+            if (nextByte) {
+              throw new Error("unexpected marker: " + (bitsData << 8 | nextByte).toString(16));
+            }
+          }
+          bitsCount = 7;
+          return bitsData >>> 7;
+        }
+        function decodeHuffman(tree) {
+          var node = tree, bit;
+          while ((bit = readBit()) !== null) {
+            node = node[bit];
+            if (typeof node === "number")
+              return node;
+            if (typeof node !== "object")
+              throw new Error("invalid huffman sequence");
+          }
+          return null;
+        }
+        function receive(length) {
+          var n2 = 0;
+          while (length > 0) {
+            var bit = readBit();
+            if (bit === null) return;
+            n2 = n2 << 1 | bit;
+            length--;
+          }
+          return n2;
+        }
+        function receiveAndExtend(length) {
+          var n2 = receive(length);
+          if (n2 >= 1 << length - 1)
+            return n2;
+          return n2 + (-1 << length) + 1;
+        }
+        function decodeBaseline(component2, zz) {
+          var t2 = decodeHuffman(component2.huffmanTableDC);
+          var diff = t2 === 0 ? 0 : receiveAndExtend(t2);
+          zz[0] = component2.pred += diff;
+          var k2 = 1;
+          while (k2 < 64) {
+            var rs = decodeHuffman(component2.huffmanTableAC);
+            var s2 = rs & 15, r2 = rs >> 4;
+            if (s2 === 0) {
+              if (r2 < 15)
+                break;
+              k2 += 16;
+              continue;
+            }
+            k2 += r2;
+            var z = dctZigZag[k2];
+            zz[z] = receiveAndExtend(s2);
+            k2++;
+          }
+        }
+        function decodeDCFirst(component2, zz) {
+          var t2 = decodeHuffman(component2.huffmanTableDC);
+          var diff = t2 === 0 ? 0 : receiveAndExtend(t2) << successive;
+          zz[0] = component2.pred += diff;
+        }
+        function decodeDCSuccessive(component2, zz) {
+          zz[0] |= readBit() << successive;
+        }
+        var eobrun = 0;
+        function decodeACFirst(component2, zz) {
+          if (eobrun > 0) {
+            eobrun--;
+            return;
+          }
+          var k2 = spectralStart, e2 = spectralEnd;
+          while (k2 <= e2) {
+            var rs = decodeHuffman(component2.huffmanTableAC);
+            var s2 = rs & 15, r2 = rs >> 4;
+            if (s2 === 0) {
+              if (r2 < 15) {
+                eobrun = receive(r2) + (1 << r2) - 1;
+                break;
+              }
+              k2 += 16;
+              continue;
+            }
+            k2 += r2;
+            var z = dctZigZag[k2];
+            zz[z] = receiveAndExtend(s2) * (1 << successive);
+            k2++;
+          }
+        }
+        var successiveACState = 0, successiveACNextValue;
+        function decodeACSuccessive(component2, zz) {
+          var k2 = spectralStart, e2 = spectralEnd, r2 = 0;
+          while (k2 <= e2) {
+            var z = dctZigZag[k2];
+            var direction = zz[z] < 0 ? -1 : 1;
+            switch (successiveACState) {
+              case 0:
+                var rs = decodeHuffman(component2.huffmanTableAC);
+                var s2 = rs & 15, r2 = rs >> 4;
+                if (s2 === 0) {
+                  if (r2 < 15) {
+                    eobrun = receive(r2) + (1 << r2);
+                    successiveACState = 4;
+                  } else {
+                    r2 = 16;
+                    successiveACState = 1;
+                  }
+                } else {
+                  if (s2 !== 1)
+                    throw new Error("invalid ACn encoding");
+                  successiveACNextValue = receiveAndExtend(s2);
+                  successiveACState = r2 ? 2 : 3;
+                }
+                continue;
+              case 1:
+              // skipping r zero items
+              case 2:
+                if (zz[z])
+                  zz[z] += (readBit() << successive) * direction;
+                else {
+                  r2--;
+                  if (r2 === 0)
+                    successiveACState = successiveACState == 2 ? 3 : 0;
+                }
+                break;
+              case 3:
+                if (zz[z])
+                  zz[z] += (readBit() << successive) * direction;
+                else {
+                  zz[z] = successiveACNextValue << successive;
+                  successiveACState = 0;
+                }
+                break;
+              case 4:
+                if (zz[z])
+                  zz[z] += (readBit() << successive) * direction;
+                break;
+            }
+            k2++;
+          }
+          if (successiveACState === 4) {
+            eobrun--;
+            if (eobrun === 0)
+              successiveACState = 0;
+          }
+        }
+        function decodeMcu(component2, decode2, mcu2, row, col) {
+          var mcuRow = mcu2 / mcusPerLine | 0;
+          var mcuCol = mcu2 % mcusPerLine;
+          var blockRow = mcuRow * component2.v + row;
+          var blockCol = mcuCol * component2.h + col;
+          if (component2.blocks[blockRow] === void 0 && opts.tolerantDecoding)
+            return;
+          decode2(component2, component2.blocks[blockRow][blockCol]);
+        }
+        function decodeBlock(component2, decode2, mcu2) {
+          var blockRow = mcu2 / component2.blocksPerLine | 0;
+          var blockCol = mcu2 % component2.blocksPerLine;
+          if (component2.blocks[blockRow] === void 0 && opts.tolerantDecoding)
+            return;
+          decode2(component2, component2.blocks[blockRow][blockCol]);
+        }
+        var componentsLength = components.length;
+        var component, i2, j, k, n;
+        var decodeFn;
+        if (progressive) {
+          if (spectralStart === 0)
+            decodeFn = successivePrev === 0 ? decodeDCFirst : decodeDCSuccessive;
+          else
+            decodeFn = successivePrev === 0 ? decodeACFirst : decodeACSuccessive;
+        } else {
+          decodeFn = decodeBaseline;
+        }
+        var mcu = 0, marker;
+        var mcuExpected;
+        if (componentsLength == 1) {
+          mcuExpected = components[0].blocksPerLine * components[0].blocksPerColumn;
+        } else {
+          mcuExpected = mcusPerLine * frame.mcusPerColumn;
+        }
+        if (!resetInterval) resetInterval = mcuExpected;
+        var h2, v;
+        while (mcu < mcuExpected) {
+          for (i2 = 0; i2 < componentsLength; i2++)
+            components[i2].pred = 0;
+          eobrun = 0;
+          if (componentsLength == 1) {
+            component = components[0];
+            for (n = 0; n < resetInterval; n++) {
+              decodeBlock(component, decodeFn, mcu);
+              mcu++;
+            }
+          } else {
+            for (n = 0; n < resetInterval; n++) {
+              for (i2 = 0; i2 < componentsLength; i2++) {
+                component = components[i2];
+                h2 = component.h;
+                v = component.v;
+                for (j = 0; j < v; j++) {
+                  for (k = 0; k < h2; k++) {
+                    decodeMcu(component, decodeFn, mcu, j, k);
+                  }
+                }
+              }
+              mcu++;
+              if (mcu === mcuExpected) break;
+            }
+          }
+          if (mcu === mcuExpected) {
+            do {
+              if (data[offset] === 255) {
+                if (data[offset + 1] !== 0) {
+                  break;
+                }
+              }
+              offset += 1;
+            } while (offset < data.length - 2);
+          }
+          bitsCount = 0;
+          marker = data[offset] << 8 | data[offset + 1];
+          if (marker < 65280) {
+            throw new Error("marker was not found");
+          }
+          if (marker >= 65488 && marker <= 65495) {
+            offset += 2;
+          } else
+            break;
+        }
+        return offset - startOffset;
+      }
+      function buildComponentData(frame, component) {
+        var lines = [];
+        var blocksPerLine = component.blocksPerLine;
+        var blocksPerColumn = component.blocksPerColumn;
+        var samplesPerLine = blocksPerLine << 3;
+        var R = new Int32Array(64), r2 = new Uint8Array(64);
+        function quantizeAndInverse(zz, dataOut, dataIn) {
+          var qt = component.quantizationTable;
+          var v0, v1, v2, v3, v4, v5, v6, v7, t2;
+          var p = dataIn;
+          var i3;
+          for (i3 = 0; i3 < 64; i3++)
+            p[i3] = zz[i3] * qt[i3];
+          for (i3 = 0; i3 < 8; ++i3) {
+            var row = 8 * i3;
+            if (p[1 + row] == 0 && p[2 + row] == 0 && p[3 + row] == 0 && p[4 + row] == 0 && p[5 + row] == 0 && p[6 + row] == 0 && p[7 + row] == 0) {
+              t2 = dctSqrt2 * p[0 + row] + 512 >> 10;
+              p[0 + row] = t2;
+              p[1 + row] = t2;
+              p[2 + row] = t2;
+              p[3 + row] = t2;
+              p[4 + row] = t2;
+              p[5 + row] = t2;
+              p[6 + row] = t2;
+              p[7 + row] = t2;
+              continue;
+            }
+            v0 = dctSqrt2 * p[0 + row] + 128 >> 8;
+            v1 = dctSqrt2 * p[4 + row] + 128 >> 8;
+            v2 = p[2 + row];
+            v3 = p[6 + row];
+            v4 = dctSqrt1d2 * (p[1 + row] - p[7 + row]) + 128 >> 8;
+            v7 = dctSqrt1d2 * (p[1 + row] + p[7 + row]) + 128 >> 8;
+            v5 = p[3 + row] << 4;
+            v6 = p[5 + row] << 4;
+            t2 = v0 - v1 + 1 >> 1;
+            v0 = v0 + v1 + 1 >> 1;
+            v1 = t2;
+            t2 = v2 * dctSin6 + v3 * dctCos6 + 128 >> 8;
+            v2 = v2 * dctCos6 - v3 * dctSin6 + 128 >> 8;
+            v3 = t2;
+            t2 = v4 - v6 + 1 >> 1;
+            v4 = v4 + v6 + 1 >> 1;
+            v6 = t2;
+            t2 = v7 + v5 + 1 >> 1;
+            v5 = v7 - v5 + 1 >> 1;
+            v7 = t2;
+            t2 = v0 - v3 + 1 >> 1;
+            v0 = v0 + v3 + 1 >> 1;
+            v3 = t2;
+            t2 = v1 - v2 + 1 >> 1;
+            v1 = v1 + v2 + 1 >> 1;
+            v2 = t2;
+            t2 = v4 * dctSin3 + v7 * dctCos3 + 2048 >> 12;
+            v4 = v4 * dctCos3 - v7 * dctSin3 + 2048 >> 12;
+            v7 = t2;
+            t2 = v5 * dctSin1 + v6 * dctCos1 + 2048 >> 12;
+            v5 = v5 * dctCos1 - v6 * dctSin1 + 2048 >> 12;
+            v6 = t2;
+            p[0 + row] = v0 + v7;
+            p[7 + row] = v0 - v7;
+            p[1 + row] = v1 + v6;
+            p[6 + row] = v1 - v6;
+            p[2 + row] = v2 + v5;
+            p[5 + row] = v2 - v5;
+            p[3 + row] = v3 + v4;
+            p[4 + row] = v3 - v4;
+          }
+          for (i3 = 0; i3 < 8; ++i3) {
+            var col = i3;
+            if (p[1 * 8 + col] == 0 && p[2 * 8 + col] == 0 && p[3 * 8 + col] == 0 && p[4 * 8 + col] == 0 && p[5 * 8 + col] == 0 && p[6 * 8 + col] == 0 && p[7 * 8 + col] == 0) {
+              t2 = dctSqrt2 * dataIn[i3 + 0] + 8192 >> 14;
+              p[0 * 8 + col] = t2;
+              p[1 * 8 + col] = t2;
+              p[2 * 8 + col] = t2;
+              p[3 * 8 + col] = t2;
+              p[4 * 8 + col] = t2;
+              p[5 * 8 + col] = t2;
+              p[6 * 8 + col] = t2;
+              p[7 * 8 + col] = t2;
+              continue;
+            }
+            v0 = dctSqrt2 * p[0 * 8 + col] + 2048 >> 12;
+            v1 = dctSqrt2 * p[4 * 8 + col] + 2048 >> 12;
+            v2 = p[2 * 8 + col];
+            v3 = p[6 * 8 + col];
+            v4 = dctSqrt1d2 * (p[1 * 8 + col] - p[7 * 8 + col]) + 2048 >> 12;
+            v7 = dctSqrt1d2 * (p[1 * 8 + col] + p[7 * 8 + col]) + 2048 >> 12;
+            v5 = p[3 * 8 + col];
+            v6 = p[5 * 8 + col];
+            t2 = v0 - v1 + 1 >> 1;
+            v0 = v0 + v1 + 1 >> 1;
+            v1 = t2;
+            t2 = v2 * dctSin6 + v3 * dctCos6 + 2048 >> 12;
+            v2 = v2 * dctCos6 - v3 * dctSin6 + 2048 >> 12;
+            v3 = t2;
+            t2 = v4 - v6 + 1 >> 1;
+            v4 = v4 + v6 + 1 >> 1;
+            v6 = t2;
+            t2 = v7 + v5 + 1 >> 1;
+            v5 = v7 - v5 + 1 >> 1;
+            v7 = t2;
+            t2 = v0 - v3 + 1 >> 1;
+            v0 = v0 + v3 + 1 >> 1;
+            v3 = t2;
+            t2 = v1 - v2 + 1 >> 1;
+            v1 = v1 + v2 + 1 >> 1;
+            v2 = t2;
+            t2 = v4 * dctSin3 + v7 * dctCos3 + 2048 >> 12;
+            v4 = v4 * dctCos3 - v7 * dctSin3 + 2048 >> 12;
+            v7 = t2;
+            t2 = v5 * dctSin1 + v6 * dctCos1 + 2048 >> 12;
+            v5 = v5 * dctCos1 - v6 * dctSin1 + 2048 >> 12;
+            v6 = t2;
+            p[0 * 8 + col] = v0 + v7;
+            p[7 * 8 + col] = v0 - v7;
+            p[1 * 8 + col] = v1 + v6;
+            p[6 * 8 + col] = v1 - v6;
+            p[2 * 8 + col] = v2 + v5;
+            p[5 * 8 + col] = v2 - v5;
+            p[3 * 8 + col] = v3 + v4;
+            p[4 * 8 + col] = v3 - v4;
+          }
+          for (i3 = 0; i3 < 64; ++i3) {
+            var sample2 = 128 + (p[i3] + 8 >> 4);
+            dataOut[i3] = sample2 < 0 ? 0 : sample2 > 255 ? 255 : sample2;
+          }
+        }
+        requestMemoryAllocation(samplesPerLine * blocksPerColumn * 8);
+        var i2, j;
+        for (var blockRow = 0; blockRow < blocksPerColumn; blockRow++) {
+          var scanLine = blockRow << 3;
+          for (i2 = 0; i2 < 8; i2++)
+            lines.push(new Uint8Array(samplesPerLine));
+          for (var blockCol = 0; blockCol < blocksPerLine; blockCol++) {
+            quantizeAndInverse(component.blocks[blockRow][blockCol], r2, R);
+            var offset = 0, sample = blockCol << 3;
+            for (j = 0; j < 8; j++) {
+              var line = lines[scanLine + j];
+              for (i2 = 0; i2 < 8; i2++)
+                line[sample + i2] = r2[offset++];
+            }
+          }
+        }
+        return lines;
+      }
+      function clampTo8bit(a) {
+        return a < 0 ? 0 : a > 255 ? 255 : a;
+      }
+      constructor.prototype = {
+        load: function load(path11) {
+          var xhr = new XMLHttpRequest();
+          xhr.open("GET", path11, true);
+          xhr.responseType = "arraybuffer";
+          xhr.onload = (function() {
+            var data = new Uint8Array(xhr.response || xhr.mozResponseArrayBuffer);
+            this.parse(data);
+            if (this.onload)
+              this.onload();
+          }).bind(this);
+          xhr.send(null);
+        },
+        parse: function parse(data) {
+          var maxResolutionInPixels = this.opts.maxResolutionInMP * 1e3 * 1e3;
+          var offset = 0, length = data.length;
+          function readUint16() {
+            var value = data[offset] << 8 | data[offset + 1];
+            offset += 2;
+            return value;
+          }
+          function readDataBlock() {
+            var length2 = readUint16();
+            var array = data.subarray(offset, offset + length2 - 2);
+            offset += array.length;
+            return array;
+          }
+          function prepareComponents(frame2) {
+            var maxH2 = 1, maxV2 = 1;
+            var component2, componentId2;
+            for (componentId2 in frame2.components) {
+              if (frame2.components.hasOwnProperty(componentId2)) {
+                component2 = frame2.components[componentId2];
+                if (maxH2 < component2.h) maxH2 = component2.h;
+                if (maxV2 < component2.v) maxV2 = component2.v;
+              }
+            }
+            var mcusPerLine = Math.ceil(frame2.samplesPerLine / 8 / maxH2);
+            var mcusPerColumn = Math.ceil(frame2.scanLines / 8 / maxV2);
+            for (componentId2 in frame2.components) {
+              if (frame2.components.hasOwnProperty(componentId2)) {
+                component2 = frame2.components[componentId2];
+                var blocksPerLine = Math.ceil(Math.ceil(frame2.samplesPerLine / 8) * component2.h / maxH2);
+                var blocksPerColumn = Math.ceil(Math.ceil(frame2.scanLines / 8) * component2.v / maxV2);
+                var blocksPerLineForMcu = mcusPerLine * component2.h;
+                var blocksPerColumnForMcu = mcusPerColumn * component2.v;
+                var blocksToAllocate = blocksPerColumnForMcu * blocksPerLineForMcu;
+                var blocks = [];
+                requestMemoryAllocation(blocksToAllocate * 256);
+                for (var i3 = 0; i3 < blocksPerColumnForMcu; i3++) {
+                  var row = [];
+                  for (var j2 = 0; j2 < blocksPerLineForMcu; j2++)
+                    row.push(new Int32Array(64));
+                  blocks.push(row);
+                }
+                component2.blocksPerLine = blocksPerLine;
+                component2.blocksPerColumn = blocksPerColumn;
+                component2.blocks = blocks;
+              }
+            }
+            frame2.maxH = maxH2;
+            frame2.maxV = maxV2;
+            frame2.mcusPerLine = mcusPerLine;
+            frame2.mcusPerColumn = mcusPerColumn;
+          }
+          var jfif = null;
+          var adobe = null;
+          var pixels = null;
+          var frame, resetInterval;
+          var quantizationTables = [], frames = [];
+          var huffmanTablesAC = [], huffmanTablesDC = [];
+          var fileMarker = readUint16();
+          var malformedDataOffset = -1;
+          this.comments = [];
+          if (fileMarker != 65496) {
+            throw new Error("SOI not found");
+          }
+          fileMarker = readUint16();
+          while (fileMarker != 65497) {
+            var i2, j, l;
+            switch (fileMarker) {
+              case 65280:
+                break;
+              case 65504:
+              // APP0 (Application Specific)
+              case 65505:
+              // APP1
+              case 65506:
+              // APP2
+              case 65507:
+              // APP3
+              case 65508:
+              // APP4
+              case 65509:
+              // APP5
+              case 65510:
+              // APP6
+              case 65511:
+              // APP7
+              case 65512:
+              // APP8
+              case 65513:
+              // APP9
+              case 65514:
+              // APP10
+              case 65515:
+              // APP11
+              case 65516:
+              // APP12
+              case 65517:
+              // APP13
+              case 65518:
+              // APP14
+              case 65519:
+              // APP15
+              case 65534:
+                var appData = readDataBlock();
+                if (fileMarker === 65534) {
+                  var comment = String.fromCharCode.apply(null, appData);
+                  this.comments.push(comment);
+                }
+                if (fileMarker === 65504) {
+                  if (appData[0] === 74 && appData[1] === 70 && appData[2] === 73 && appData[3] === 70 && appData[4] === 0) {
+                    jfif = {
+                      version: { major: appData[5], minor: appData[6] },
+                      densityUnits: appData[7],
+                      xDensity: appData[8] << 8 | appData[9],
+                      yDensity: appData[10] << 8 | appData[11],
+                      thumbWidth: appData[12],
+                      thumbHeight: appData[13],
+                      thumbData: appData.subarray(14, 14 + 3 * appData[12] * appData[13])
+                    };
+                  }
+                }
+                if (fileMarker === 65505) {
+                  if (appData[0] === 69 && appData[1] === 120 && appData[2] === 105 && appData[3] === 102 && appData[4] === 0) {
+                    this.exifBuffer = appData.subarray(5, appData.length);
+                  }
+                }
+                if (fileMarker === 65518) {
+                  if (appData[0] === 65 && appData[1] === 100 && appData[2] === 111 && appData[3] === 98 && appData[4] === 101 && appData[5] === 0) {
+                    adobe = {
+                      version: appData[6],
+                      flags0: appData[7] << 8 | appData[8],
+                      flags1: appData[9] << 8 | appData[10],
+                      transformCode: appData[11]
+                    };
+                  }
+                }
+                break;
+              case 65499:
+                var quantizationTablesLength = readUint16();
+                var quantizationTablesEnd = quantizationTablesLength + offset - 2;
+                while (offset < quantizationTablesEnd) {
+                  var quantizationTableSpec = data[offset++];
+                  requestMemoryAllocation(64 * 4);
+                  var tableData = new Int32Array(64);
+                  if (quantizationTableSpec >> 4 === 0) {
+                    for (j = 0; j < 64; j++) {
+                      var z = dctZigZag[j];
+                      tableData[z] = data[offset++];
+                    }
+                  } else if (quantizationTableSpec >> 4 === 1) {
+                    for (j = 0; j < 64; j++) {
+                      var z = dctZigZag[j];
+                      tableData[z] = readUint16();
+                    }
+                  } else
+                    throw new Error("DQT: invalid table spec");
+                  quantizationTables[quantizationTableSpec & 15] = tableData;
+                }
+                break;
+              case 65472:
+              // SOF0 (Start of Frame, Baseline DCT)
+              case 65473:
+              // SOF1 (Start of Frame, Extended DCT)
+              case 65474:
+                readUint16();
+                frame = {};
+                frame.extended = fileMarker === 65473;
+                frame.progressive = fileMarker === 65474;
+                frame.precision = data[offset++];
+                frame.scanLines = readUint16();
+                frame.samplesPerLine = readUint16();
+                frame.components = {};
+                frame.componentsOrder = [];
+                var pixelsInFrame = frame.scanLines * frame.samplesPerLine;
+                if (pixelsInFrame > maxResolutionInPixels) {
+                  var exceededAmount = Math.ceil((pixelsInFrame - maxResolutionInPixels) / 1e6);
+                  throw new Error(`maxResolutionInMP limit exceeded by ${exceededAmount}MP`);
+                }
+                var componentsCount = data[offset++], componentId;
+                var maxH = 0, maxV = 0;
+                for (i2 = 0; i2 < componentsCount; i2++) {
+                  componentId = data[offset];
+                  var h2 = data[offset + 1] >> 4;
+                  var v = data[offset + 1] & 15;
+                  var qId = data[offset + 2];
+                  if (h2 <= 0 || v <= 0) {
+                    throw new Error("Invalid sampling factor, expected values above 0");
+                  }
+                  frame.componentsOrder.push(componentId);
+                  frame.components[componentId] = {
+                    h: h2,
+                    v,
+                    quantizationIdx: qId
+                  };
+                  offset += 3;
+                }
+                prepareComponents(frame);
+                frames.push(frame);
+                break;
+              case 65476:
+                var huffmanLength = readUint16();
+                for (i2 = 2; i2 < huffmanLength; ) {
+                  var huffmanTableSpec = data[offset++];
+                  var codeLengths = new Uint8Array(16);
+                  var codeLengthSum = 0;
+                  for (j = 0; j < 16; j++, offset++) {
+                    codeLengthSum += codeLengths[j] = data[offset];
+                  }
+                  requestMemoryAllocation(16 + codeLengthSum);
+                  var huffmanValues = new Uint8Array(codeLengthSum);
+                  for (j = 0; j < codeLengthSum; j++, offset++)
+                    huffmanValues[j] = data[offset];
+                  i2 += 17 + codeLengthSum;
+                  (huffmanTableSpec >> 4 === 0 ? huffmanTablesDC : huffmanTablesAC)[huffmanTableSpec & 15] = buildHuffmanTable(codeLengths, huffmanValues);
+                }
+                break;
+              case 65501:
+                readUint16();
+                resetInterval = readUint16();
+                break;
+              case 65500:
+                readUint16();
+                readUint16();
+                break;
+              case 65498:
+                var scanLength = readUint16();
+                var selectorsCount = data[offset++];
+                var components = [], component;
+                for (i2 = 0; i2 < selectorsCount; i2++) {
+                  component = frame.components[data[offset++]];
+                  var tableSpec = data[offset++];
+                  component.huffmanTableDC = huffmanTablesDC[tableSpec >> 4];
+                  component.huffmanTableAC = huffmanTablesAC[tableSpec & 15];
+                  components.push(component);
+                }
+                var spectralStart = data[offset++];
+                var spectralEnd = data[offset++];
+                var successiveApproximation = data[offset++];
+                var processed = decodeScan(
+                  data,
+                  offset,
+                  frame,
+                  components,
+                  resetInterval,
+                  spectralStart,
+                  spectralEnd,
+                  successiveApproximation >> 4,
+                  successiveApproximation & 15,
+                  this.opts
+                );
+                offset += processed;
+                break;
+              case 65535:
+                if (data[offset] !== 255) {
+                  offset--;
+                }
+                break;
+              default:
+                if (data[offset - 3] == 255 && data[offset - 2] >= 192 && data[offset - 2] <= 254) {
+                  offset -= 3;
+                  break;
+                } else if (fileMarker === 224 || fileMarker == 225) {
+                  if (malformedDataOffset !== -1) {
+                    throw new Error(`first unknown JPEG marker at offset ${malformedDataOffset.toString(16)}, second unknown JPEG marker ${fileMarker.toString(16)} at offset ${(offset - 1).toString(16)}`);
+                  }
+                  malformedDataOffset = offset - 1;
+                  const nextOffset = readUint16();
+                  if (data[offset + nextOffset - 2] === 255) {
+                    offset += nextOffset - 2;
+                    break;
+                  }
+                }
+                throw new Error("unknown JPEG marker " + fileMarker.toString(16));
+            }
+            fileMarker = readUint16();
+          }
+          if (frames.length != 1)
+            throw new Error("only single frame JPEGs supported");
+          for (var i2 = 0; i2 < frames.length; i2++) {
+            var cp = frames[i2].components;
+            for (var j in cp) {
+              cp[j].quantizationTable = quantizationTables[cp[j].quantizationIdx];
+              delete cp[j].quantizationIdx;
+            }
+          }
+          this.width = frame.samplesPerLine;
+          this.height = frame.scanLines;
+          this.jfif = jfif;
+          this.adobe = adobe;
+          this.components = [];
+          for (var i2 = 0; i2 < frame.componentsOrder.length; i2++) {
+            var component = frame.components[frame.componentsOrder[i2]];
+            this.components.push({
+              lines: buildComponentData(frame, component),
+              scaleX: component.h / frame.maxH,
+              scaleY: component.v / frame.maxV
+            });
+          }
+        },
+        getData: function getData(width, height) {
+          var scaleX = this.width / width, scaleY = this.height / height;
+          var component1, component2, component3, component4;
+          var component1Line, component2Line, component3Line, component4Line;
+          var x2, y;
+          var offset = 0;
+          var Y, Cb, Cr, K, C, M, Ye, R, G, B;
+          var colorTransform;
+          var dataLength = width * height * this.components.length;
+          requestMemoryAllocation(dataLength);
+          var data = new Uint8Array(dataLength);
+          switch (this.components.length) {
+            case 1:
+              component1 = this.components[0];
+              for (y = 0; y < height; y++) {
+                component1Line = component1.lines[0 | y * component1.scaleY * scaleY];
+                for (x2 = 0; x2 < width; x2++) {
+                  Y = component1Line[0 | x2 * component1.scaleX * scaleX];
+                  data[offset++] = Y;
+                }
+              }
+              break;
+            case 2:
+              component1 = this.components[0];
+              component2 = this.components[1];
+              for (y = 0; y < height; y++) {
+                component1Line = component1.lines[0 | y * component1.scaleY * scaleY];
+                component2Line = component2.lines[0 | y * component2.scaleY * scaleY];
+                for (x2 = 0; x2 < width; x2++) {
+                  Y = component1Line[0 | x2 * component1.scaleX * scaleX];
+                  data[offset++] = Y;
+                  Y = component2Line[0 | x2 * component2.scaleX * scaleX];
+                  data[offset++] = Y;
+                }
+              }
+              break;
+            case 3:
+              colorTransform = true;
+              if (this.adobe && this.adobe.transformCode)
+                colorTransform = true;
+              else if (typeof this.opts.colorTransform !== "undefined")
+                colorTransform = !!this.opts.colorTransform;
+              component1 = this.components[0];
+              component2 = this.components[1];
+              component3 = this.components[2];
+              for (y = 0; y < height; y++) {
+                component1Line = component1.lines[0 | y * component1.scaleY * scaleY];
+                component2Line = component2.lines[0 | y * component2.scaleY * scaleY];
+                component3Line = component3.lines[0 | y * component3.scaleY * scaleY];
+                for (x2 = 0; x2 < width; x2++) {
+                  if (!colorTransform) {
+                    R = component1Line[0 | x2 * component1.scaleX * scaleX];
+                    G = component2Line[0 | x2 * component2.scaleX * scaleX];
+                    B = component3Line[0 | x2 * component3.scaleX * scaleX];
+                  } else {
+                    Y = component1Line[0 | x2 * component1.scaleX * scaleX];
+                    Cb = component2Line[0 | x2 * component2.scaleX * scaleX];
+                    Cr = component3Line[0 | x2 * component3.scaleX * scaleX];
+                    R = clampTo8bit(Y + 1.402 * (Cr - 128));
+                    G = clampTo8bit(Y - 0.3441363 * (Cb - 128) - 0.71413636 * (Cr - 128));
+                    B = clampTo8bit(Y + 1.772 * (Cb - 128));
+                  }
+                  data[offset++] = R;
+                  data[offset++] = G;
+                  data[offset++] = B;
+                }
+              }
+              break;
+            case 4:
+              if (!this.adobe)
+                throw new Error("Unsupported color mode (4 components)");
+              colorTransform = false;
+              if (this.adobe && this.adobe.transformCode)
+                colorTransform = true;
+              else if (typeof this.opts.colorTransform !== "undefined")
+                colorTransform = !!this.opts.colorTransform;
+              component1 = this.components[0];
+              component2 = this.components[1];
+              component3 = this.components[2];
+              component4 = this.components[3];
+              for (y = 0; y < height; y++) {
+                component1Line = component1.lines[0 | y * component1.scaleY * scaleY];
+                component2Line = component2.lines[0 | y * component2.scaleY * scaleY];
+                component3Line = component3.lines[0 | y * component3.scaleY * scaleY];
+                component4Line = component4.lines[0 | y * component4.scaleY * scaleY];
+                for (x2 = 0; x2 < width; x2++) {
+                  if (!colorTransform) {
+                    C = component1Line[0 | x2 * component1.scaleX * scaleX];
+                    M = component2Line[0 | x2 * component2.scaleX * scaleX];
+                    Ye = component3Line[0 | x2 * component3.scaleX * scaleX];
+                    K = component4Line[0 | x2 * component4.scaleX * scaleX];
+                  } else {
+                    Y = component1Line[0 | x2 * component1.scaleX * scaleX];
+                    Cb = component2Line[0 | x2 * component2.scaleX * scaleX];
+                    Cr = component3Line[0 | x2 * component3.scaleX * scaleX];
+                    K = component4Line[0 | x2 * component4.scaleX * scaleX];
+                    C = 255 - clampTo8bit(Y + 1.402 * (Cr - 128));
+                    M = 255 - clampTo8bit(Y - 0.3441363 * (Cb - 128) - 0.71413636 * (Cr - 128));
+                    Ye = 255 - clampTo8bit(Y + 1.772 * (Cb - 128));
+                  }
+                  data[offset++] = 255 - C;
+                  data[offset++] = 255 - M;
+                  data[offset++] = 255 - Ye;
+                  data[offset++] = 255 - K;
+                }
+              }
+              break;
+            default:
+              throw new Error("Unsupported color mode");
+          }
+          return data;
+        },
+        copyToImageData: function copyToImageData(imageData, formatAsRGBA) {
+          var width = imageData.width, height = imageData.height;
+          var imageDataArray = imageData.data;
+          var data = this.getData(width, height);
+          var i2 = 0, j = 0, x2, y;
+          var Y, K, C, M, R, G, B;
+          switch (this.components.length) {
+            case 1:
+              for (y = 0; y < height; y++) {
+                for (x2 = 0; x2 < width; x2++) {
+                  Y = data[i2++];
+                  imageDataArray[j++] = Y;
+                  imageDataArray[j++] = Y;
+                  imageDataArray[j++] = Y;
+                  if (formatAsRGBA) {
+                    imageDataArray[j++] = 255;
+                  }
+                }
+              }
+              break;
+            case 3:
+              for (y = 0; y < height; y++) {
+                for (x2 = 0; x2 < width; x2++) {
+                  R = data[i2++];
+                  G = data[i2++];
+                  B = data[i2++];
+                  imageDataArray[j++] = R;
+                  imageDataArray[j++] = G;
+                  imageDataArray[j++] = B;
+                  if (formatAsRGBA) {
+                    imageDataArray[j++] = 255;
+                  }
+                }
+              }
+              break;
+            case 4:
+              for (y = 0; y < height; y++) {
+                for (x2 = 0; x2 < width; x2++) {
+                  C = data[i2++];
+                  M = data[i2++];
+                  Y = data[i2++];
+                  K = data[i2++];
+                  R = 255 - clampTo8bit(C * (1 - K / 255) + K);
+                  G = 255 - clampTo8bit(M * (1 - K / 255) + K);
+                  B = 255 - clampTo8bit(Y * (1 - K / 255) + K);
+                  imageDataArray[j++] = R;
+                  imageDataArray[j++] = G;
+                  imageDataArray[j++] = B;
+                  if (formatAsRGBA) {
+                    imageDataArray[j++] = 255;
+                  }
+                }
+              }
+              break;
+            default:
+              throw new Error("Unsupported color mode");
+          }
+        }
+      };
+      var totalBytesAllocated = 0;
+      var maxMemoryUsageBytes = 0;
+      function requestMemoryAllocation(increaseAmount = 0) {
+        var totalMemoryImpactBytes = totalBytesAllocated + increaseAmount;
+        if (totalMemoryImpactBytes > maxMemoryUsageBytes) {
+          var exceededAmount = Math.ceil((totalMemoryImpactBytes - maxMemoryUsageBytes) / 1024 / 1024);
+          throw new Error(`maxMemoryUsageInMB limit exceeded by at least ${exceededAmount}MB`);
+        }
+        totalBytesAllocated = totalMemoryImpactBytes;
+      }
+      constructor.resetMaxMemoryUsage = function(maxMemoryUsageBytes_) {
+        totalBytesAllocated = 0;
+        maxMemoryUsageBytes = maxMemoryUsageBytes_;
+      };
+      constructor.getBytesAllocated = function() {
+        return totalBytesAllocated;
+      };
+      constructor.requestMemoryAllocation = requestMemoryAllocation;
+      return constructor;
+    })();
+    if (typeof module !== "undefined") {
+      module.exports = decode;
+    } else if (typeof window !== "undefined") {
+      window["jpeg-js"] = window["jpeg-js"] || {};
+      window["jpeg-js"].decode = decode;
+    }
+    function decode(jpegData, userOpts = {}) {
+      var defaultOpts = {
+        // "undefined" means "Choose whether to transform colors based on the image’s color model."
+        colorTransform: void 0,
+        useTArray: false,
+        formatAsRGBA: true,
+        tolerantDecoding: true,
+        maxResolutionInMP: 100,
+        // Don't decode more than 100 megapixels
+        maxMemoryUsageInMB: 512
+        // Don't decode if memory footprint is more than 512MB
+      };
+      var opts = { ...defaultOpts, ...userOpts };
+      var arr = new Uint8Array(jpegData);
+      var decoder = new JpegImage();
+      decoder.opts = opts;
+      JpegImage.resetMaxMemoryUsage(opts.maxMemoryUsageInMB * 1024 * 1024);
+      decoder.parse(arr);
+      var channels = opts.formatAsRGBA ? 4 : 3;
+      var bytesNeeded = decoder.width * decoder.height * channels;
+      try {
+        JpegImage.requestMemoryAllocation(bytesNeeded);
+        var image = {
+          width: decoder.width,
+          height: decoder.height,
+          exifBuffer: decoder.exifBuffer,
+          data: opts.useTArray ? new Uint8Array(bytesNeeded) : Buffer.alloc(bytesNeeded)
+        };
+        if (decoder.comments.length > 0) {
+          image["comments"] = decoder.comments;
+        }
+      } catch (err2) {
+        if (err2 instanceof RangeError) {
+          throw new Error("Could not allocate enough memory for the image. Required: " + bytesNeeded);
+        }
+        if (err2 instanceof ReferenceError) {
+          if (err2.message === "Buffer is not defined") {
+            throw new Error("Buffer is not globally defined in this environment. Consider setting useTArray to true");
+          }
+        }
+        throw err2;
+      }
+      decoder.copyToImageData(image, opts.formatAsRGBA);
+      return image;
+    }
+  }
+});
+
+// node_modules/jpeg-js/index.js
+var require_jpeg_js = __commonJS({
+  "node_modules/jpeg-js/index.js"(exports, module) {
+    var encode = require_encoder();
+    var decode = require_decoder();
+    module.exports = {
+      encode,
+      decode
+    };
   }
 });
 
@@ -47823,9 +49974,9 @@ var InteractionWebRTCTransport = class {
           channelOpenPromise.then(() => {
             clearTimeout(timer);
             resolve();
-          }, (err) => {
+          }, (err2) => {
             clearTimeout(timer);
-            reject(err);
+            reject(err2);
           });
         });
       }
@@ -55360,11 +57511,11 @@ var HTTPClient = class _HTTPClient {
         await hook(res, req);
       }
       return res;
-    } catch (err) {
+    } catch (err2) {
       for (const hook of this.requestErrorHooks) {
-        await hook(err, req);
+        await hook(err2, req);
       }
-      throw err;
+      throw err2;
     }
   }
   addHook(...args) {
@@ -55444,8 +57595,8 @@ function matchStatusCode(response, codes) {
   if (!expectedCodes.length) {
     return false;
   }
-  return expectedCodes.some((ec) => {
-    const code = `${ec}`;
+  return expectedCodes.some((ec2) => {
+    const code = `${ec2}`;
     if (code === "default") {
       return true;
     }
@@ -55466,32 +57617,32 @@ function matchStatusCode(response, codes) {
 function matchResponse(response, code, contentTypePattern) {
   return matchStatusCode(response, code) && matchContentType(response, contentTypePattern);
 }
-function isConnectionError(err) {
-  if (typeof err !== "object" || err == null) {
+function isConnectionError(err2) {
+  if (typeof err2 !== "object" || err2 == null) {
     return false;
   }
-  const isBrowserErr = err instanceof TypeError && err.message.toLowerCase().startsWith("failed to fetch");
-  const isNodeErr = err instanceof TypeError && err.message.toLowerCase().startsWith("fetch failed");
-  const isBunErr = "name" in err && err.name === "ConnectionError";
-  const isGenericErr = "code" in err && typeof err.code === "string" && err.code.toLowerCase() === "econnreset";
+  const isBrowserErr = err2 instanceof TypeError && err2.message.toLowerCase().startsWith("failed to fetch");
+  const isNodeErr = err2 instanceof TypeError && err2.message.toLowerCase().startsWith("fetch failed");
+  const isBunErr = "name" in err2 && err2.name === "ConnectionError";
+  const isGenericErr = "code" in err2 && typeof err2.code === "string" && err2.code.toLowerCase() === "econnreset";
   return isBrowserErr || isNodeErr || isGenericErr || isBunErr;
 }
-function isTimeoutError(err) {
-  if (typeof err !== "object" || err == null) {
+function isTimeoutError(err2) {
+  if (typeof err2 !== "object" || err2 == null) {
     return false;
   }
-  const isNative = "name" in err && err.name === "TimeoutError";
-  const isLegacyNative = "code" in err && err.code === 23;
-  const isGenericErr = "code" in err && typeof err.code === "string" && err.code.toLowerCase() === "econnaborted";
+  const isNative = "name" in err2 && err2.name === "TimeoutError";
+  const isLegacyNative = "code" in err2 && err2.code === 23;
+  const isGenericErr = "code" in err2 && typeof err2.code === "string" && err2.code.toLowerCase() === "econnaborted";
   return isNative || isLegacyNative || isGenericErr;
 }
-function isAbortError(err) {
-  if (typeof err !== "object" || err == null) {
+function isAbortError(err2) {
+  if (typeof err2 !== "object" || err2 == null) {
     return false;
   }
-  const isNative = "name" in err && err.name === "AbortError";
-  const isLegacyNative = "code" in err && err.code === 20;
-  const isGenericErr = "code" in err && typeof err.code === "string" && err.code.toLowerCase() === "econnaborted";
+  const isNative = "name" in err2 && err2.name === "AbortError";
+  const isLegacyNative = "code" in err2 && err2.code === 20;
+  const isGenericErr = "code" in err2 && typeof err2.code === "string" && err2.code.toLowerCase() === "econnaborted";
   return isNative || isLegacyNative || isGenericErr;
 }
 function initHooks(hooks) {
@@ -55567,13 +57718,13 @@ var SDKHooks = class {
   }
   async afterError(hookCtx, response, error) {
     let res = response;
-    let err = error;
+    let err2 = error;
     for (const hook of this.afterErrorHooks) {
-      const result = await hook.afterError(hookCtx, res, err);
+      const result = await hook.afterError(hookCtx, res, err2);
       res = result.response;
-      err = result.error;
+      err2 = result.error;
     }
-    return { response: res, error: err };
+    return { response: res, error: err2 };
   }
 };
 function OK(value) {
@@ -55891,14 +58042,14 @@ function wrapFetcher(fn, options) {
         throw new TemporaryError("Response failed with retryable status code", res);
       }
       return res;
-    } catch (err) {
-      if (err instanceof TemporaryError) {
-        throw err;
+    } catch (err2) {
+      if (err2 instanceof TemporaryError) {
+        throw err2;
       }
-      if (options.retryConnectionErrors && (isTimeoutError(err) || isConnectionError(err))) {
-        throw err;
+      if (options.retryConnectionErrors && (isTimeoutError(err2) || isConnectionError(err2))) {
+        throw err2;
       }
-      throw new PermanentError("Permanent error", { cause: err });
+      throw new PermanentError("Permanent error", { cause: err2 });
     }
   };
 }
@@ -55928,20 +58079,20 @@ async function retryBackoff(fn, strategy) {
     try {
       const res = await fn(x2);
       return res;
-    } catch (err) {
-      if (err instanceof PermanentError) {
-        throw err.cause;
+    } catch (err2) {
+      if (err2 instanceof PermanentError) {
+        throw err2.cause;
       }
       const elapsed = Date.now() - start;
       if (elapsed > maxElapsedTime) {
-        if (err instanceof TemporaryError) {
-          return err.response;
+        if (err2 instanceof TemporaryError) {
+          return err2.response;
         }
-        throw err;
+        throw err2;
       }
       let retryInterval = 0;
-      if (err instanceof TemporaryError) {
-        retryInterval = retryIntervalFromResponse(err.response);
+      if (err2 instanceof TemporaryError) {
+        retryInterval = retryIntervalFromResponse(err2.response);
       }
       if (retryInterval <= 0) {
         retryInterval = initialInterval * Math.pow(x2, exponent) + Math.random() * 1e3;
@@ -55957,19 +58108,19 @@ async function retryAttemptCountBackoff(fn, strategy, config) {
   while (true) {
     try {
       return await fn(attempt);
-    } catch (err) {
-      if (err instanceof PermanentError) {
-        throw err.cause;
+    } catch (err2) {
+      if (err2 instanceof PermanentError) {
+        throw err2.cause;
       }
       if (attempt >= config.maxRetries) {
-        if (err instanceof TemporaryError) {
-          return err.response;
+        if (err2 instanceof TemporaryError) {
+          return err2.response;
         }
-        throw err;
+        throw err2;
       }
       let retryInterval = 0;
-      if (err instanceof TemporaryError) {
-        retryInterval = retryIntervalFromResponse(err.response);
+      if (err2 instanceof TemporaryError) {
+        retryInterval = retryIntervalFromResponse(err2.response);
       }
       if (retryInterval <= 0) {
         retryInterval = strategy.initialInterval * Math.pow(strategy.exponent, attempt) * (1 - Math.random() * 0.25);
@@ -56009,8 +58160,8 @@ async function delay(delay2) {
 function encodePath(pathPattern, params) {
   try {
     return OK(pathToFunc(pathPattern, { rejectDotSegments: true })(params));
-  } catch (err) {
-    return ERR(new InvalidRequestError(err instanceof Error ? err.message : String(err)));
+  } catch (err2) {
+    return ERR(new InvalidRequestError(err2 instanceof Error ? err2.message : String(err2)));
   }
 }
 var gt = typeof globalThis === "undefined" ? null : globalThis;
@@ -56127,8 +58278,8 @@ var ClientSDK = class {
       let parsedBody;
       try {
         parsedBody = reqBody ? JSON.parse(reqBody) : {};
-      } catch (err) {
-        return ERR(new InvalidRequestError("extra_body can only be merged into JSON object request bodies", { cause: err }));
+      } catch (err2) {
+        return ERR(new InvalidRequestError("extra_body can only be merged into JSON object request bodies", { cause: err2 }));
       }
       if (!isPlainObject$1(parsedBody)) {
         return ERR(new InvalidRequestError("extra_body can only be merged into JSON object request bodies"));
@@ -56153,9 +58304,9 @@ var ClientSDK = class {
           method
         })
       });
-    } catch (err) {
+    } catch (err2) {
       return ERR(new UnexpectedClientError("Create request hook failed to execute", {
-        cause: err
+        cause: err2
       }));
     }
     return OK(new Request(input.url, input.options));
@@ -56195,19 +58346,19 @@ var ClientSDK = class {
         });
       }
       return response;
-    }, { config: options.retryConfig, statusCodes: options.retryCodes }).then((r2) => OK(r2), (err) => {
+    }, { config: options.retryConfig, statusCodes: options.retryCodes }).then((r2) => OK(r2), (err2) => {
       switch (true) {
-        case isAbortError(err):
+        case isAbortError(err2):
           return ERR(new RequestAbortedError("Request aborted by client", {
-            cause: err
+            cause: err2
           }));
-        case isTimeoutError(err):
-          return ERR(new RequestTimeoutError("Request timed out", { cause: err }));
-        case isConnectionError(err):
-          return ERR(new ConnectionError("Unable to make request", { cause: err }));
+        case isTimeoutError(err2):
+          return ERR(new RequestTimeoutError("Request timed out", { cause: err2 }));
+        case isConnectionError(err2):
+          return ERR(new ConnectionError("Unable to make request", { cause: err2 }));
         default:
           return ERR(new UnexpectedClientError("Unexpected HTTP client error", {
-            cause: err
+            cause: err2
           }));
       }
     });
@@ -56372,9 +58523,9 @@ function match(...matchers) {
         body = await response.text();
         try {
           raw = JSON.parse(body);
-        } catch (err) {
+        } catch (err2) {
           if (!("err" in matcher)) {
-            throw err;
+            throw err2;
           }
           raw = body;
         }
@@ -58600,82 +60751,82 @@ var Environments = class extends ClientSDK {
   }
 };
 var CancelInteractionByIdServerError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "CancelInteractionByIdServerError";
   }
 };
 var CancelInteractionByIdClientError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "CancelInteractionByIdClientError";
   }
 };
 var CreateInteractionServerError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "CreateInteractionServerError";
   }
 };
 var CreateInteractionClientError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "CreateInteractionClientError";
   }
 };
 var DeleteInteractionServerError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "DeleteInteractionServerError";
   }
 };
 var DeleteInteractionClientError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "DeleteInteractionClientError";
   }
 };
 var GetInteractionByIdServerError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "GetInteractionByIdServerError";
   }
 };
 var GetInteractionByIdClientError = class extends GoogleGenAiError {
-  constructor(err, httpMeta) {
+  constructor(err2, httpMeta) {
     var _a2;
-    const message = ((_a2 = err.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err)}`;
+    const message = ((_a2 = err2.error) === null || _a2 === void 0 ? void 0 : _a2.message) || `API error occurred: ${JSON.stringify(err2)}`;
     super(message, httpMeta);
-    this.data$ = err;
-    this.error = err.error;
+    this.data$ = err2;
+    this.error = err2.error;
     this.name = "GetInteractionByIdClientError";
   }
 };
@@ -68444,9 +70595,9 @@ function clearIntermediateFinishReason(chunk, enableContinuation, continuationTo
     firstCandidate.finishReason = void 0;
   }
 }
-function isStreamAborted(err, config) {
+function isStreamAborted(err2, config) {
   var _a2;
-  return Boolean((_a2 = config === null || config === void 0 ? void 0 : config.abortSignal) === null || _a2 === void 0 ? void 0 : _a2.aborted) || err instanceof Error && err.name === "AbortError";
+  return Boolean((_a2 = config === null || config === void 0 ? void 0 : config.abortSignal) === null || _a2 === void 0 ? void 0 : _a2.aborted) || err2 instanceof Error && err2.name === "AbortError";
 }
 var StreamContinuation2 = class {
   constructor(config) {
@@ -74021,91 +76172,1051 @@ function getApiKeyFromEnv() {
 var import_express = __toESM(require_express2(), 1);
 var import_dotenv = __toESM(require_main(), 1);
 
+// node_modules/fzstd/esm/index.mjs
+var ab = ArrayBuffer;
+var u8 = Uint8Array;
+var u16 = Uint16Array;
+var i16 = Int16Array;
+var i32 = Int32Array;
+var slc = function(v, s2, e2) {
+  if (u8.prototype.slice)
+    return u8.prototype.slice.call(v, s2, e2);
+  if (s2 == null || s2 < 0)
+    s2 = 0;
+  if (e2 == null || e2 > v.length)
+    e2 = v.length;
+  var n = new u8(e2 - s2);
+  n.set(v.subarray(s2, e2));
+  return n;
+};
+var fill = function(v, n, s2, e2) {
+  if (u8.prototype.fill)
+    return u8.prototype.fill.call(v, n, s2, e2);
+  if (s2 == null || s2 < 0)
+    s2 = 0;
+  if (e2 == null || e2 > v.length)
+    e2 = v.length;
+  for (; s2 < e2; ++s2)
+    v[s2] = n;
+  return v;
+};
+var cpw = function(v, t2, s2, e2) {
+  if (u8.prototype.copyWithin)
+    return u8.prototype.copyWithin.call(v, t2, s2, e2);
+  if (s2 == null || s2 < 0)
+    s2 = 0;
+  if (e2 == null || e2 > v.length)
+    e2 = v.length;
+  while (s2 < e2) {
+    v[t2++] = v[s2++];
+  }
+};
+var ec = [
+  "invalid zstd data",
+  "window size too large (>2046MB)",
+  "invalid block type",
+  "FSE accuracy too high",
+  "match distance too far back",
+  "unexpected EOF"
+];
+var err = function(ind, msg, nt) {
+  var e2 = new Error(msg || ec[ind]);
+  e2.code = ind;
+  if (Error.captureStackTrace)
+    Error.captureStackTrace(e2, err);
+  if (!nt)
+    throw e2;
+  return e2;
+};
+var rb = function(d, b, n) {
+  var i2 = 0, o = 0;
+  for (; i2 < n; ++i2)
+    o |= d[b++] << (i2 << 3);
+  return o;
+};
+var b4 = function(d, b) {
+  return (d[b] | d[b + 1] << 8 | d[b + 2] << 16 | d[b + 3] << 24) >>> 0;
+};
+var rzfh = function(dat, w) {
+  var n3 = dat[0] | dat[1] << 8 | dat[2] << 16;
+  if (n3 == 3126568 && dat[3] == 253) {
+    var flg = dat[4];
+    var ss = flg >> 5 & 1, cc = flg >> 2 & 1, df = flg & 3, fcf = flg >> 6;
+    if (flg & 8)
+      err(0);
+    var bt = 6 - ss;
+    var db = df == 3 ? 4 : df;
+    var di = rb(dat, bt, db);
+    bt += db;
+    var fsb = fcf ? 1 << fcf : ss;
+    var fss = rb(dat, bt, fsb) + (fcf == 1 && 256);
+    var ws = fss;
+    if (!ss) {
+      var wb = 1 << 10 + (dat[5] >> 3);
+      ws = wb + (wb >> 3) * (dat[5] & 7);
+    }
+    if (ws > 2145386496)
+      err(1);
+    var buf = new u8((w == 1 ? fss || ws : w ? 0 : ws) + 12);
+    buf[0] = 1, buf[4] = 4, buf[8] = 8;
+    return {
+      b: bt + fsb,
+      y: 0,
+      l: 0,
+      d: di,
+      w: w && w != 1 ? w : buf.subarray(12),
+      e: ws,
+      o: new i32(buf.buffer, 0, 3),
+      u: fss,
+      c: cc,
+      m: Math.min(131072, ws)
+    };
+  } else if ((n3 >> 4 | dat[3] << 20) == 25481893) {
+    return b4(dat, 4) + 8;
+  }
+  err(0);
+};
+var msb = function(val) {
+  var bits = 0;
+  for (; 1 << bits <= val; ++bits)
+    ;
+  return bits - 1;
+};
+var rfse = function(dat, bt, mal) {
+  var tpos = (bt << 3) + 4;
+  var al = (dat[bt] & 15) + 5;
+  if (al > mal)
+    err(3);
+  var sz = 1 << al;
+  var probs = sz, sym = -1, re = -1, i2 = -1, ht = sz;
+  var buf = new ab(512 + (sz << 2));
+  var freq = new i16(buf, 0, 256);
+  var dstate = new u16(buf, 0, 256);
+  var nstate = new u16(buf, 512, sz);
+  var bb1 = 512 + (sz << 1);
+  var syms = new u8(buf, bb1, sz);
+  var nbits = new u8(buf, bb1 + sz);
+  while (sym < 255 && probs > 0) {
+    var bits = msb(probs + 1);
+    var cbt = tpos >> 3;
+    var msk = (1 << bits + 1) - 1;
+    var val = (dat[cbt] | dat[cbt + 1] << 8 | dat[cbt + 2] << 16) >> (tpos & 7) & msk;
+    var msk1fb = (1 << bits) - 1;
+    var msv = msk - probs - 1;
+    var sval = val & msk1fb;
+    if (sval < msv)
+      tpos += bits, val = sval;
+    else {
+      tpos += bits + 1;
+      if (val > msk1fb)
+        val -= msv;
+    }
+    freq[++sym] = --val;
+    if (val == -1) {
+      probs += val;
+      syms[--ht] = sym;
+    } else
+      probs -= val;
+    if (!val) {
+      do {
+        var rbt = tpos >> 3;
+        re = (dat[rbt] | dat[rbt + 1] << 8) >> (tpos & 7) & 3;
+        tpos += 2;
+        sym += re;
+      } while (re == 3);
+    }
+  }
+  if (sym > 255 || probs)
+    err(0);
+  var sympos = 0;
+  var sstep = (sz >> 1) + (sz >> 3) + 3;
+  var smask = sz - 1;
+  for (var s2 = 0; s2 <= sym; ++s2) {
+    var sf = freq[s2];
+    if (sf < 1) {
+      dstate[s2] = -sf;
+      continue;
+    }
+    for (i2 = 0; i2 < sf; ++i2) {
+      syms[sympos] = s2;
+      do {
+        sympos = sympos + sstep & smask;
+      } while (sympos >= ht);
+    }
+  }
+  if (sympos)
+    err(0);
+  for (i2 = 0; i2 < sz; ++i2) {
+    var ns = dstate[syms[i2]]++;
+    var nb = nbits[i2] = al - msb(ns);
+    nstate[i2] = (ns << nb) - sz;
+  }
+  return [tpos + 7 >> 3, {
+    b: al,
+    s: syms,
+    n: nbits,
+    t: nstate
+  }];
+};
+var rhu = function(dat, bt) {
+  var i2 = 0, wc = -1;
+  var buf = new u8(292), hb = dat[bt];
+  var hw = buf.subarray(0, 256);
+  var rc = buf.subarray(256, 268);
+  var ri = new u16(buf.buffer, 268);
+  if (hb < 128) {
+    var _a2 = rfse(dat, bt + 1, 6), ebt = _a2[0], fdt = _a2[1];
+    bt += hb;
+    var epos = ebt << 3;
+    var lb = dat[bt];
+    if (!lb)
+      err(0);
+    var st1 = 0, st2 = 0, btr1 = fdt.b, btr2 = btr1;
+    var fpos = (++bt << 3) - 8 + msb(lb);
+    for (; ; ) {
+      fpos -= btr1;
+      if (fpos < epos)
+        break;
+      var cbt = fpos >> 3;
+      st1 += (dat[cbt] | dat[cbt + 1] << 8) >> (fpos & 7) & (1 << btr1) - 1;
+      hw[++wc] = fdt.s[st1];
+      fpos -= btr2;
+      if (fpos < epos)
+        break;
+      cbt = fpos >> 3;
+      st2 += (dat[cbt] | dat[cbt + 1] << 8) >> (fpos & 7) & (1 << btr2) - 1;
+      hw[++wc] = fdt.s[st2];
+      btr1 = fdt.n[st1];
+      st1 = fdt.t[st1];
+      btr2 = fdt.n[st2];
+      st2 = fdt.t[st2];
+    }
+    if (++wc > 255)
+      err(0);
+  } else {
+    wc = hb - 127;
+    for (; i2 < wc; i2 += 2) {
+      var byte = dat[++bt];
+      hw[i2] = byte >> 4;
+      hw[i2 + 1] = byte & 15;
+    }
+    ++bt;
+  }
+  var wes = 0;
+  for (i2 = 0; i2 < wc; ++i2) {
+    var wt = hw[i2];
+    if (wt > 11)
+      err(0);
+    wes += wt && 1 << wt - 1;
+  }
+  var mb = msb(wes) + 1;
+  var ts = 1 << mb;
+  var rem = ts - wes;
+  if (rem & rem - 1)
+    err(0);
+  hw[wc++] = msb(rem) + 1;
+  for (i2 = 0; i2 < wc; ++i2) {
+    var wt = hw[i2];
+    ++rc[hw[i2] = wt && mb + 1 - wt];
+  }
+  var hbuf = new u8(ts << 1);
+  var syms = hbuf.subarray(0, ts), nb = hbuf.subarray(ts);
+  ri[mb] = 0;
+  for (i2 = mb; i2 > 0; --i2) {
+    var pv = ri[i2];
+    fill(nb, i2, pv, ri[i2 - 1] = pv + rc[i2] * (1 << mb - i2));
+  }
+  if (ri[0] != ts)
+    err(0);
+  for (i2 = 0; i2 < wc; ++i2) {
+    var bits = hw[i2];
+    if (bits) {
+      var code = ri[bits];
+      fill(syms, i2, code, ri[bits] = code + (1 << mb - bits));
+    }
+  }
+  return [bt, {
+    n: nb,
+    b: mb,
+    s: syms
+  }];
+};
+var dllt = rfse(/* @__PURE__ */ new u8([
+  81,
+  16,
+  99,
+  140,
+  49,
+  198,
+  24,
+  99,
+  12,
+  33,
+  196,
+  24,
+  99,
+  102,
+  102,
+  134,
+  70,
+  146,
+  4
+]), 0, 6)[1];
+var dmlt = rfse(/* @__PURE__ */ new u8([
+  33,
+  20,
+  196,
+  24,
+  99,
+  140,
+  33,
+  132,
+  16,
+  66,
+  8,
+  33,
+  132,
+  16,
+  66,
+  8,
+  33,
+  68,
+  68,
+  68,
+  68,
+  68,
+  68,
+  68,
+  68,
+  36,
+  9
+]), 0, 6)[1];
+var doct = rfse(/* @__PURE__ */ new u8([
+  32,
+  132,
+  16,
+  66,
+  102,
+  70,
+  68,
+  68,
+  68,
+  68,
+  36,
+  73,
+  2
+]), 0, 5)[1];
+var b2bl = function(b, s2) {
+  var len = b.length, bl = new i32(len);
+  for (var i2 = 0; i2 < len; ++i2) {
+    bl[i2] = s2;
+    s2 += 1 << b[i2];
+  }
+  return bl;
+};
+var llb = /* @__PURE__ */ new u8((/* @__PURE__ */ new i32([
+  0,
+  0,
+  0,
+  0,
+  16843009,
+  50528770,
+  134678020,
+  202050057,
+  269422093
+])).buffer, 0, 36);
+var llbl = /* @__PURE__ */ b2bl(llb, 0);
+var mlb = /* @__PURE__ */ new u8((/* @__PURE__ */ new i32([
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  16843009,
+  50528770,
+  117769220,
+  185207048,
+  252579084,
+  16
+])).buffer, 0, 53);
+var mlbl = /* @__PURE__ */ b2bl(mlb, 3);
+var dhu = function(dat, out, hu) {
+  var len = dat.length, ss = out.length, lb = dat[len - 1], msk = (1 << hu.b) - 1, eb = -hu.b;
+  if (!lb)
+    err(0);
+  var st = 0, btr = hu.b, pos = (len << 3) - 8 + msb(lb) - btr, i2 = -1;
+  for (; pos > eb && i2 < ss; ) {
+    var cbt = pos >> 3;
+    var val = (dat[cbt] | dat[cbt + 1] << 8 | dat[cbt + 2] << 16) >> (pos & 7);
+    st = (st << btr | val) & msk;
+    out[++i2] = hu.s[st];
+    pos -= btr = hu.n[st];
+  }
+  if (pos != eb || i2 + 1 != ss)
+    err(0);
+};
+var dhu4 = function(dat, out, hu) {
+  var bt = 6;
+  var ss = out.length, sz1 = ss + 3 >> 2, sz2 = sz1 << 1, sz3 = sz1 + sz2;
+  dhu(dat.subarray(bt, bt += dat[0] | dat[1] << 8), out.subarray(0, sz1), hu);
+  dhu(dat.subarray(bt, bt += dat[2] | dat[3] << 8), out.subarray(sz1, sz2), hu);
+  dhu(dat.subarray(bt, bt += dat[4] | dat[5] << 8), out.subarray(sz2, sz3), hu);
+  dhu(dat.subarray(bt), out.subarray(sz3), hu);
+};
+var rzb = function(dat, st, out) {
+  var _a2;
+  var bt = st.b;
+  var b0 = dat[bt], btype = b0 >> 1 & 3;
+  st.l = b0 & 1;
+  var sz = b0 >> 3 | dat[bt + 1] << 5 | dat[bt + 2] << 13;
+  var ebt = (bt += 3) + sz;
+  if (btype == 1) {
+    if (bt >= dat.length)
+      return;
+    st.b = bt + 1;
+    if (out) {
+      fill(out, dat[bt], st.y, st.y += sz);
+      return out;
+    }
+    return fill(new u8(sz), dat[bt]);
+  }
+  if (ebt > dat.length)
+    return;
+  if (btype == 0) {
+    st.b = ebt;
+    if (out) {
+      out.set(dat.subarray(bt, ebt), st.y);
+      st.y += sz;
+      return out;
+    }
+    return slc(dat, bt, ebt);
+  }
+  if (btype == 2) {
+    var b3 = dat[bt], lbt = b3 & 3, sf = b3 >> 2 & 3;
+    var lss = b3 >> 4, lcs = 0, s4 = 0;
+    if (lbt < 2) {
+      if (sf & 1)
+        lss |= dat[++bt] << 4 | (sf & 2 && dat[++bt] << 12);
+      else
+        lss = b3 >> 3;
+    } else {
+      s4 = sf;
+      if (sf < 2)
+        lss |= (dat[++bt] & 63) << 4, lcs = dat[bt] >> 6 | dat[++bt] << 2;
+      else if (sf == 2)
+        lss |= dat[++bt] << 4 | (dat[++bt] & 3) << 12, lcs = dat[bt] >> 2 | dat[++bt] << 6;
+      else
+        lss |= dat[++bt] << 4 | (dat[++bt] & 63) << 12, lcs = dat[bt] >> 6 | dat[++bt] << 2 | dat[++bt] << 10;
+    }
+    ++bt;
+    var buf = out ? out.subarray(st.y, st.y + st.m) : new u8(st.m);
+    var spl = buf.length - lss;
+    if (lbt == 0)
+      buf.set(dat.subarray(bt, bt += lss), spl);
+    else if (lbt == 1)
+      fill(buf, dat[bt++], spl);
+    else {
+      var hu = st.h;
+      if (lbt == 2) {
+        var hud = rhu(dat, bt);
+        lcs += bt - (bt = hud[0]);
+        st.h = hu = hud[1];
+      } else if (!hu)
+        err(0);
+      (s4 ? dhu4 : dhu)(dat.subarray(bt, bt += lcs), buf.subarray(spl), hu);
+    }
+    var ns = dat[bt++];
+    if (ns) {
+      if (ns == 255)
+        ns = (dat[bt++] | dat[bt++] << 8) + 32512;
+      else if (ns > 127)
+        ns = ns - 128 << 8 | dat[bt++];
+      var scm = dat[bt++];
+      if (scm & 3)
+        err(0);
+      var dts = [dmlt, doct, dllt];
+      for (var i2 = 2; i2 > -1; --i2) {
+        var md = scm >> (i2 << 1) + 2 & 3;
+        if (md == 1) {
+          var rbuf = new u8([0, 0, dat[bt++]]);
+          dts[i2] = {
+            s: rbuf.subarray(2, 3),
+            n: rbuf.subarray(0, 1),
+            t: new u16(rbuf.buffer, 0, 1),
+            b: 0
+          };
+        } else if (md == 2) {
+          _a2 = rfse(dat, bt, 9 - (i2 & 1)), bt = _a2[0], dts[i2] = _a2[1];
+        } else if (md == 3) {
+          if (!st.t)
+            err(0);
+          dts[i2] = st.t[i2];
+        }
+      }
+      var _b = st.t = dts, mlt = _b[0], oct = _b[1], llt = _b[2];
+      var lb = dat[ebt - 1];
+      if (!lb)
+        err(0);
+      var spos = (ebt << 3) - 8 + msb(lb) - llt.b, cbt = spos >> 3, oubt = 0;
+      var lst = (dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << llt.b) - 1;
+      cbt = (spos -= oct.b) >> 3;
+      var ost = (dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << oct.b) - 1;
+      cbt = (spos -= mlt.b) >> 3;
+      var mst = (dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << mlt.b) - 1;
+      for (++ns; --ns; ) {
+        var llc = llt.s[lst];
+        var lbtr = llt.n[lst];
+        var mlc = mlt.s[mst];
+        var mbtr = mlt.n[mst];
+        var ofc = oct.s[ost];
+        var obtr = oct.n[ost];
+        cbt = (spos -= ofc) >> 3;
+        var ofp = 1 << ofc;
+        var off = ofp + ((dat[cbt] | dat[cbt + 1] << 8 | dat[cbt + 2] << 16 | dat[cbt + 3] << 24) >>> (spos & 7) & ofp - 1);
+        cbt = (spos -= mlb[mlc]) >> 3;
+        var ml = mlbl[mlc] + ((dat[cbt] | dat[cbt + 1] << 8 | dat[cbt + 2] << 16) >> (spos & 7) & (1 << mlb[mlc]) - 1);
+        cbt = (spos -= llb[llc]) >> 3;
+        var ll = llbl[llc] + ((dat[cbt] | dat[cbt + 1] << 8 | dat[cbt + 2] << 16) >> (spos & 7) & (1 << llb[llc]) - 1);
+        cbt = (spos -= lbtr) >> 3;
+        lst = llt.t[lst] + ((dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << lbtr) - 1);
+        cbt = (spos -= mbtr) >> 3;
+        mst = mlt.t[mst] + ((dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << mbtr) - 1);
+        cbt = (spos -= obtr) >> 3;
+        ost = oct.t[ost] + ((dat[cbt] | dat[cbt + 1] << 8) >> (spos & 7) & (1 << obtr) - 1);
+        if (off > 3) {
+          st.o[2] = st.o[1];
+          st.o[1] = st.o[0];
+          st.o[0] = off -= 3;
+        } else {
+          var idx = off - (ll != 0);
+          if (idx) {
+            off = idx == 3 ? st.o[0] - 1 : st.o[idx];
+            if (idx > 1)
+              st.o[2] = st.o[1];
+            st.o[1] = st.o[0];
+            st.o[0] = off;
+          } else
+            off = st.o[0];
+        }
+        for (var i2 = 0; i2 < ll; ++i2) {
+          buf[oubt + i2] = buf[spl + i2];
+        }
+        oubt += ll, spl += ll;
+        var stin = oubt - off;
+        if (stin < 0) {
+          var len = -stin;
+          var bs = st.e + stin;
+          if (len > ml)
+            len = ml;
+          for (var i2 = 0; i2 < len; ++i2) {
+            buf[oubt + i2] = st.w[bs + i2];
+          }
+          oubt += len, ml -= len, stin = 0;
+        }
+        for (var i2 = 0; i2 < ml; ++i2) {
+          buf[oubt + i2] = buf[stin + i2];
+        }
+        oubt += ml;
+      }
+      if (oubt != spl) {
+        while (spl < buf.length) {
+          buf[oubt++] = buf[spl++];
+        }
+      } else
+        oubt = buf.length;
+      if (out)
+        st.y += oubt;
+      else
+        buf = slc(buf, 0, oubt);
+    } else if (out) {
+      st.y += lss;
+      if (spl) {
+        for (var i2 = 0; i2 < lss; ++i2) {
+          buf[i2] = buf[spl + i2];
+        }
+      }
+    } else if (spl)
+      buf = slc(buf, spl);
+    st.b = ebt;
+    return buf;
+  }
+  err(2);
+};
+var cct = function(bufs, ol) {
+  if (bufs.length == 1)
+    return bufs[0];
+  var buf = new u8(ol);
+  for (var i2 = 0, b = 0; i2 < bufs.length; ++i2) {
+    var chk = bufs[i2];
+    buf.set(chk, b);
+    b += chk.length;
+  }
+  return buf;
+};
+function decompress(dat, buf) {
+  var bufs = [], nb = +!buf;
+  var bt = 0, ol = 0;
+  for (; dat.length; ) {
+    var st = rzfh(dat, nb || buf);
+    if (typeof st == "object") {
+      if (nb) {
+        buf = null;
+        if (st.w.length == st.u) {
+          bufs.push(buf = st.w);
+          ol += st.u;
+        }
+      } else {
+        bufs.push(buf);
+        st.e = 0;
+      }
+      for (; !st.l; ) {
+        var blk = rzb(dat, st, buf);
+        if (!blk)
+          err(5);
+        if (buf)
+          st.e = st.y;
+        else {
+          bufs.push(blk);
+          ol += blk.length;
+          cpw(st.w, 0, blk.length);
+          st.w.set(blk, st.w.length - blk.length);
+        }
+      }
+      bt = st.b + st.c * 4;
+    } else
+      bt = st;
+    dat = dat.subarray(bt);
+  }
+  return cct(bufs, ol);
+}
+
 // src/lib/blendParser.ts
-function parseBlendHeaderAndBlocks(bytes) {
-  if (bytes.length < 12) {
-    return {
-      valid: false,
-      pointerSize: 64,
-      endianness: "little",
-      blenderVersion: "unknown",
-      blockCount: 0,
-      dnaStructs: [],
-      objectHints: [],
-      blockCodes: {}
-    };
-  }
-  const magic = String.fromCharCode(...bytes.slice(0, 7));
-  if (magic !== "BLENDER") {
-    return {
-      valid: false,
-      pointerSize: 64,
-      endianness: "little",
-      blenderVersion: "unknown",
-      blockCount: 0,
-      dnaStructs: [],
-      objectHints: [],
-      blockCodes: {}
-    };
-  }
-  const ptrChar = String.fromCharCode(bytes[7]);
-  const endChar = String.fromCharCode(bytes[8]);
-  const pointerSize = ptrChar === "-" ? 64 : 32;
-  const endianness = endChar === "v" ? "little" : "big";
-  const verRaw = String.fromCharCode(bytes[9], bytes[10], bytes[11]);
-  const blenderVersion = /^\d{3}$/.test(verRaw) ? `${verRaw[0]}.${verRaw.slice(1)}` : verRaw;
-  const blockCodes = {};
+var latin1Decoder = new TextDecoder("latin1");
+function isZstdMagic(bytes) {
+  return bytes.length >= 4 && bytes[0] === 40 && bytes[1] === 181 && bytes[2] === 47 && bytes[3] === 253;
+}
+function isSkippableZstdMagic(bytes, offset = 0) {
+  if (offset + 8 > bytes.length) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const le = endianness === "little";
-  const headerLen = pointerSize === 64 ? 24 : 16;
-  let offset = 12;
-  let blockCount = 0;
-  let dnaOffset = -1;
-  let dnaSize = 0;
-  while (offset + headerLen <= bytes.length && blockCount < 2e4) {
-    const code = String.fromCharCode(
-      bytes[offset],
-      bytes[offset + 1],
-      bytes[offset + 2],
-      bytes[offset + 3]
-    ).replace(/\0/g, "");
-    const size = view.getUint32(offset + 4, le);
-    if (!code || size > bytes.length) break;
-    blockCodes[code] = (blockCodes[code] || 0) + 1;
-    blockCount++;
-    if (code === "DNA1") {
-      dnaOffset = offset + headerLen;
-      dnaSize = size;
+  const m2 = view.getUint32(offset, true);
+  return m2 >= 407710288 && m2 <= 407710303;
+}
+function isGzipMagic(bytes) {
+  return bytes.length >= 2 && bytes[0] === 31 && bytes[1] === 139;
+}
+function decompressZstdBlend(bytes) {
+  const chunks = [];
+  let offset = 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  while (offset + 8 <= bytes.length && isSkippableZstdMagic(bytes, offset)) {
+    const skipLen = view.getUint32(offset + 4, true);
+    offset += 8 + skipLen;
+  }
+  if (offset === 0) {
+    try {
+      return decompress(bytes);
+    } catch {
+    }
+  }
+  while (offset + 4 <= bytes.length) {
+    if (isSkippableZstdMagic(bytes, offset)) {
+      const skipLen = view.getUint32(offset + 4, true);
+      offset += 8 + skipLen;
+      continue;
+    }
+    if (bytes[offset] !== 40 || bytes[offset + 1] !== 181 || bytes[offset + 2] !== 47 || bytes[offset + 3] !== 253) {
       break;
     }
+    let next = bytes.length;
+    for (let i2 = offset + 4; i2 + 4 <= bytes.length; i2++) {
+      if (bytes[i2] === 40 && bytes[i2 + 1] === 181 && bytes[i2 + 2] === 47 && bytes[i2 + 3] === 253 || isSkippableZstdMagic(bytes, i2)) {
+        try {
+          chunks.push(decompress(bytes.subarray(offset, i2)));
+          next = i2;
+          break;
+        } catch {
+        }
+      }
+    }
+    if (next === bytes.length) {
+      chunks.push(decompress(bytes.subarray(offset)));
+      break;
+    }
+    offset = next;
+  }
+  if (chunks.length === 1) return chunks[0];
+  if (chunks.length === 0) throw new Error("Failed to decompress zstd .blend stream");
+  const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.byteLength;
+  }
+  return out;
+}
+function unpackBlendBytesSync(input) {
+  if (isZstdMagic(input) || isSkippableZstdMagic(input)) {
+    return { bytes: decompressZstdBlend(input), compression: "zstd" };
+  }
+  if (isGzipMagic(input)) {
+    return { bytes: input, compression: "gzip" };
+  }
+  return { bytes: input, compression: "none" };
+}
+function readCString(bytes, start, maxEnd = bytes.length) {
+  let end = start;
+  const limit = Math.min(maxEnd, bytes.length);
+  while (end < limit && bytes[end] !== 0) end++;
+  return {
+    str: latin1Decoder.decode(bytes.subarray(start, end)),
+    next: end + 1
+  };
+}
+function readFixedString(bytes, offset, maxLen) {
+  if (offset < 0 || offset >= bytes.length) return "";
+  const limit = Math.min(bytes.length, offset + maxLen);
+  let end = offset;
+  while (end < limit && bytes[end] !== 0) end++;
+  return latin1Decoder.decode(bytes.subarray(offset, end));
+}
+function parseSdna(bytes, view, dnaBlock, le, ptrBytes) {
+  const base = dnaBlock.body;
+  const endLimit = Math.min(bytes.length, base + dnaBlock.len);
+  const align4 = (rel) => rel + 3 & ~3;
+  let r2 = 0;
+  const id = latin1Decoder.decode(bytes.subarray(base + r2, base + r2 + 4));
+  if (id !== "SDNA") {
+    throw new Error(`Invalid SDNA marker: ${id}`);
+  }
+  r2 += 4;
+  r2 += 4;
+  const nNames = view.getInt32(base + r2, le);
+  r2 += 4;
+  const names = new Array(nNames);
+  for (let i2 = 0; i2 < nNames && base + r2 < endLimit; i2++) {
+    const res = readCString(bytes, base + r2, endLimit);
+    names[i2] = res.str;
+    r2 = res.next - base;
+  }
+  r2 = align4(r2);
+  r2 += 4;
+  const nTypes = view.getInt32(base + r2, le);
+  r2 += 4;
+  const types3 = new Array(nTypes);
+  const typeIndexMap = /* @__PURE__ */ new Map();
+  for (let i2 = 0; i2 < nTypes && base + r2 < endLimit; i2++) {
+    const res = readCString(bytes, base + r2, endLimit);
+    types3[i2] = res.str;
+    typeIndexMap.set(res.str, i2);
+    r2 = res.next - base;
+  }
+  r2 = align4(r2);
+  r2 += 4;
+  const tlens = new Array(nTypes);
+  for (let i2 = 0; i2 < nTypes && base + r2 + 2 <= endLimit; i2++) {
+    tlens[i2] = view.getUint16(base + r2, le);
+    r2 += 2;
+  }
+  r2 = align4(r2);
+  r2 += 4;
+  const nStructs = view.getInt32(base + r2, le);
+  r2 += 4;
+  const structs = [];
+  const structByName = /* @__PURE__ */ new Map();
+  for (let i2 = 0; i2 < nStructs && base + r2 + 4 <= endLimit; i2++) {
+    const typeIdx = view.getUint16(base + r2, le);
+    r2 += 2;
+    const nFields = view.getUint16(base + r2, le);
+    r2 += 2;
+    const fields = [];
+    const fieldMap = /* @__PURE__ */ new Map();
+    let off = 0;
+    for (let j = 0; j < nFields && base + r2 + 4 <= endLimit; j++) {
+      const fTypeIdx = view.getUint16(base + r2, le);
+      r2 += 2;
+      const fNameIdx = view.getUint16(base + r2, le);
+      r2 += 2;
+      const fType = types3[fTypeIdx] || "";
+      const rawName = names[fNameIdx] || "";
+      const isPtr = rawName.includes("*") || rawName.startsWith("(");
+      let elementCount = 1;
+      for (const m2 of rawName.matchAll(/\[(\d+)\]/g)) {
+        elementCount *= Math.max(1, parseInt(m2[1], 10));
+      }
+      const elemSize = isPtr ? ptrBytes : tlens[fTypeIdx] ?? (typeIndexMap.has(fType) ? tlens[typeIndexMap.get(fType)] : 0);
+      const byteSize = elemSize * elementCount;
+      const cleanName = rawName.replace(/[()*]/g, "").replace(/\[.*\]/g, "");
+      const field = {
+        type: fType,
+        rawName,
+        cleanName,
+        off,
+        size: byteSize,
+        isPtr,
+        elementCount
+      };
+      fields.push(field);
+      fieldMap.set(cleanName, field);
+      off += byteSize;
+    }
+    const sName = types3[typeIdx] || `Struct_${i2}`;
+    const struct = {
+      index: i2,
+      name: sName,
+      size: tlens[typeIdx] || off,
+      fields,
+      fieldMap
+    };
+    structs.push(struct);
+    structByName.set(sName, struct);
+  }
+  return { names, types: types3, tlens, structs, structByName };
+}
+function parseBlendStream(bytes, compression) {
+  if (bytes.length < 12) return null;
+  const magic = latin1Decoder.decode(bytes.subarray(0, 7));
+  if (magic !== "BLENDER") return null;
+  let formatVersion = 0;
+  let ptrSize = 64;
+  let le = true;
+  let blenderVersion = "unknown";
+  let startOffset = 12;
+  let bheadLen = 24;
+  if (bytes.length >= 17 && bytes[7] >= 48 && bytes[7] <= 57 && bytes[8] >= 48 && bytes[8] <= 57) {
+    const hdrLen = parseInt(latin1Decoder.decode(bytes.subarray(7, 9)), 10);
+    if (hdrLen === 17 && bytes[9] === 45) {
+      formatVersion = 1;
+      ptrSize = 64;
+      const verStart = bytes[12] === 118 || bytes[12] === 86 ? 13 : bytes[11] === 118 || bytes[11] === 86 ? 12 : 13;
+      const verRaw = latin1Decoder.decode(bytes.subarray(verStart, Math.min(hdrLen, verStart + 4))).trim();
+      if (/^\d{4}$/.test(verRaw)) {
+        blenderVersion = `${parseInt(verRaw.slice(0, 2), 10)}.${verRaw.slice(2)}`;
+      } else if (/^\d{3}$/.test(verRaw)) {
+        blenderVersion = `${verRaw[0]}.${verRaw.slice(1)}`;
+      } else {
+        blenderVersion = verRaw || "5.0";
+      }
+      le = bytes[verStart - 1] !== 86;
+      startOffset = hdrLen;
+      bheadLen = 32;
+    }
+  }
+  if (formatVersion === 0) {
+    const ptrChar = latin1Decoder.decode(bytes.subarray(7, 8));
+    const endChar = latin1Decoder.decode(bytes.subarray(8, 9));
+    ptrSize = ptrChar === "-" ? 64 : 32;
+    le = endChar === "v";
+    const verRaw = latin1Decoder.decode(bytes.subarray(9, 12));
+    blenderVersion = /^\d{3}$/.test(verRaw) ? `${verRaw[0]}.${verRaw.slice(1)}` : verRaw;
+    startOffset = 12;
+    bheadLen = ptrSize === 64 ? 24 : 20;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const blocks = [];
+  const byOld = /* @__PURE__ */ new Map();
+  const blockCodes = {};
+  let dnaBlock = null;
+  let pos = startOffset;
+  const maxBlocks = 2e5;
+  while (pos + bheadLen <= bytes.length && blocks.length < maxBlocks) {
+    const code = latin1Decoder.decode(bytes.subarray(pos, pos + 4)).replace(/\0/g, "");
+    if (!code) break;
+    let len = 0;
+    let nr = 0;
+    let sdnaIdx = 0;
+    let old = 0n;
+    if (formatVersion === 1) {
+      sdnaIdx = view.getInt32(pos + 4, le);
+      old = view.getBigUint64(pos + 8, le);
+      len = Number(view.getBigInt64(pos + 16, le));
+      nr = Number(view.getBigInt64(pos + 24, le));
+    } else if (ptrSize === 64) {
+      len = view.getInt32(pos + 4, le);
+      old = view.getBigUint64(pos + 8, le);
+      sdnaIdx = view.getInt32(pos + 16, le);
+      nr = view.getInt32(pos + 20, le);
+    } else {
+      len = view.getInt32(pos + 4, le);
+      old = BigInt(view.getUint32(pos + 8, le));
+      sdnaIdx = view.getInt32(pos + 12, le);
+      nr = view.getInt32(pos + 16, le);
+    }
+    const body = pos + bheadLen;
+    if (len < 0 || body + len > bytes.length) break;
+    const block = { code, len, old, sdna: sdnaIdx, nr, body };
+    blocks.push(block);
+    if (old !== 0n && !byOld.has(old)) {
+      byOld.set(old, block);
+    }
+    blockCodes[code] = (blockCodes[code] || 0) + 1;
+    if (code === "DNA1") dnaBlock = block;
     if (code === "ENDB") break;
-    offset += headerLen + size;
+    pos = body + len;
+  }
+  let sdna = null;
+  if (dnaBlock) {
+    try {
+      sdna = parseSdna(bytes, view, dnaBlock, le, ptrSize / 8);
+    } catch {
+      sdna = null;
+    }
+  }
+  return {
+    bytes,
+    view,
+    le,
+    ptrSize,
+    formatVersion,
+    blenderVersion,
+    compression,
+    blocks,
+    byOld,
+    blockCodes,
+    dnaBlock,
+    sdna
+  };
+}
+function readIdNameFromBlock(stream, block) {
+  const idStruct = stream.sdna?.structByName.get("ID");
+  const nameField = idStruct?.fieldMap.get("name");
+  if (nameField && block.body + nameField.off + 2 <= stream.bytes.length) {
+    const raw = readFixedString(stream.bytes, block.body + nameField.off, nameField.size || 66);
+    if (raw.length > 2 && /^(OB|ME|MA|CA|LA|SC|AR|CO|IM|NT|WO|GR)/.test(raw)) {
+      return raw.slice(2).trim();
+    }
+    if (raw.trim()) return raw.trim();
+  }
+  const fallbackOffsets = [
+    block.body + stream.ptrSize / 4,
+    block.body + stream.ptrSize / 8 * 3,
+    block.body + stream.ptrSize / 8 * 4,
+    block.body + stream.ptrSize / 8 * 5
+  ];
+  for (const off of fallbackOffsets) {
+    if (off + 4 > stream.bytes.length || off >= block.body + block.len) continue;
+    const prefix = latin1Decoder.decode(stream.bytes.subarray(off, off + 2));
+    if (!/^(OB|ME|MA|CA|LA|SC|AR|CO|IM)$/.test(prefix)) continue;
+    const raw = readFixedString(stream.bytes, off + 2, Math.min(64, block.body + block.len - (off + 2)));
+    if (raw.trim() && /^[\x20-\x7e]+$/.test(raw.trim())) return raw.trim();
+  }
+  return "";
+}
+function extractHeaderInfo(stream) {
+  const objectNames = [];
+  const meshNames = [];
+  const materialNames = [];
+  const cameraNames = [];
+  const lightNames = [];
+  let totalVertices = 0;
+  let totalFaces = 0;
+  let totalEdges = 0;
+  const pushUnique = (arr, name) => {
+    if (name && arr.length < 128 && !arr.includes(name)) arr.push(name);
+  };
+  const meshStruct = stream.sdna?.structByName.get("Mesh");
+  const tvField = meshStruct?.fieldMap.get("totvert") || meshStruct?.fieldMap.get("verts_num");
+  const teField = meshStruct?.fieldMap.get("totedge") || meshStruct?.fieldMap.get("edges_num");
+  const tpField = meshStruct?.fieldMap.get("totpoly") || meshStruct?.fieldMap.get("faces_num");
+  for (const b of stream.blocks) {
+    if (b.code === "OB") pushUnique(objectNames, readIdNameFromBlock(stream, b));
+    else if (b.code === "ME") {
+      pushUnique(meshNames, readIdNameFromBlock(stream, b));
+      if (tvField && b.body + tvField.off + 4 <= stream.bytes.length) {
+        const v = stream.view.getInt32(b.body + tvField.off, stream.le);
+        if (v > 0 && v < 1e8) totalVertices += v;
+      }
+      if (teField && b.body + teField.off + 4 <= stream.bytes.length) {
+        const e2 = stream.view.getInt32(b.body + teField.off, stream.le);
+        if (e2 > 0 && e2 < 1e8) totalEdges += e2;
+      }
+      if (tpField && b.body + tpField.off + 4 <= stream.bytes.length) {
+        const f3 = stream.view.getInt32(b.body + tpField.off, stream.le);
+        if (f3 > 0 && f3 < 1e8) totalFaces += f3;
+      }
+    } else if (b.code === "MA") pushUnique(materialNames, readIdNameFromBlock(stream, b));
+    else if (b.code === "CA") pushUnique(cameraNames, readIdNameFromBlock(stream, b));
+    else if (b.code === "LA") pushUnique(lightNames, readIdNameFromBlock(stream, b));
   }
   const dnaStructs = [];
-  if (dnaOffset > 0 && dnaOffset + Math.min(dnaSize, 4096) <= bytes.length) {
-    const slice = bytes.slice(dnaOffset, Math.min(bytes.length, dnaOffset + Math.min(dnaSize, 8192)));
-    const text = new TextDecoder("latin1").decode(slice);
-    const known = ["Mesh", "Object", "Camera", "Light", "Scene", "Material", "bNodeTree", "Armature", "Collection"];
-    for (const k of known) {
+  if (stream.sdna) {
+    const interesting = ["Mesh", "Object", "Camera", "Light", "Scene", "Material", "bNodeTree", "Armature", "Collection", "AttributeStorage"];
+    for (const k of interesting) {
+      if (stream.sdna.structByName.has(k)) dnaStructs.push(k);
+    }
+  } else if (stream.dnaBlock) {
+    const slice = stream.bytes.subarray(
+      stream.dnaBlock.body,
+      Math.min(stream.bytes.length, stream.dnaBlock.body + Math.min(stream.dnaBlock.len, 8192))
+    );
+    const text = latin1Decoder.decode(slice);
+    for (const k of ["Mesh", "Object", "Camera", "Light", "Scene", "Material", "bNodeTree", "Armature", "Collection"]) {
       if (text.includes(k)) dnaStructs.push(k);
     }
   }
   const objectHints = [];
-  if (blockCodes.ME) objectHints.push(`${blockCodes.ME} Mesh block(s)`);
-  if (blockCodes.OB) objectHints.push(`${blockCodes.OB} Object block(s)`);
-  if (blockCodes.CA) objectHints.push(`${blockCodes.CA} Camera block(s)`);
-  if (blockCodes.LA) objectHints.push(`${blockCodes.LA} Light block(s)`);
-  if (blockCodes.MA) objectHints.push(`${blockCodes.MA} Material block(s)`);
+  if (stream.blockCodes.ME) objectHints.push(`${stream.blockCodes.ME} Mesh block(s)`);
+  if (stream.blockCodes.OB) objectHints.push(`${stream.blockCodes.OB} Object block(s)`);
+  if (stream.blockCodes.CA) objectHints.push(`${stream.blockCodes.CA} Camera block(s)`);
+  if (stream.blockCodes.LA) objectHints.push(`${stream.blockCodes.LA} Light block(s)`);
+  if (stream.blockCodes.MA) objectHints.push(`${stream.blockCodes.MA} Material block(s)`);
   return {
     valid: true,
-    pointerSize,
-    endianness,
-    blenderVersion,
-    blockCount,
+    pointerSize: stream.ptrSize,
+    endianness: stream.le ? "little" : "big",
+    blenderVersion: stream.blenderVersion,
+    formatVersion: stream.formatVersion,
+    compression: stream.compression,
+    blockCount: stream.blocks.length,
     dnaStructs,
     objectHints,
-    blockCodes
+    blockCodes: stream.blockCodes,
+    objectNames,
+    meshNames,
+    materialNames,
+    cameraNames,
+    lightNames,
+    totalVertices,
+    totalFaces,
+    totalEdges
   };
+}
+function emptyHeaderInfo(compression = "none") {
+  return {
+    valid: false,
+    pointerSize: 64,
+    endianness: "little",
+    blenderVersion: "unknown",
+    compression,
+    blockCount: 0,
+    dnaStructs: [],
+    objectHints: [],
+    blockCodes: {},
+    objectNames: [],
+    meshNames: [],
+    materialNames: [],
+    cameraNames: [],
+    lightNames: [],
+    totalVertices: 0,
+    totalFaces: 0,
+    totalEdges: 0
+  };
+}
+function parseBlendHeaderAndBlocks(bytes) {
+  try {
+    const unpacked = unpackBlendBytesSync(bytes);
+    if (unpacked.compression === "gzip") {
+      return { ...emptyHeaderInfo("gzip"), valid: true };
+    }
+    const stream = parseBlendStream(unpacked.bytes, unpacked.compression);
+    if (!stream) return emptyHeaderInfo(unpacked.compression);
+    return extractHeaderInfo(stream);
+  } catch {
+    return emptyHeaderInfo();
+  }
 }
 function generateBlenderPythonScript(opts) {
   const lines = [
@@ -75042,7 +78153,7 @@ function resolveVoiceProfile(idOrQuery) {
 }
 
 // server/ai.ts
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 
 // src/lib/personality.ts
 var VERBOSITY_BANDS = [
@@ -75344,6 +78455,73 @@ function matchFastPath(prompt) {
       arguments: { auto_start: false },
       summary_template: "{result}"
     };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|hide|stop|mute|remove|deactivate)\s+(?:the\s+|my\s+)?(?:(?:user|mic|microphone|input|talking|speaking|voice)\s+)?(?:voice\s+)?waves?(?:\s+(?:when\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|while\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|for\s+my\s+voice|for\s+me))?[!?.]*$/i.test(
+    text
+  )) {
+    return {
+      intent: "disable_user_voice_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { user_voice_waves_enabled: false },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|show|restore|start|unmute|activate)\s+(?:the\s+|my\s+)?(?:(?:user|mic|microphone|input|talking|speaking|voice)\s+)?(?:voice\s+)?waves?(?:\s+(?:when\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|while\s+i(?:'m|\s+am)?\s+(?:talking|speaking)|for\s+my\s+voice|for\s+me))?[!?.]*$/i.test(
+    text
+  )) {
+    return {
+      intent: "enable_user_voice_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { user_voice_waves_enabled: true },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:replace|switch|change|set|swap)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky)\s+)?(?:lines?|nets?|spikes?|wireframe|mesh(?:\s+overlay)?|overlay)(?:\s+(?:around|on|over|from)\s+(?:the\s+)?(?:orb|sphere))?(?:\s+when\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?\s+(?:with|to|for)\s+(?:smooth\s+)?(?:wave\s*rings?|waves?)[!?.]*$/i.test(
+    text
+  ) || /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?waves?[!?.]*$/i.test(text)) {
+    return {
+      intent: "orb_speech_effect_waves",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "waves" },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:disable|turn\s+off|hide|stop|remove|deactivate)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky|speaking)\s+)?(?:lines?|nets?|spikes?|crystal\s+core|wireframe\s+overlay)(?:\s+(?:around|on|over|from|getting\s+out\s+(?:of|from))\s+(?:the\s+)?(?:orb|sphere))?(?:\s+(?:when|while)\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?[!?.]*$/i.test(
+    text
+  ) || /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?off[!?.]*$/i.test(text)) {
+    return {
+      intent: "orb_speech_effect_off",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "off" },
+      summary_template: "{result}"
+    };
+  }
+  if (/^(?:jarvis\s+)?(?:please\s+)?(?:enable|turn\s+on|show|restore|activate)\s+(?:the\s+|those\s+)?(?:(?:orb|sphere|outer|extra|spiky|speaking)\s+)?(?:lines?|nets?|spikes?|crystal\s+core|wireframe\s+overlay)(?:\s+(?:around|on|over|from)\s+(?:the\s+)?(?:orb|sphere))?(?:\s+(?:when|while)\s+i(?:'m|\s+am)?\s+(?:talking|speaking))?[!?.]*$/i.test(
+    text
+  ) || /^(?:jarvis\s+)?(?:please\s+)?(?:set\s+)?orb\s+speech\s+effect\s+(?:to\s+)?(?:spikes?|net|lines?)[!?.]*$/i.test(text)) {
+    return {
+      intent: "orb_speech_effect_spikes",
+      tool_name: "update_jarvis_settings",
+      arguments: { orb_speech_effect: "spikes" },
+      summary_template: "{result}"
+    };
+  }
+  const delayMatch = text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?(?:set|change|make|adjust|configure)\s+(?:the\s+)?(?:message\s+send\s+(?:delay|speed|wait|time)|send\s+(?:delay|speed|wait|time)|silence\s+(?:wait|delay|duration|timeout)|pause\s+(?:wait|delay|before\s+sending))\s+(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)?[!?.]*$/i
+  ) || text.match(
+    /^(?:jarvis\s+)?(?:please\s+)?wait\s+(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\s+(?:before\s+sending(?:\s+(?:the|my)\s+message)?|after\s+i\s+stop\s+talking)[!?.]*$/i
+  );
+  if (delayMatch) {
+    const rawSec = Number(delayMatch[1]);
+    if (Number.isFinite(rawSec)) {
+      const clampedSec = Math.max(0, Math.min(5, Math.round(rawSec * 2) / 2));
+      return {
+        intent: "set_message_send_delay",
+        tool_name: "update_jarvis_settings",
+        arguments: { message_send_delay_seconds: clampedSec },
+        summary_template: "{result}"
+      };
+    }
   }
   if (/^(?:jarvis\s+)?(?:please\s+)?(?:switch\s+to|enable|activate)\s+(?:full[\s-]*body(?:\s+motion)?(?:\s+tracking)?|pose\s+tracking)$/i.test(
     text
@@ -76042,6 +79220,8 @@ var DEFAULT_CONFIG = {
     enabled: true,
     always_on_mic: true,
     mic_muted: false,
+    user_voice_waves_enabled: true,
+    orb_speech_effect: "waves",
     input_device_id: "",
     noise_suppression: true,
     echo_cancellation: true,
@@ -76055,7 +79235,7 @@ var DEFAULT_CONFIG = {
     wake_words: ["hey_jarvis", "wake_up_jarvis"],
     wake_word_threshold: 0.55,
     vad_threshold: 0.5,
-    silence_duration_ms: 900,
+    silence_duration_ms: 2e3,
     whisper_model: "base.en",
     piper_voice_model: "jarvis_british_male",
     tts_speed: 1,
@@ -76575,6 +79755,13 @@ var JarvisStorage = class {
           }
           merged.voice.pipeline_v3_migrated = true;
           merged.voice.pipeline_v4_migrated = true;
+          changed = true;
+        }
+        if (!rawVoice.send_delay_v5_migrated) {
+          if ((merged.voice.silence_duration_ms ?? 900) <= 1e3) {
+            merged.voice.silence_duration_ms = 2e3;
+          }
+          merged.voice.send_delay_v5_migrated = true;
           changed = true;
         }
         if (!rawUi.confirm_policy_v2_migrated) {
@@ -77690,7 +80877,32 @@ function evaluateSentinelAlerts(telemetry, storage) {
 // server/models3d.ts
 var execFileAsync2 = promisify3(execFile2);
 var MODELS_3D_DIR = path4.join(DATA_DIR, "models3d");
-var MODEL_3D_EXTS = /* @__PURE__ */ new Set([".blend", ".glb", ".gltf", ".obj", ".stl", ".fbx", ".ply"]);
+var MODEL_3D_EXTS = /* @__PURE__ */ new Set([
+  ".blend",
+  ".glb",
+  ".gltf",
+  ".obj",
+  ".stl",
+  ".ply",
+  ".fbx",
+  ".dae",
+  ".3mf",
+  ".amf",
+  ".3ds",
+  ".lwo",
+  ".pcd",
+  ".kmz",
+  ".md2",
+  ".off",
+  ".gcode",
+  ".pdb",
+  ".svg",
+  ".bvh",
+  ".splat",
+  ".ksplat",
+  ".spz"
+]);
+var MAX_UPLOAD_3D_BYTES = 50 * 1024 * 1024;
 var HOME_ROOT = os3.homedir();
 fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
 function resolveSafeConnectedFolder(inputPath) {
@@ -77785,11 +80997,8 @@ function scanConnectedFolder(folderPath) {
           const is3d = MODEL_3D_EXTS.has(ext);
           const relPath = path4.relative(root, full);
           let blendInfo;
-          if (ext === ".blend") {
-            const fd = fs5.openSync(full, "r");
-            const buf = Buffer.alloc(Math.min(st.size, 65536));
-            fs5.readSync(fd, buf, 0, buf.length, 0);
-            fs5.closeSync(fd);
+          if (ext === ".blend" && st.size <= 16 * 1024 * 1024) {
+            const buf = fs5.readFileSync(full);
             blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buf));
           }
           files.push({
@@ -78074,11 +81283,114 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(outBlend)})
     rendered_blend_path: renderedPath
   };
 }
+async function convertBlendToGlbIfAvailable(blendPath) {
+  if (!fs5.existsSync(blendPath) || !fs5.statSync(blendPath).isFile()) {
+    return { converted: false, blender_cli_available: false, reason: "Source .blend file not found." };
+  }
+  let blenderBin = "";
+  try {
+    const { stdout } = await execFileAsync2("which", ["blender"], { timeout: 600 });
+    blenderBin = stdout.trim();
+  } catch {
+    blenderBin = "";
+  }
+  if (!blenderBin) {
+    return {
+      converted: false,
+      blender_cli_available: false,
+      reason: "Decoded natively via built-in SDNA Blender mesh engine (no Blender CLI required)."
+    };
+  }
+  fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  const baseName = path4.basename(blendPath, path4.extname(blendPath)).replace(/[^a-zA-Z0-9_-]/g, "_") || "blend_export";
+  const glbName = `${baseName}_converted.glb`;
+  const outGlb = path4.join(MODELS_3D_DIR, glbName);
+  const pyExpr = `import bpy; bpy.ops.export_scene.gltf(filepath=${JSON.stringify(outGlb)}, export_format='GLB')`;
+  try {
+    await execFileAsync2(blenderBin, ["--background", blendPath, "--python-expr", pyExpr], { timeout: 45e3 });
+    if (fs5.existsSync(outGlb) && fs5.statSync(outGlb).size > 0) {
+      const glbRel = `.jarvis-data/models3d/${glbName}`;
+      return {
+        converted: true,
+        blender_cli_available: true,
+        glb_name: glbName,
+        glb_rel: glbRel,
+        glb_url: `/api/models3d/file?rel=${encodeURIComponent(glbRel)}`
+      };
+    }
+    return {
+      converted: false,
+      blender_cli_available: true,
+      reason: "Blender ran but did not produce a GLB output file."
+    };
+  } catch (err2) {
+    return {
+      converted: false,
+      blender_cli_available: true,
+      reason: `Blender conversion error: ${err2 instanceof Error ? err2.message : String(err2)}`
+    };
+  }
+}
+async function saveUploaded3DAsset(filename, buffer) {
+  fs5.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  const rawBase = path4.basename(String(filename || "model.glb").trim());
+  const ext = path4.extname(rawBase).toLowerCase();
+  if (!MODEL_3D_EXTS.has(ext)) {
+    throw new Error(`Unsupported 3D format: ${ext || "unknown"}`);
+  }
+  if (buffer.length <= 0) {
+    throw new Error("Uploaded 3D file is empty.");
+  }
+  if (buffer.length > MAX_UPLOAD_3D_BYTES) {
+    throw new Error(`File exceeds max upload limit of ${Math.round(MAX_UPLOAD_3D_BYTES / (1024 * 1024))} MB.`);
+  }
+  const stem = path4.basename(rawBase, ext).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "model";
+  const safeName = `${stem}${ext}`;
+  const destPath = path4.join(MODELS_3D_DIR, safeName);
+  fs5.writeFileSync(destPath, buffer);
+  const rel = `.jarvis-data/models3d/${safeName}`;
+  const url = `/api/models3d/file?rel=${encodeURIComponent(rel)}`;
+  let blendInfo;
+  let convertedFromBlend = false;
+  let blenderCliAvailable = false;
+  let conversionNote;
+  if (ext === ".blend") {
+    blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buffer));
+    const conv = await convertBlendToGlbIfAvailable(destPath);
+    blenderCliAvailable = conv.blender_cli_available;
+    if (conv.converted && conv.glb_url && conv.glb_rel && conv.glb_name) {
+      convertedFromBlend = true;
+      return {
+        name: safeName,
+        ext,
+        rel: conv.glb_rel,
+        url: conv.glb_url,
+        size_bytes: buffer.length,
+        blend_info: blendInfo,
+        converted_from_blend: true,
+        blender_cli_available: true,
+        conversion_note: `Converted ${safeName} \u2192 ${conv.glb_name} via Blender CLI.`
+      };
+    }
+    conversionNote = conv.reason;
+  }
+  return {
+    name: safeName,
+    ext,
+    rel,
+    url,
+    size_bytes: buffer.length,
+    blend_info: blendInfo,
+    converted_from_blend: convertedFromBlend,
+    blender_cli_available: blenderCliAvailable,
+    conversion_note: conversionNote
+  };
+}
 
 // server/tools.ts
 import { execFile as execFile4, execFileSync as execFileSync3, spawn } from "node:child_process";
-import fs8 from "node:fs";
-import path7 from "node:path";
+import fs9 from "node:fs";
+import path8 from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/lib/themes.ts
@@ -78572,15 +81884,1085 @@ function resolveHudThemeQuery(query) {
   return bestScore > 0 ? best : null;
 }
 
-// server/packager.ts
-import { execFileSync } from "node:child_process";
+// server/offlineMap.ts
+var import_jpeg_js = __toESM(require_jpeg_js(), 1);
+var import_topojson_client = __toESM(require_topojson_client(), 1);
 import crypto4 from "node:crypto";
 import fs6 from "node:fs";
 import path5 from "node:path";
+import zlib2 from "node:zlib";
+import { createRequire } from "node:module";
+var APP_ROOT = path5.resolve(String(process.env.JARVIS_APP_ROOT || "").trim() || process.cwd());
+var MAP_CACHE_ROOT = path5.join(DATA_DIR, "map-cache");
+var BUNDLED_MAP_CACHE_ROOT = path5.join(APP_ROOT, "bundled-map-cache");
+var LEGACY_WORKSPACE_MAP_CACHE = path5.resolve(process.cwd(), ".jarvis-data", "map-cache");
+var GEOCODE_CACHE_PATH = path5.join(MAP_CACHE_ROOT, "geocode-cache.json");
+var TILE_SIZE = 256;
+var offlineMapRequire = createRequire(import.meta.url);
+function loadCountries50m() {
+  const candidates = [
+    path5.join(APP_ROOT, "server", "data", "countries-50m.json"),
+    path5.join(process.cwd(), "server", "data", "countries-50m.json"),
+    path5.resolve(import.meta.dirname, "data", "countries-50m.json")
+  ];
+  for (const fp of candidates) {
+    if (fs6.existsSync(fp)) {
+      return JSON.parse(fs6.readFileSync(fp, "utf8"));
+    }
+  }
+  return offlineMapRequire("world-atlas/countries-50m.json");
+}
+var countries50m = loadCountries50m();
+function getReadTileRoots() {
+  const seen = /* @__PURE__ */ new Set();
+  const roots = [];
+  for (const r2 of [MAP_CACHE_ROOT, BUNDLED_MAP_CACHE_ROOT, LEGACY_WORKSPACE_MAP_CACHE]) {
+    const res = path5.resolve(r2);
+    if (!seen.has(res)) {
+      seen.add(res);
+      roots.push(res);
+    }
+  }
+  return roots;
+}
+var VALID_STYLES = /* @__PURE__ */ new Set([
+  "satellite",
+  "labels",
+  "roads",
+  "tactical",
+  "street",
+  "terrain"
+]);
+var KNOWN_ERROR_TILE_MD5 = /* @__PURE__ */ new Set([
+  // CartoDB "API KEY REQUIRED carto.com/basemaps/apikey" watermarked PNG
+  "15cb93f3963a637a2e7b76ce967835fc"
+]);
+function sanitizeMapStyle(raw) {
+  const s2 = String(raw || "").trim().toLowerCase();
+  return VALID_STYLES.has(s2) ? s2 : "satellite";
+}
+function detectTileMimeType(buf) {
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    return "image/jpeg";
+  }
+  if (buf.length >= 4 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70) {
+    return "image/webp";
+  }
+  return "image/png";
+}
+function isSynthesizedTileBuffer(buf) {
+  return buf.includes(Buffer.from("jarvis-synth"));
+}
+function isValidUpstreamTileBuffer(buf) {
+  if (!buf || buf.length < 100) return false;
+  const isPng = buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+  const isJpg = buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+  const isWebp = buf.length >= 12 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70 && buf[8] === 87 && buf[9] === 69 && buf[10] === 66 && buf[11] === 80;
+  if (!isPng && !isJpg && !isWebp) return false;
+  if (buf.includes(Buffer.from("API KEY REQUIRED")) || buf.includes(Buffer.from("carto.com/basemaps"))) {
+    return false;
+  }
+  const md5 = crypto4.createHash("md5").update(buf).digest("hex");
+  if (KNOWN_ERROR_TILE_MD5.has(md5)) {
+    return false;
+  }
+  return true;
+}
+var CRC_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    }
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+function crc32(buf) {
+  let c = 4294967295;
+  for (let i2 = 0; i2 < buf.length; i2++) {
+    c = CRC_TABLE[(c ^ buf[i2]) & 255] ^ c >>> 8;
+  }
+  return (c ^ 4294967295) >>> 0;
+}
+function makePngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcBuf = Buffer.alloc(4);
+  const combined = Buffer.concat([typeBuf, data]);
+  crcBuf.writeUInt32BE(crc32(combined), 0);
+  return Buffer.concat([len, combined, crcBuf]);
+}
+function encodeRgbaToPng(rgba, width, height, marker = "jarvis-synth") {
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1);
+    raw[rowStart] = 0;
+    Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(raw, rowStart + 1);
+  }
+  const compressed = zlib2.deflateSync(raw, { level: 6 });
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const textData = Buffer.from(`Software\0${marker}`, "ascii");
+  return Buffer.concat([
+    signature,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("tEXt", textData),
+    makePngChunk("IDAT", compressed),
+    makePngChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+function latLonToTileXY(lat, lon, zoom) {
+  const z = Math.max(0, Math.min(18, Math.floor(zoom)));
+  const n = 1 << z;
+  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const latRad = clampedLat * Math.PI / 180;
+  const x2 = Math.max(0, Math.min(n - 1, Math.floor((lon + 180) / 360 * n)));
+  const y = Math.max(
+    0,
+    Math.min(n - 1, Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n))
+  );
+  return { x: x2, y };
+}
+function tileXToLon(x2, n) {
+  return x2 / n * 360 - 180;
+}
+function tileYToLat(y, n) {
+  const r2 = Math.PI - 2 * Math.PI * y / n;
+  return 180 / Math.PI * Math.atan(Math.sinh(r2));
+}
+function latToMercatorYFrac(lat, z) {
+  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const rad = clamped * Math.PI / 180;
+  const n = 1 << z;
+  return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
+}
+function lonToMercatorXFrac(lon, z) {
+  return (lon + 180) / 360 * (1 << z);
+}
+var cachedVectorIndex = null;
+function unwrapLonRing(raw) {
+  if (!raw || raw.length < 3) return null;
+  const coords = [];
+  let prevLon = raw[0][0];
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let sumAbsLat = 0;
+  for (let i2 = 0; i2 < raw.length; i2++) {
+    let lon = raw[i2][0];
+    const lat = raw[i2][1];
+    if (i2 > 0) {
+      while (lon - prevLon > 180) lon -= 360;
+      while (lon - prevLon < -180) lon += 360;
+    }
+    prevLon = lon;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    sumAbsLat += Math.abs(lat);
+    coords.push([lon, lat]);
+  }
+  if (Math.abs(coords[coords.length - 1][0] - coords[0][0]) > 180 && sumAbsLat / coords.length > 89.2) {
+    return null;
+  }
+  return { coords, minLon, maxLon, minLat, maxLat };
+}
+function pointInRing(lon, lat, ring) {
+  if (lat < ring.minLat || lat > ring.maxLat) return false;
+  const testLons = ring.maxLon > 180 ? [lon, lon + 360] : ring.minLon < -180 ? [lon, lon - 360] : [lon];
+  for (const tl of testLons) {
+    if (tl < ring.minLon || tl > ring.maxLon) continue;
+    let inside = false;
+    const pts = ring.coords;
+    for (let i2 = 0, j = pts.length - 1; i2 < pts.length; j = i2++) {
+      const xi = pts[i2][0];
+      const yi = pts[i2][1];
+      const xj = pts[j][0];
+      const yj = pts[j][1];
+      const intersect = yi > lat !== yj > lat && tl < (xj - xi) * (lat - yi) / (yj - yi || 1e-12) + xi;
+      if (intersect) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+function getVectorIndex() {
+  if (cachedVectorIndex) return cachedVectorIndex;
+  const landGeo = (0, import_topojson_client.feature)(countries50m, countries50m.objects.land);
+  const countryBorders = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.countries, (a, b) => a !== b);
+  const coastlines = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.land);
+  const polygons = [];
+  const pushPoly = (ringsRaw) => {
+    const outer = unwrapLonRing(ringsRaw[0]);
+    if (!outer) return;
+    const holes = [];
+    for (let i2 = 1; i2 < ringsRaw.length; i2++) {
+      const hr = unwrapLonRing(ringsRaw[i2]);
+      if (hr) holes.push(hr);
+    }
+    polygons.push({
+      outer,
+      holes,
+      minLon: outer.minLon,
+      maxLon: outer.maxLon,
+      minLat: outer.minLat,
+      maxLat: outer.maxLat
+    });
+  };
+  if (landGeo.type === "FeatureCollection") {
+    for (const f3 of landGeo.features) {
+      const g = f3.geometry;
+      if (!g) continue;
+      if (g.type === "Polygon") {
+        pushPoly(g.coordinates);
+      } else if (g.type === "MultiPolygon") {
+        for (const poly of g.coordinates) pushPoly(poly);
+      }
+    }
+  }
+  const extractSegments = (lines) => {
+    const segs = [];
+    for (const line of lines) {
+      for (let i2 = 1; i2 < line.length; i2++) {
+        const [lon0, lat0] = line[i2 - 1];
+        const [lon1, lat1] = line[i2];
+        if (Math.abs(lon1 - lon0) > 180) continue;
+        segs.push([lon0, lat0, lon1, lat1]);
+      }
+    }
+    return segs;
+  };
+  cachedVectorIndex = {
+    polygons,
+    coastSegments: extractSegments(coastlines.coordinates),
+    borderSegments: extractSegments(countryBorders.coordinates)
+  };
+  return cachedVectorIndex;
+}
+function hash2(x2, y) {
+  const n = Math.sin(x2 * 127.1 + y * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+function fbm2(x2, y, octaves = 3) {
+  let value = 0;
+  let amp = 0.5;
+  let freq = 1;
+  for (let i2 = 0; i2 < octaves; i2++) {
+    const xi = Math.floor(x2 * freq);
+    const yi = Math.floor(y * freq);
+    const xf = x2 * freq - xi;
+    const yf = y * freq - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const a = hash2(xi, yi);
+    const b = hash2(xi + 1, yi);
+    const c = hash2(xi, yi + 1);
+    const d = hash2(xi + 1, yi + 1);
+    value += (a + (b - a) * u + (c + (d - c) * u - (a + (b - a) * u)) * v) * amp;
+    freq *= 2.02;
+    amp *= 0.5;
+  }
+  return value;
+}
+function drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, alpha) {
+  let ix0 = Math.round(x0);
+  let iy0 = Math.round(y0);
+  const ix1 = Math.round(x1);
+  const iy1 = Math.round(y1);
+  const dx = Math.abs(ix1 - ix0);
+  const dy = Math.abs(iy1 - iy0);
+  const sx = ix0 < ix1 ? 1 : -1;
+  const sy = iy0 < iy1 ? 1 : -1;
+  let err2 = dx - dy;
+  for (let steps = 0; steps < 600; steps++) {
+    if (ix0 >= 0 && ix0 < TILE_SIZE && iy0 >= 0 && iy0 < TILE_SIZE) {
+      const idx = (iy0 * TILE_SIZE + ix0) * 4;
+      rgba[idx] = Math.round(rgba[idx] * (1 - alpha) + r2 * alpha);
+      rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - alpha) + g * alpha);
+      rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - alpha) + b * alpha);
+      rgba[idx + 3] = Math.max(rgba[idx + 3], Math.round(Math.min(1, alpha) * 255));
+    }
+    if (ix0 === ix1 && iy0 === iy1) break;
+    const e2 = 2 * err2;
+    if (e2 > -dy) {
+      err2 -= dy;
+      ix0 += sx;
+    }
+    if (e2 < dx) {
+      err2 += dx;
+      iy0 += sy;
+    }
+  }
+}
+function synthesizeOfflineMapTilePng(style, z, x2, y) {
+  const safeZ = Math.max(0, Math.min(18, Math.floor(z)));
+  const n = 1 << safeZ;
+  const normX = (Math.floor(x2) % n + n) % n;
+  const clampY = Math.max(0, Math.min(n - 1, Math.floor(y)));
+  const lonMin = tileXToLon(normX, n);
+  const lonMax = tileXToLon(normX + 1, n);
+  const latMax = tileYToLat(clampY, n);
+  const latMin = tileYToLat(clampY + 1, n);
+  const vec = getVectorIndex();
+  if (style === "labels" || style === "roads") {
+    const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+    const toPxOverlay = (lon, lat) => [
+      (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
+      (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
+    ];
+    const padO = Math.max(1.5, (lonMax - lonMin) * 0.15);
+    const drawOverlaySegs = (segs, r2, g, b, a) => {
+      for (const [lo0, la0, lo1, la1] of segs) {
+        if (Math.max(lo0, lo1) < lonMin - padO || Math.min(lo0, lo1) > lonMax + padO) continue;
+        if (Math.max(la0, la1) < latMin - padO || Math.min(la0, la1) > latMax + padO) continue;
+        const [x0, y0] = toPxOverlay(lo0, la0);
+        const [x1, y1] = toPxOverlay(lo1, la1);
+        drawTileLine(overlay, x0, y0, x1, y1, r2, g, b, a);
+      }
+    };
+    if (style === "labels") {
+      drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
+      drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
+    } else if (safeZ >= 10) {
+      drawOverlaySegs(vec.coastSegments, 224, 242, 254, 0.25);
+    }
+    return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
+  }
+  const tilePolys = vec.polygons.filter((p) => {
+    if (p.maxLat < latMin || p.minLat > latMax) return false;
+    if (p.maxLon >= lonMin && p.minLon <= lonMax) return true;
+    if (p.maxLon > 180 && p.maxLon - 360 >= lonMin && p.minLon - 360 <= lonMax) return true;
+    if (p.minLon < -180 && p.maxLon + 360 >= lonMin && p.minLon + 360 <= lonMax) return true;
+    return false;
+  });
+  const GRID = 64;
+  const STEP = TILE_SIZE / GRID;
+  const landGrid = new Float32Array((GRID + 1) * (GRID + 1));
+  for (let gy = 0; gy <= GRID; gy++) {
+    const py = gy * STEP;
+    const ty = clampY + py / TILE_SIZE;
+    const lat = tileYToLat(ty, n);
+    for (let gx = 0; gx <= GRID; gx++) {
+      const px = gx * STEP;
+      const lon = tileXToLon(normX + px / TILE_SIZE, n);
+      let isLand = false;
+      for (const poly of tilePolys) {
+        if (pointInRing(lon, lat, poly.outer)) {
+          let inHole = false;
+          for (const hole of poly.holes) {
+            if (pointInRing(lon, lat, hole)) {
+              inHole = true;
+              break;
+            }
+          }
+          if (!inHole) {
+            isLand = true;
+            break;
+          }
+        }
+      }
+      landGrid[gy * (GRID + 1) + gx] = isLand ? 1 : 0;
+    }
+  }
+  const rgba = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
+  const fineFreqScale = Math.min(26, 0.25 * Math.pow(1.42, safeZ));
+  for (let py = 0; py < TILE_SIZE; py++) {
+    const ty = clampY + py / TILE_SIZE;
+    const lat = tileYToLat(ty, n);
+    const absLat = Math.abs(lat);
+    const gyF = py / STEP;
+    const gy0 = Math.min(GRID - 1, Math.floor(gyF));
+    const fy = gyF - gy0;
+    for (let px = 0; px < TILE_SIZE; px++) {
+      const lon = tileXToLon(normX + px / TILE_SIZE, n);
+      const gxF = px / STEP;
+      const gx0 = Math.min(GRID - 1, Math.floor(gxF));
+      const fx = gxF - gx0;
+      const l00 = landGrid[gy0 * (GRID + 1) + gx0];
+      const l10 = landGrid[gy0 * (GRID + 1) + gx0 + 1];
+      const l01 = landGrid[(gy0 + 1) * (GRID + 1) + gx0];
+      const l11 = landGrid[(gy0 + 1) * (GRID + 1) + gx0 + 1];
+      const landMix = (l00 * (1 - fx) + l10 * fx) * (1 - fy) + (l01 * (1 - fx) + l11 * fx) * fy;
+      const isLand = landMix >= 0.45;
+      const shelf = 1 - Math.abs(landMix - 0.5) * 1.4;
+      const nMacro = fbm2((lon + 180) * 0.055, (lat + 90) * 0.055, 3);
+      const nFine = fbm2((lon + 180) * fineFreqScale * 0.45, (lat + 90) * fineFreqScale * 0.45, 2);
+      const nMicro = safeZ >= 6 ? fbm2((lon + 180) * fineFreqScale * 2.2, (lat + 90) * fineFreqScale * 2.2, 2) : 0.5;
+      let r2 = 0;
+      let g = 0;
+      let b = 0;
+      if (style === "tactical") {
+        if (!isLand) {
+          r2 = 6 + shelf * 5;
+          g = 8 + shelf * 7;
+          b = 11 + shelf * 9;
+        } else {
+          const ridge = Math.max(0, nFine - 0.45) * 28;
+          r2 = 22 + nMacro * 12 + ridge * 0.6;
+          g = 25 + nMacro * 14 + ridge * 0.7;
+          b = 30 + nMacro * 16 + ridge * 0.8;
+        }
+      } else if (style === "street") {
+        if (!isLand) {
+          r2 = 22 + nFine * 8;
+          g = 46 + nFine * 12;
+          b = 76 + nFine * 14;
+        } else {
+          r2 = 212 + (nFine - 0.5) * 16;
+          g = 215 + (nFine - 0.5) * 14;
+          b = 204 + (nFine - 0.5) * 14;
+        }
+      } else if (style === "terrain") {
+        if (!isLand) {
+          r2 = 16 + shelf * 14;
+          g = 48 + shelf * 28;
+          b = 84 + shelf * 32;
+        } else {
+          const elev = nMacro * 0.55 + nFine * 0.35 + (nMicro - 0.5) * 0.2;
+          r2 = 78 + elev * 95;
+          g = 118 + elev * 52;
+          b = 72 + elev * 55;
+          if (elev > 0.68) {
+            r2 += 48;
+            g += 46;
+            b += 46;
+          }
+        }
+      } else {
+        if (!isLand) {
+          const shallow = Math.pow(Math.max(0, 1 - Math.abs(landMix) * 0.8) * shelf, 1.15);
+          const bathy = (nMacro - 0.5) * 14 + (nFine - 0.5) * 8 + (nMicro - 0.5) * 5;
+          r2 = 9 + shallow * 22 + bathy * 0.25;
+          g = 30 + shallow * 52 + bathy * 0.45;
+          b = 64 + shallow * 56 + bathy * 0.68;
+          if (absLat > 77 + nMacro * 5) {
+            const ice = Math.min(1, (absLat - 77) / 6);
+            r2 = r2 * (1 - ice) + 218 * ice;
+            g = g * (1 - ice) + 228 * ice;
+            b = b * (1 - ice) + 238 * ice;
+          }
+        } else {
+          const subtropical = Math.exp(-Math.pow((absLat - 23) / 11, 2));
+          const polar = Math.max(0, Math.min(1, (absLat - 65 + (nMacro - 0.5) * 8) / 10));
+          const arid = Math.max(0, Math.min(1, subtropical * (0.4 + nMacro * 0.8)));
+          const ridge = Math.max(0, (nFine * 0.62 + nMacro * 0.38 - 0.5) * 2.15);
+          const micro = (nMicro - 0.5) * 22;
+          r2 = 40 + nFine * 28 + ridge * 34 + micro * 0.8;
+          g = 80 + nMacro * 24 + nFine * 20 + ridge * 18 + micro;
+          b = 44 + nFine * 14 + ridge * 18 + micro * 0.7;
+          const tropic = Math.exp(-Math.pow(lat / 14, 2)) * (1 - arid);
+          r2 = r2 * (1 - tropic) + (26 + nFine * 18 + micro * 0.5) * tropic;
+          g = g * (1 - tropic) + (74 + nMacro * 24 + micro * 0.8) * tropic;
+          b = b * (1 - tropic) + (32 + nFine * 12 + micro * 0.4) * tropic;
+          r2 = r2 * (1 - arid) + (166 + nFine * 26 + micro * 0.7) * arid;
+          g = g * (1 - arid) + (140 + nFine * 18 + micro * 0.6) * arid;
+          b = b * (1 - arid) + (96 + nFine * 14 + micro * 0.5) * arid;
+          if (ridge > 0.3) {
+            const alpine = Math.min(1, (ridge - 0.3) * 1.4);
+            r2 = r2 * (1 - alpine) + (180 + nFine * 30) * alpine;
+            g = g * (1 - alpine) + (178 + nFine * 30) * alpine;
+            b = b * (1 - alpine) + (178 + nFine * 30) * alpine;
+          }
+          if (polar > 0) {
+            r2 = r2 * (1 - polar) + (224 + nFine * 16) * polar;
+            g = g * (1 - polar) + (232 + nFine * 14) * polar;
+            b = b * (1 - polar) + (240 + nFine * 12) * polar;
+          }
+        }
+      }
+      const idx = (py * TILE_SIZE + px) * 4;
+      rgba[idx] = Math.max(0, Math.min(255, Math.round(r2)));
+      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      rgba[idx + 3] = 255;
+    }
+  }
+  const toPx = (lon, lat) => [
+    (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
+    (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
+  ];
+  const pad = Math.max(1.5, (lonMax - lonMin) * 0.15);
+  const drawSegList = (segs, r2, g, b, a) => {
+    for (const [lo0, la0, lo1, la1] of segs) {
+      if (Math.max(lo0, lo1) < lonMin - pad || Math.min(lo0, lo1) > lonMax + pad) continue;
+      if (Math.max(la0, la1) < latMin - pad || Math.min(la0, la1) > latMax + pad) continue;
+      const [x0, y0] = toPx(lo0, la0);
+      const [x1, y1] = toPx(lo1, la1);
+      drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, a);
+    }
+  };
+  if (style === "tactical") {
+    drawSegList(vec.borderSegments, 148, 163, 184, 0.35);
+    drawSegList(vec.coastSegments, 226, 232, 240, 0.55);
+  } else if (style === "street") {
+    drawSegList(vec.borderSegments, 120, 120, 130, 0.55);
+    drawSegList(vec.coastSegments, 71, 85, 105, 0.72);
+  } else {
+    drawSegList(vec.borderSegments, 255, 255, 255, 0.32);
+    drawSegList(vec.coastSegments, 210, 238, 255, 0.42);
+  }
+  if (safeZ >= 10 && (style === "street" || style === "tactical")) {
+    const gridPx = style === "street" ? 32 : 64;
+    const col = style === "street" ? [255, 246, 214, 0.45] : [180, 215, 235, 0.12];
+    for (let g = gridPx; g < TILE_SIZE; g += gridPx) {
+      drawTileLine(rgba, g, 0, g, TILE_SIZE - 1, col[0], col[1], col[2], col[3]);
+      drawTileLine(rgba, 0, g, TILE_SIZE - 1, g, col[0], col[1], col[2], col[3]);
+    }
+  }
+  return encodeRgbaToPng(rgba, TILE_SIZE, TILE_SIZE, "jarvis-synth");
+}
+function getUpstreamTileUrl(style, z, x2, y) {
+  switch (style) {
+    case "labels":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x2}`;
+    case "roads":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x2}`;
+    case "tactical":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x2}`;
+    case "street":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x2}`;
+    case "terrain":
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x2}`;
+    case "satellite":
+    default:
+      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x2}`;
+  }
+}
+async function getOrRenderMapTile(opts) {
+  const style = sanitizeMapStyle(opts.style);
+  const z = Math.max(0, Math.min(18, Math.floor(opts.z)));
+  const n = 1 << z;
+  const x2 = (Math.floor(opts.x) % n + n) % n;
+  const y = Math.max(0, Math.min(n - 1, Math.floor(opts.y)));
+  const relTilePath = path5.join(style, String(z), String(x2), `${y}.png`);
+  const writableTilePath = path5.join(MAP_CACHE_ROOT, relTilePath);
+  let existingDiskBuf = null;
+  for (const rootDir of getReadTileRoots()) {
+    const candidatePath = path5.join(rootDir, relTilePath);
+    if (!fs6.existsSync(candidatePath)) continue;
+    try {
+      const buf = fs6.readFileSync(candidatePath);
+      const isSynth = isSynthesizedTileBuffer(buf);
+      if (!isSynth && !isValidUpstreamTileBuffer(buf)) {
+        if (rootDir === MAP_CACHE_ROOT || rootDir === LEGACY_WORKSPACE_MAP_CACHE) {
+          try {
+            fs6.unlinkSync(candidatePath);
+          } catch {
+          }
+        }
+      } else if (buf.length > 64) {
+        if (!opts.upgradeSynthesizedOnline || !isSynth) {
+          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
+        }
+        if (!existingDiskBuf) existingDiskBuf = buf;
+      }
+    } catch {
+    }
+  }
+  if (opts.allowOnlineFetch) {
+    try {
+      const url = getUpstreamTileUrl(style, z, x2, y);
+      const resp = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JARVIS-MARK-LVI/1.0",
+          Accept: "image/png,image/jpeg,image/webp,*/*"
+        },
+        signal: AbortSignal.timeout(5e3)
+      });
+      if (resp.ok) {
+        const arr = await resp.arrayBuffer();
+        const buf = Buffer.from(arr);
+        if (isValidUpstreamTileBuffer(buf)) {
+          try {
+            fs6.mkdirSync(path5.dirname(writableTilePath), { recursive: true });
+            fs6.writeFileSync(writableTilePath, buf);
+          } catch {
+          }
+          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
+        }
+      }
+    } catch {
+    }
+  }
+  if (existingDiskBuf) {
+    return { buffer: existingDiskBuf, mimeType: detectTileMimeType(existingDiskBuf), source: "disk_cache" };
+  }
+  const synth = synthesizeOfflineMapTilePng(style, z, x2, y);
+  try {
+    fs6.mkdirSync(path5.dirname(writableTilePath), { recursive: true });
+    fs6.writeFileSync(writableTilePath, synth);
+  } catch {
+  }
+  return { buffer: synth, mimeType: "image/png", source: "offline_synth" };
+}
+async function precacheSatelliteArea(opts) {
+  const style = sanitizeMapStyle(opts.style || "satellite");
+  const minZoom = Math.max(0, Math.min(16, opts.minZoom ?? 3));
+  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 12));
+  const radius = Math.max(0, Math.min(4, opts.radiusTiles ?? 2));
+  const includeLabels = opts.includeLabels ?? style !== "street";
+  const coords = [];
+  const seen = /* @__PURE__ */ new Set();
+  const addCoord = (z, x2, y) => {
+    const n = 1 << z;
+    const nx = (x2 % n + n) % n;
+    if (y < 0 || y >= n) return;
+    const key = `${z}/${nx}/${y}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      coords.push({ z, x: nx, y });
+    }
+  };
+  if (opts.includeGlobalBase) {
+    for (let z = 0; z <= 2; z++) {
+      const n = 1 << z;
+      for (let x2 = 0; x2 < n; x2++) {
+        for (let y = 0; y < n; y++) {
+          addCoord(z, x2, y);
+        }
+      }
+    }
+  }
+  for (let z = minZoom; z <= maxZoom; z++) {
+    const center = latLonToTileXY(opts.lat, opts.lon, z);
+    const r2 = z <= 4 ? Math.min(radius, 1) : radius;
+    for (let dx = -r2; dx <= r2; dx++) {
+      for (let dy = -r2; dy <= r2; dy++) {
+        addCoord(z, center.x + dx, center.y + dy);
+      }
+    }
+  }
+  const tasks = [];
+  for (const c of coords) {
+    tasks.push({ style, ...c });
+    if (includeLabels && style !== "labels" && style !== "roads") {
+      tasks.push({ style: "labels", ...c });
+      if (c.z >= 9) {
+        tasks.push({ style: "roads", ...c });
+      }
+    }
+  }
+  let upstreamCached = 0;
+  let diskHits = 0;
+  let offlineSynthesized = 0;
+  const CONCURRENCY = opts.allowOnlineFetch ? 8 : 2;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < tasks.length) {
+      const item = tasks[cursor++];
+      const res = await getOrRenderMapTile({
+        style: item.style,
+        z: item.z,
+        x: item.x,
+        y: item.y,
+        allowOnlineFetch: opts.allowOnlineFetch,
+        upgradeSynthesizedOnline: opts.allowOnlineFetch
+      });
+      if (res.source === "upstream_cached") upstreamCached += 1;
+      else if (res.source === "disk_cache") diskHits += 1;
+      else offlineSynthesized += 1;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, tasks.length)) }, () => worker()));
+  return {
+    totalTiles: tasks.length,
+    upstreamCached,
+    diskHits,
+    offlineSynthesized
+  };
+}
+var cachedStatsSnapshot = null;
+function getMapCacheStats(forceRefresh = false) {
+  if (!forceRefresh && cachedStatsSnapshot && Date.now() - cachedStatsSnapshot.ts < 15e3) {
+    return cachedStatsSnapshot.data;
+  }
+  const seenTiles = /* @__PURE__ */ new Set();
+  let cachedTiles = 0;
+  let bundledTiles = 0;
+  let satelliteTiles = 0;
+  let labelTiles = 0;
+  let totalBytes = 0;
+  let bundledBytes = 0;
+  const walk = (baseDir, dir, rootStyle, isBundled) => {
+    if (!fs6.existsSync(dir)) return;
+    for (const ent of fs6.readdirSync(dir, { withFileTypes: true })) {
+      const full = path5.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        const nextStyle = rootStyle || ent.name;
+        walk(baseDir, full, nextStyle, isBundled);
+      } else if (ent.isFile() && ent.name.endsWith(".png")) {
+        let sz = 0;
+        try {
+          sz = fs6.statSync(full).size;
+        } catch {
+          sz = 0;
+        }
+        if (isBundled) {
+          bundledTiles += 1;
+          bundledBytes += sz;
+        }
+        const rel = path5.relative(baseDir, full).replace(/\\/g, "/");
+        if (!seenTiles.has(rel)) {
+          seenTiles.add(rel);
+          cachedTiles += 1;
+          if (rootStyle === "satellite") satelliteTiles += 1;
+          else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
+          totalBytes += sz;
+        }
+      }
+    }
+  };
+  for (const rootDir of getReadTileRoots()) {
+    walk(rootDir, rootDir, "", path5.resolve(rootDir) === path5.resolve(BUNDLED_MAP_CACHE_ROOT));
+  }
+  const hasTileAnywhere = (rel) => getReadTileRoots().some((rootDir) => fs6.existsSync(path5.join(rootDir, rel)));
+  const globalBaseReady = hasTileAnywhere(path5.join("satellite", "2", "1", "1.png"));
+  const worldPackReady = hasTileAnywhere(path5.join("satellite", "5", "16", "12.png")) && hasTileAnywhere(path5.join("labels", "5", "16", "12.png"));
+  const data = {
+    cacheDir: MAP_CACHE_ROOT,
+    bundledCacheDir: BUNDLED_MAP_CACHE_ROOT,
+    cachedTiles,
+    bundledTiles,
+    satelliteTiles,
+    labelTiles,
+    totalBytes,
+    bundledBytes,
+    globalBaseReady,
+    worldPackReady
+  };
+  cachedStatsSnapshot = { ts: Date.now(), data };
+  return data;
+}
+function readGeocodeCache() {
+  try {
+    if (fs6.existsSync(GEOCODE_CACHE_PATH)) {
+      const raw = JSON.parse(fs6.readFileSync(GEOCODE_CACHE_PATH, "utf8"));
+      return {
+        searches: raw.searches && typeof raw.searches === "object" ? raw.searches : {},
+        reverses: raw.reverses && typeof raw.reverses === "object" ? raw.reverses : {}
+      };
+    }
+  } catch {
+  }
+  return { searches: {}, reverses: {} };
+}
+function writeGeocodeCache(cache) {
+  try {
+    fs6.mkdirSync(path5.dirname(GEOCODE_CACHE_PATH), { recursive: true });
+    fs6.writeFileSync(GEOCODE_CACHE_PATH, JSON.stringify(cache, null, 2));
+  } catch {
+  }
+}
+function getCachedGeocodeSearch(query) {
+  const key = query.trim().toLowerCase();
+  if (!key) return null;
+  const cache = readGeocodeCache();
+  return cache.searches[key] || null;
+}
+function saveCachedGeocodeSearch(query, results) {
+  const key = query.trim().toLowerCase();
+  if (!key || !results.length) return;
+  const cache = readGeocodeCache();
+  cache.searches[key] = results.slice(0, 8);
+  const keys = Object.keys(cache.searches);
+  if (keys.length > 200) {
+    delete cache.searches[keys[0]];
+  }
+  writeGeocodeCache(cache);
+}
+function getCachedGeocodeReverse(lat, lon) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const cache = readGeocodeCache();
+  return cache.reverses[key] || null;
+}
+function saveCachedGeocodeReverse(lat, lon, place) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const cache = readGeocodeCache();
+  cache.reverses[key] = place;
+  const keys = Object.keys(cache.reverses);
+  if (keys.length > 400) {
+    delete cache.reverses[keys[0]];
+  }
+  writeGeocodeCache(cache);
+}
+var FALLBACK_GAZETTEER = [
+  ["Casablanca", "Casablanca", 33.5731, -7.5898, "Morocco", "city", 3144909],
+  ["Rabat", "Rabat", 34.0209, -6.8416, "Morocco", "city", 1655753],
+  ["Chefchaouen", "Chefchaouen", 35.1688, -5.2636, "Morocco", "village", 42786],
+  ["Paris", "Paris", 48.8566, 2.3522, "France", "city", 2138551],
+  ["London", "London", 51.5072, -0.1276, "United Kingdom", "city", 8961989],
+  ["Tokyo", "Tokyo", 35.6762, 139.6503, "Japan", "city", 8336599],
+  ["New York", "New York", 40.7128, -74.006, "United States", "city", 8804190],
+  ["Dubai", "Dubai", 25.2048, 55.2708, "United Arab Emirates", "city", 2956587],
+  ["Cairo", "Cairo", 30.0444, 31.2357, "Egypt", "city", 9606916]
+];
+var cachedGazetteer = null;
+function getWorldGazetteer() {
+  if (cachedGazetteer) return cachedGazetteer;
+  const candidates = [
+    path5.join(APP_ROOT, "server", "data", "world-gazetteer.json"),
+    path5.join(process.cwd(), "server", "data", "world-gazetteer.json"),
+    path5.resolve(import.meta.dirname, "data", "world-gazetteer.json")
+  ];
+  let rawRows = FALLBACK_GAZETTEER;
+  for (const fp of candidates) {
+    if (fs6.existsSync(fp)) {
+      try {
+        const parsed = JSON.parse(fs6.readFileSync(fp, "utf8"));
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          rawRows = parsed;
+          break;
+        }
+      } catch {
+      }
+    }
+  }
+  cachedGazetteer = rawRows.map((row) => ({
+    name: row[0],
+    nameLower: row[0].toLowerCase(),
+    asciiLower: (row[1] || row[0]).toLowerCase(),
+    lat: row[2],
+    lon: row[3],
+    region: row[4],
+    regionLower: row[4].toLowerCase(),
+    tier: row[5] || "city",
+    pop: Number(row[6] || 0)
+  }));
+  return cachedGazetteer;
+}
+function searchOfflineGazetteer(query, limit = 8) {
+  const ql = query.trim().toLowerCase();
+  if (!ql) return [];
+  const items = getWorldGazetteer();
+  const scored = [];
+  for (const item of items) {
+    let score = 0;
+    if (item.nameLower === ql || item.asciiLower === ql) {
+      score = 1e9 + item.pop;
+    } else if (item.nameLower.startsWith(ql) || item.asciiLower.startsWith(ql)) {
+      score = 1e8 + item.pop;
+    } else if (item.nameLower.includes(ql) || item.asciiLower.includes(ql)) {
+      score = 1e7 + item.pop;
+    } else if (item.regionLower.includes(ql)) {
+      score = 1e5 + item.pop;
+    } else {
+      continue;
+    }
+    if (item.tier === "country") score += 5e7;
+    scored.push({ score, item });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map(({ item }, idx) => ({
+    id: `gaz-${idx}-${item.asciiLower.replace(/[^a-z0-9]+/g, "-")}`,
+    name: item.name,
+    displayName: item.tier === "country" ? item.name : `${item.name}, ${item.region}`,
+    lat: item.lat,
+    lon: item.lon,
+    region: item.region,
+    tier: item.tier
+  }));
+}
+function reverseOfflineGazetteer(lat, lon) {
+  const items = getWorldGazetteer();
+  let best = items[0];
+  let bestDist = Infinity;
+  for (const item of items) {
+    if (item.tier === "country") continue;
+    const d = Math.hypot(item.lat - lat, item.lon - lon);
+    if (d < bestDist) {
+      bestDist = d;
+      best = item;
+    }
+  }
+  const label = bestDist < 2.5 ? `Near ${best.name}` : `Coordinates ${lat.toFixed(2)}\xB0, ${lon.toFixed(2)}\xB0`;
+  return {
+    distDeg: bestDist,
+    place: {
+      id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+      name: label,
+      displayName: `${label} (${best.region})`,
+      lat,
+      lon,
+      region: bestDist < 8 ? best.region : "Earth Sector",
+      tier: bestDist < 2.5 ? best.tier : "city"
+    }
+  };
+}
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+function decodePngToRgba(buf) {
+  if (buf.length < 24 || buf[0] !== 137 || buf[1] !== 80 || buf[2] !== 78 || buf[3] !== 71) {
+    return null;
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 8;
+  let colorType = 6;
+  const idatParts = [];
+  let palette = null;
+  while (offset + 12 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > buf.length) break;
+    const chunkData = buf.subarray(dataStart, dataEnd);
+    if (type === "IHDR" && len >= 13) {
+      width = chunkData.readUInt32BE(0);
+      height = chunkData.readUInt32BE(4);
+      bitDepth = chunkData[8];
+      colorType = chunkData[9];
+    } else if (type === "PLTE") {
+      palette = chunkData;
+    } else if (type === "IDAT") {
+      idatParts.push(chunkData);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (!width || !height || width > 1024 || height > 1024 || bitDepth !== 8 || !idatParts.length) {
+    return null;
+  }
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : colorType === 0 || colorType === 3 ? 1 : 0;
+  if (!channels) return null;
+  const inflated = zlib2.inflateSync(Buffer.concat(idatParts));
+  const stride = width * channels;
+  const prevRow = new Uint8Array(stride);
+  const curRow = new Uint8Array(stride);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * (stride + 1);
+    if (rowOff + stride >= inflated.length) break;
+    const filter = inflated[rowOff];
+    for (let x2 = 0; x2 < stride; x2++) {
+      const raw = inflated[rowOff + 1 + x2];
+      const a = x2 >= channels ? curRow[x2 - channels] : 0;
+      const b = prevRow[x2];
+      const c = x2 >= channels ? prevRow[x2 - channels] : 0;
+      let val = raw;
+      if (filter === 1) val = raw + a & 255;
+      else if (filter === 2) val = raw + b & 255;
+      else if (filter === 3) val = raw + (a + b >> 1) & 255;
+      else if (filter === 4) val = raw + paethPredictor(a, b, c) & 255;
+      curRow[x2] = val;
+    }
+    for (let x2 = 0; x2 < width; x2++) {
+      const dst = (y * width + x2) * 4;
+      if (colorType === 6) {
+        const s2 = x2 * 4;
+        rgba[dst] = curRow[s2];
+        rgba[dst + 1] = curRow[s2 + 1];
+        rgba[dst + 2] = curRow[s2 + 2];
+        rgba[dst + 3] = curRow[s2 + 3];
+      } else if (colorType === 2) {
+        const s2 = x2 * 3;
+        rgba[dst] = curRow[s2];
+        rgba[dst + 1] = curRow[s2 + 1];
+        rgba[dst + 2] = curRow[s2 + 2];
+        rgba[dst + 3] = 255;
+      } else if (colorType === 4) {
+        const g = curRow[x2 * 2];
+        rgba[dst] = g;
+        rgba[dst + 1] = g;
+        rgba[dst + 2] = g;
+        rgba[dst + 3] = curRow[x2 * 2 + 1];
+      } else if (colorType === 3 && palette) {
+        const pi = curRow[x2] * 3;
+        rgba[dst] = palette[pi] ?? 0;
+        rgba[dst + 1] = palette[pi + 1] ?? 0;
+        rgba[dst + 2] = palette[pi + 2] ?? 0;
+        rgba[dst + 3] = 255;
+      } else {
+        const g = curRow[x2];
+        rgba[dst] = g;
+        rgba[dst + 1] = g;
+        rgba[dst + 2] = g;
+        rgba[dst + 3] = 255;
+      }
+    }
+    prevRow.set(curRow);
+  }
+  return { width, height, data: rgba };
+}
+function tileBufferToBmp32(buf) {
+  let width = 0;
+  let height = 0;
+  let rgba = null;
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    try {
+      const dec = import_jpeg_js.default.decode(buf, { useTArray: true, formatAsRGBA: true });
+      width = dec.width;
+      height = dec.height;
+      rgba = dec.data;
+    } catch {
+      return null;
+    }
+  } else {
+    const dec = decodePngToRgba(buf);
+    if (dec) {
+      width = dec.width;
+      height = dec.height;
+      rgba = dec.data;
+    }
+  }
+  if (!rgba || !width || !height) return null;
+  const pixelBytes = width * height * 4;
+  const bmp = Buffer.alloc(54 + pixelBytes);
+  bmp.write("BM", 0, 2, "ascii");
+  bmp.writeUInt32LE(54 + pixelBytes, 2);
+  bmp.writeUInt32LE(54, 10);
+  bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(width, 18);
+  bmp.writeInt32LE(-height, 22);
+  bmp.writeUInt16LE(1, 26);
+  bmp.writeUInt16LE(32, 28);
+  bmp.writeUInt32LE(pixelBytes, 34);
+  for (let i2 = 0; i2 < width * height; i2++) {
+    const s2 = i2 * 4;
+    const d = 54 + s2;
+    const r2 = rgba[s2];
+    const g = rgba[s2 + 1];
+    const b = rgba[s2 + 2];
+    const a = rgba[s2 + 3];
+    bmp[d] = (b * a + 127) / 255 | 0;
+    bmp[d + 1] = (g * a + 127) / 255 | 0;
+    bmp[d + 2] = (r2 * a + 127) / 255 | 0;
+    bmp[d + 3] = a;
+  }
+  return bmp;
+}
+
+// server/packager.ts
+import { execFileSync } from "node:child_process";
+import crypto5 from "node:crypto";
+import fs7 from "node:fs";
+import path6 from "node:path";
 
 // server/zipBuilder.ts
-import zlib2 from "node:zlib";
-var CRC_TABLE = (() => {
+import zlib3 from "node:zlib";
+var CRC_TABLE2 = (() => {
   const table = new Uint32Array(256);
   for (let i2 = 0; i2 < 256; i2++) {
     let c = i2;
@@ -78591,10 +82973,10 @@ var CRC_TABLE = (() => {
   }
   return table;
 })();
-function crc32(buf) {
+function crc322(buf) {
   let c = 4294967295;
   for (let i2 = 0; i2 < buf.length; i2++) {
-    c = CRC_TABLE[(c ^ buf[i2]) & 255] ^ c >>> 8;
+    c = CRC_TABLE2[(c ^ buf[i2]) & 255] ^ c >>> 8;
   }
   return (c ^ 4294967295) >>> 0;
 }
@@ -78606,8 +82988,8 @@ function buildZipBuffer(entries) {
     const cleanName = entry.name.replace(/^\/+/, "");
     const nameBuf = Buffer.from(cleanName, "utf8");
     const rawBuf = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(entry.content, "utf8");
-    const compressed = zlib2.deflateRawSync(rawBuf);
-    const crc = crc32(rawBuf);
+    const compressed = zlib3.deflateRawSync(rawBuf);
+    const crc = crc322(rawBuf);
     const localHdr = Buffer.alloc(30);
     localHdr.writeUInt32LE(67324752, 0);
     localHdr.writeUInt16LE(20, 4);
@@ -78656,23 +83038,23 @@ function buildZipBuffer(entries) {
 }
 
 // server/packager.ts
-var DIST_LINUX_DIR = path5.join(WORKSPACE_ROOT, "dist-linux");
+var DIST_LINUX_DIR = path6.join(WORKSPACE_ROOT, "dist-linux");
 var APPIMAGE_FILENAME = "JARVIS-MARK-LVI-x86_64.AppImage";
-var APPIMAGE_PATH = path5.join(DIST_LINUX_DIR, APPIMAGE_FILENAME);
-var DIST_WINDOWS_DIR = path5.join(WORKSPACE_ROOT, "dist-windows");
+var APPIMAGE_PATH = path6.join(DIST_LINUX_DIR, APPIMAGE_FILENAME);
+var DIST_WINDOWS_DIR = path6.join(WORKSPACE_ROOT, "dist-windows");
 var WINDOWS_BUNDLE_FILENAME = "JARVIS-MARK-LVI-Windows-Bundle.zip";
-var WINDOWS_BUNDLE_PATH = path5.join(DIST_WINDOWS_DIR, WINDOWS_BUNDLE_FILENAME);
-var DIST_ANDROID_DIR = path5.join(WORKSPACE_ROOT, "dist-android");
+var WINDOWS_BUNDLE_PATH = path6.join(DIST_WINDOWS_DIR, WINDOWS_BUNDLE_FILENAME);
+var DIST_ANDROID_DIR = path6.join(WORKSPACE_ROOT, "dist-android");
 var APK_FILENAME = "JARVIS-MARK-LVI.apk";
-var APK_PATH = path5.join(DIST_ANDROID_DIR, APK_FILENAME);
+var APK_PATH = path6.join(DIST_ANDROID_DIR, APK_FILENAME);
 function getAppImageInfo() {
   const pkgFiles = [
     "packaging/linux/AppRun",
     "packaging/linux/jarvis.desktop",
     "packaging/linux/native_desktop.cpp",
     "packaging/linux/build_appimage.sh"
-  ].filter((f3) => fs6.existsSync(path5.join(WORKSPACE_ROOT, f3)));
-  if (!fs6.existsSync(APPIMAGE_PATH)) {
+  ].filter((f3) => fs7.existsSync(path6.join(WORKSPACE_ROOT, f3)));
+  if (!fs7.existsSync(APPIMAGE_PATH)) {
     return {
       exists: false,
       filename: APPIMAGE_FILENAME,
@@ -78684,8 +83066,8 @@ function getAppImageInfo() {
       packaging_files: pkgFiles
     };
   }
-  const st = fs6.statSync(APPIMAGE_PATH);
-  const hash = crypto4.createHash("sha256").update(fs6.readFileSync(APPIMAGE_PATH)).digest("hex");
+  const st = fs7.statSync(APPIMAGE_PATH);
+  const hash = crypto5.createHash("sha256").update(fs7.readFileSync(APPIMAGE_PATH)).digest("hex");
   return {
     exists: true,
     filename: APPIMAGE_FILENAME,
@@ -78698,24 +83080,42 @@ function getAppImageInfo() {
   };
 }
 function buildLinuxAppImage() {
-  fs6.mkdirSync(DIST_LINUX_DIR, { recursive: true });
-  const script = path5.join(WORKSPACE_ROOT, "packaging", "linux", "build_appimage.sh");
-  if (fs6.existsSync(script)) {
-    fs6.chmodSync(script, 493);
-    execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
-    if (fs6.existsSync(APPIMAGE_PATH) && fs6.statSync(APPIMAGE_PATH).size > 1e5) {
+  fs7.mkdirSync(DIST_LINUX_DIR, { recursive: true });
+  const script = path6.join(WORKSPACE_ROOT, "packaging", "linux", "build_appimage.sh");
+  if (fs7.existsSync(script)) {
+    fs7.chmodSync(script, 493);
+    execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 6e5, stdio: "pipe" });
+    if (fs7.existsSync(APPIMAGE_PATH) && fs7.statSync(APPIMAGE_PATH).size > 1e5) {
       return getAppImageInfo();
     }
   }
-  const appDir = path5.join(DIST_LINUX_DIR, "JARVIS.AppDir");
-  const shareDir = path5.join(appDir, "usr", "share", "jarvis");
-  const iconDir = path5.join(appDir, "usr", "share", "icons", "hicolor", "256x256", "apps");
-  const runtimeBin = path5.join(WORKSPACE_ROOT, "packaging", "linux", "runtime-x86_64");
-  const squashTmp = path5.join(DIST_LINUX_DIR, "jarvis.squashfs");
-  fs6.rmSync(appDir, { recursive: true, force: true });
-  fs6.rmSync(squashTmp, { force: true });
-  fs6.mkdirSync(shareDir, { recursive: true });
-  fs6.mkdirSync(iconDir, { recursive: true });
+  const appDir = path6.join(DIST_LINUX_DIR, "JARVIS.AppDir");
+  const binDir = path6.join(appDir, "usr", "bin");
+  const shareDir = path6.join(appDir, "usr", "share", "jarvis");
+  const iconDir = path6.join(appDir, "usr", "share", "icons", "hicolor", "256x256", "apps");
+  const runtimeBin = path6.join(WORKSPACE_ROOT, "packaging", "linux", "runtime-x86_64");
+  const squashTmp = path6.join(DIST_LINUX_DIR, "jarvis.squashfs");
+  if (!fs7.existsSync(path6.join(WORKSPACE_ROOT, "dist-server", "server.mjs"))) {
+    execFileSync("npm", ["run", "build:server"], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
+  }
+  fs7.rmSync(appDir, { recursive: true, force: true });
+  fs7.rmSync(squashTmp, { force: true });
+  fs7.mkdirSync(binDir, { recursive: true });
+  fs7.mkdirSync(shareDir, { recursive: true });
+  fs7.mkdirSync(iconDir, { recursive: true });
+  const nativeCpp = path6.join(WORKSPACE_ROOT, "packaging", "linux", "native_desktop.cpp");
+  const nativeOut = path6.join(binDir, "jarvis-desktop");
+  if (fs7.existsSync(nativeCpp)) {
+    try {
+      execFileSync(
+        "g++",
+        ["-O2", "-std=c++17", "-static-libstdc++", "-static-libgcc", nativeCpp, "-o", nativeOut, "-ldl", "-lpthread"],
+        { cwd: WORKSPACE_ROOT, timeout: 6e4, stdio: "pipe" }
+      );
+      fs7.chmodSync(nativeOut, 493);
+    } catch {
+    }
+  }
   const copyItems = [
     "dist",
     "dist-server",
@@ -78735,9 +83135,9 @@ function buildLinuxAppImage() {
     "metadata.json"
   ];
   for (const item of copyItems) {
-    const srcPath = path5.join(WORKSPACE_ROOT, item);
-    if (fs6.existsSync(srcPath)) {
-      fs6.cpSync(srcPath, path5.join(shareDir, item), {
+    const srcPath = path6.join(WORKSPACE_ROOT, item);
+    if (fs7.existsSync(srcPath)) {
+      fs7.cpSync(srcPath, path6.join(shareDir, item), {
         recursive: true,
         filter: (src) => {
           const norm = src.replace(/\\/g, "/");
@@ -78746,35 +83146,46 @@ function buildLinuxAppImage() {
       });
     }
   }
-  const appRunSrc = path5.join(WORKSPACE_ROOT, "packaging", "linux", "AppRun");
-  const desktopSrc = path5.join(WORKSPACE_ROOT, "packaging", "linux", "jarvis.desktop");
-  const appRunContent = fs6.readFileSync(appRunSrc, "utf8");
-  const desktopContent = fs6.readFileSync(desktopSrc, "utf8");
-  fs6.writeFileSync(path5.join(appDir, "AppRun"), appRunContent, { mode: 493 });
-  fs6.writeFileSync(path5.join(appDir, "jarvis.desktop"), desktopContent, { mode: 420 });
-  const iconSrc = path5.join(WORKSPACE_ROOT, "public", "assets", "aistudio", "29493017_89686308.png");
-  if (fs6.existsSync(iconSrc)) {
-    fs6.copyFileSync(iconSrc, path5.join(appDir, "jarvis.png"));
-    fs6.copyFileSync(iconSrc, path5.join(appDir, ".DirIcon"));
-    fs6.copyFileSync(iconSrc, path5.join(iconDir, "jarvis.png"));
+  const mapCacheCandidates = [
+    path6.join(WORKSPACE_ROOT, "bundled-map-cache"),
+    path6.join(WORKSPACE_ROOT, ".jarvis-data", "map-cache")
+  ];
+  const mapCacheSrc = mapCacheCandidates.find((p) => fs7.existsSync(p));
+  if (mapCacheSrc) {
+    fs7.cpSync(mapCacheSrc, path6.join(shareDir, "bundled-map-cache"), { recursive: true });
   }
-  if (fs6.existsSync(runtimeBin)) {
+  const appRunSrc = path6.join(WORKSPACE_ROOT, "packaging", "linux", "AppRun");
+  const desktopSrc = path6.join(WORKSPACE_ROOT, "packaging", "linux", "jarvis.desktop");
+  const appRunContent = fs7.readFileSync(appRunSrc, "utf8");
+  const desktopContent = fs7.readFileSync(desktopSrc, "utf8");
+  fs7.writeFileSync(path6.join(appDir, "AppRun"), appRunContent, { mode: 493 });
+  fs7.writeFileSync(path6.join(appDir, "jarvis.desktop"), desktopContent, { mode: 420 });
+  const iconSrc = path6.join(WORKSPACE_ROOT, "public", "assets", "aistudio", "29493017_89686308.png");
+  if (fs7.existsSync(iconSrc)) {
+    fs7.copyFileSync(iconSrc, path6.join(appDir, "jarvis.png"));
+    fs7.copyFileSync(iconSrc, path6.join(appDir, ".DirIcon"));
+    fs7.copyFileSync(iconSrc, path6.join(iconDir, "jarvis.png"));
+  }
+  if (fs7.existsSync(runtimeBin)) {
     try {
       execFileSync("mksquashfs", [appDir, squashTmp, "-root-owned", "-noappend", "-comp", "gzip", "-quiet"], {
-        timeout: 6e4,
+        timeout: 6e5,
         stdio: "pipe"
       });
-      const runtimeBytes = fs6.readFileSync(runtimeBin);
-      const squashBytes = fs6.readFileSync(squashTmp);
-      fs6.rmSync(squashTmp, { force: true });
-      fs6.writeFileSync(APPIMAGE_PATH, Buffer.concat([runtimeBytes, squashBytes]), { mode: 493 });
+      const runtimeBytes = fs7.readFileSync(runtimeBin);
+      const squashBytes = fs7.readFileSync(squashTmp);
+      fs7.rmSync(squashTmp, { force: true });
+      fs7.writeFileSync(APPIMAGE_PATH, Buffer.concat([runtimeBytes, squashBytes]), { mode: 493 });
       return getAppImageInfo();
     } catch {
-      fs6.rmSync(squashTmp, { force: true });
+      fs7.rmSync(squashTmp, { force: true });
     }
   }
-  const tarTmp = path5.join(DIST_LINUX_DIR, "jarvis.appdir.tar.gz");
-  execFileSync("tar", ["-C", DIST_LINUX_DIR, "-czf", tarTmp, "JARVIS.AppDir"], { timeout: 6e4 });
+  const tarTmp = path6.join(DIST_LINUX_DIR, "jarvis.appdir.tar.gz");
+  execFileSync("tar", ["-C", DIST_LINUX_DIR, "-czf", tarTmp, "JARVIS.AppDir"], {
+    timeout: 6e5,
+    env: { ...process.env, GZIP: "-1" }
+  });
   const header = Buffer.from(
     [
       "#!/usr/bin/env bash",
@@ -78790,9 +83201,9 @@ function buildLinuxAppImage() {
     ].join("\n"),
     "utf8"
   );
-  const tarBytes = fs6.readFileSync(tarTmp);
-  fs6.rmSync(tarTmp, { force: true });
-  fs6.writeFileSync(APPIMAGE_PATH, Buffer.concat([header, tarBytes]), { mode: 493 });
+  const tarBytes = fs7.readFileSync(tarTmp);
+  fs7.rmSync(tarTmp, { force: true });
+  fs7.writeFileSync(APPIMAGE_PATH, Buffer.concat([header, tarBytes]), { mode: 493 });
   return getAppImageInfo();
 }
 function getWindowsBundleInfo() {
@@ -78802,9 +83213,9 @@ function getWindowsBundleInfo() {
     "packaging/windows/build_windows_exe.ps1",
     "packaging/windows/build_windows_exe.bat",
     "packaging/windows/README-WINDOWS.md"
-  ].filter((f3) => fs6.existsSync(path5.join(WORKSPACE_ROOT, f3)));
+  ].filter((f3) => fs7.existsSync(path6.join(WORKSPACE_ROOT, f3)));
   const baseNote = "Linux host prepares the complete Electron + electron-builder bundle (NSIS installer .exe + Portable .exe with Windows Tray background mode). Extract on Windows and run build_windows_exe.bat.";
-  if (!fs6.existsSync(WINDOWS_BUNDLE_PATH)) {
+  if (!fs7.existsSync(WINDOWS_BUNDLE_PATH)) {
     return {
       exists: false,
       filename: WINDOWS_BUNDLE_FILENAME,
@@ -78818,8 +83229,8 @@ function getWindowsBundleInfo() {
       note: baseNote
     };
   }
-  const st = fs6.statSync(WINDOWS_BUNDLE_PATH);
-  const hash = crypto4.createHash("sha256").update(fs6.readFileSync(WINDOWS_BUNDLE_PATH)).digest("hex");
+  const st = fs7.statSync(WINDOWS_BUNDLE_PATH);
+  const hash = crypto5.createHash("sha256").update(fs7.readFileSync(WINDOWS_BUNDLE_PATH)).digest("hex");
   return {
     exists: true,
     filename: WINDOWS_BUNDLE_FILENAME,
@@ -78834,22 +83245,22 @@ function getWindowsBundleInfo() {
   };
 }
 function collectFilesRecursive(dir, zipPrefix, entries, ignoreNames) {
-  if (!fs6.existsSync(dir)) return;
-  for (const entry of fs6.readdirSync(dir, { withFileTypes: true })) {
+  if (!fs7.existsSync(dir)) return;
+  for (const entry of fs7.readdirSync(dir, { withFileTypes: true })) {
     if (ignoreNames.has(entry.name)) continue;
-    const full = path5.join(dir, entry.name);
+    const full = path6.join(dir, entry.name);
     const zipName = zipPrefix ? `${zipPrefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       collectFilesRecursive(full, zipName, entries, ignoreNames);
     } else if (entry.isFile()) {
-      entries.push({ name: zipName, content: fs6.readFileSync(full) });
+      entries.push({ name: zipName, content: fs7.readFileSync(full) });
     }
   }
 }
 function buildWindowsBundle() {
-  fs6.mkdirSync(DIST_WINDOWS_DIR, { recursive: true });
+  fs7.mkdirSync(DIST_WINDOWS_DIR, { recursive: true });
   const entries = [];
-  const winDir = path5.join(WORKSPACE_ROOT, "packaging", "windows");
+  const winDir = path6.join(WORKSPACE_ROOT, "packaging", "windows");
   collectFilesRecursive(winDir, "", entries, /* @__PURE__ */ new Set(["node_modules", "dist", ".git"]));
   const ignoreApp = /* @__PURE__ */ new Set([
     "node_modules",
@@ -78867,7 +83278,7 @@ function buildWindowsBundle() {
     "jarvis-source-code.zip"
   ]);
   for (const item of ["src", "server", "jarvis_core", "public", "packaging"]) {
-    collectFilesRecursive(path5.join(WORKSPACE_ROOT, item), `app/${item}`, entries, ignoreApp);
+    collectFilesRecursive(path6.join(WORKSPACE_ROOT, item), `app/${item}`, entries, ignoreApp);
   }
   for (const file of [
     "server.ts",
@@ -78880,13 +83291,13 @@ function buildWindowsBundle() {
     "tsconfig.json",
     "metadata.json"
   ]) {
-    const fp = path5.join(WORKSPACE_ROOT, file);
-    if (fs6.existsSync(fp)) {
-      entries.push({ name: `app/${file}`, content: fs6.readFileSync(fp) });
+    const fp = path6.join(WORKSPACE_ROOT, file);
+    if (fs7.existsSync(fp)) {
+      entries.push({ name: `app/${file}`, content: fs7.readFileSync(fp) });
     }
   }
   const zipBuf = buildZipBuffer(entries);
-  fs6.writeFileSync(WINDOWS_BUNDLE_PATH, zipBuf);
+  fs7.writeFileSync(WINDOWS_BUNDLE_PATH, zipBuf);
   return getWindowsBundleInfo();
 }
 function getAndroidApkInfo() {
@@ -78899,7 +83310,7 @@ function getAndroidApkInfo() {
     "packaging/android/src/com/jarvis/marklvi/JarvisNotificationListenerService.java",
     "packaging/android/src/com/jarvis/marklvi/JarvisFloatingOrbService.java",
     "packaging/android/src/com/jarvis/marklvi/JarvisBootReceiver.java"
-  ].filter((f3) => fs6.existsSync(path5.join(WORKSPACE_ROOT, f3)));
+  ].filter((f3) => fs7.existsSync(path6.join(WORKSPACE_ROOT, f3)));
   const permissionsSummary = [
     "Foreground Persistent Service + Boot Auto-Start + WakeLock",
     "Notification Listener & Phone Alert Bridge (BIND_NOTIFICATION_LISTENER_SERVICE)",
@@ -78908,7 +83319,7 @@ function getAndroidApkInfo() {
     "Microphone, Camera, Location, Contacts, Phone Calls, Bluetooth, Battery Exemption"
   ];
   const baseNote = "Signed native Android .apk (API 24\u201334, v1+v2+v3 APK signature) with persistent background foreground service, boot receiver, notification listener bridge, floating overlay orb, and full storage/media permissions.";
-  if (!fs6.existsSync(APK_PATH)) {
+  if (!fs7.existsSync(APK_PATH)) {
     return {
       exists: false,
       filename: APK_FILENAME,
@@ -78925,8 +83336,8 @@ function getAndroidApkInfo() {
       note: baseNote
     };
   }
-  const st = fs6.statSync(APK_PATH);
-  const hash = crypto4.createHash("sha256").update(fs6.readFileSync(APK_PATH)).digest("hex");
+  const st = fs7.statSync(APK_PATH);
+  const hash = crypto5.createHash("sha256").update(fs7.readFileSync(APK_PATH)).digest("hex");
   return {
     exists: true,
     filename: APK_FILENAME,
@@ -78944,30 +83355,30 @@ function getAndroidApkInfo() {
   };
 }
 function buildAndroidApk() {
-  fs6.mkdirSync(DIST_ANDROID_DIR, { recursive: true });
-  const script = path5.join(WORKSPACE_ROOT, "packaging", "android", "build_apk.sh");
-  if (!fs6.existsSync(script)) {
-    if (fs6.existsSync(APK_PATH)) return getAndroidApkInfo();
+  fs7.mkdirSync(DIST_ANDROID_DIR, { recursive: true });
+  const script = path6.join(WORKSPACE_ROOT, "packaging", "android", "build_apk.sh");
+  if (!fs7.existsSync(script)) {
+    if (fs7.existsSync(APK_PATH)) return getAndroidApkInfo();
     throw new Error("Missing packaging/android/build_apk.sh script.");
   }
-  fs6.chmodSync(script, 493);
+  fs7.chmodSync(script, 493);
   try {
     execFileSync("bash", [script], { cwd: WORKSPACE_ROOT, timeout: 12e4, stdio: "pipe" });
-  } catch (err) {
-    if (fs6.existsSync(APK_PATH) && fs6.statSync(APK_PATH).size > 4e4) {
+  } catch (err2) {
+    if (fs7.existsSync(APK_PATH) && fs7.statSync(APK_PATH).size > 4e4) {
       return getAndroidApkInfo();
     }
-    throw err;
+    throw err2;
   }
   return getAndroidApkInfo();
 }
 
 // server/osSuite.ts
 import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
-import crypto5 from "node:crypto";
-import fs7 from "node:fs";
+import crypto6 from "node:crypto";
+import fs8 from "node:fs";
 import os4 from "node:os";
-import path6 from "node:path";
+import path7 from "node:path";
 import { promisify as promisify4 } from "node:util";
 var execFileAsync3 = promisify4(execFile3);
 async function readHardwareFitProfile() {
@@ -78998,12 +83409,12 @@ async function readHardwareFitProfile() {
   if (!gpuPresent) {
     try {
       const drm = "/sys/class/drm";
-      if (fs7.existsSync(drm)) {
-        const cards = fs7.readdirSync(drm).filter((d) => /^card\d+$/.test(d));
+      if (fs8.existsSync(drm)) {
+        const cards = fs8.readdirSync(drm).filter((d) => /^card\d+$/.test(d));
         for (const card of cards) {
-          const vramFile = path6.join(drm, card, "device", "mem_info_vram_total");
-          if (fs7.existsSync(vramFile)) {
-            const bytes = Number.parseFloat(fs7.readFileSync(vramFile, "utf8").trim());
+          const vramFile = path7.join(drm, card, "device", "mem_info_vram_total");
+          if (fs8.existsSync(vramFile)) {
+            const bytes = Number.parseFloat(fs8.readFileSync(vramFile, "utf8").trim());
             if (!Number.isNaN(bytes) && bytes > 64 * 1024 * 1024) {
               gpuPresent = true;
               gpuName = `DRM ${card}`;
@@ -79054,12 +83465,12 @@ function snapshotHostProcs() {
     return map;
   }
   try {
-    const entries = fs7.readdirSync("/proc");
+    const entries = fs8.readdirSync("/proc");
     for (const entry of entries) {
       if (!/^\d+$/.test(entry)) continue;
       const pid = Number.parseInt(entry, 10);
       try {
-        const comm = fs7.readFileSync(`/proc/${entry}/comm`, "utf8").trim();
+        const comm = fs8.readFileSync(`/proc/${entry}/comm`, "utf8").trim();
         if (comm && !IGNORE_COMM.has(comm.split("/")[0])) {
           map.set(pid, comm);
         }
@@ -79073,7 +83484,7 @@ function snapshotHostProcs() {
         const m2 = line.trim().match(/^(\d+)\s+(.+)$/);
         if (!m2) continue;
         const pid = Number.parseInt(m2[1], 10);
-        const comm = path6.basename(m2[2].trim());
+        const comm = path7.basename(m2[2].trim());
         if (comm && !IGNORE_COMM.has(comm)) {
           map.set(pid, comm);
         }
@@ -79151,7 +83562,7 @@ function updateAutoResponderConfig(patch) {
 }
 function pushIncomingNotification(input) {
   const item = {
-    id: `notif-${crypto5.randomUUID().slice(0, 8)}`,
+    id: `notif-${crypto6.randomUUID().slice(0, 8)}`,
     app: String(input.app || "Desktop App"),
     sender: String(input.sender || "Contact"),
     summary: String(input.summary || "Incoming Notification"),
@@ -79421,10 +83832,10 @@ async function triggerDependencyInstall(depId) {
       message: `${dep.name} installed via ${pm.bin}.`,
       command_preview: `${pm.bin} ${pm.args.join(" ")}`
     };
-  } catch (err) {
+  } catch (err2) {
     return {
       ok: false,
-      message: `Install attempt reported: ${String(err).slice(0, 140)}`,
+      message: `Install attempt reported: ${String(err2).slice(0, 140)}`,
       command_preview: `sudo ${pm.bin} ${pm.args.join(" ")}`
     };
   }
@@ -79611,10 +84022,10 @@ async function translateWithGoogleOrFallback(params) {
 }
 function generateJarvisInstructionFile(targetDir) {
   try {
-    fs7.mkdirSync(targetDir, { recursive: true });
+    fs8.mkdirSync(targetDir, { recursive: true });
   } catch {
   }
-  const filePath = path6.join(targetDir, "jarvis_instructions.txt");
+  const filePath = path7.join(targetDir, "jarvis_instructions.txt");
   const content = [
     "# J.A.R.V.I.S \u2014 MARK LVI LOCAL MODEL INSTRUCTION MANIFEST",
     "# ========================================================",
@@ -79633,7 +84044,7 @@ function generateJarvisInstructionFile(targetDir) {
     "   - 'detect usb' -> lists connected USB hardware devices",
     "4. SECRETS & SECURITY: Never expose API keys or credentials. All workspace changes undergo automatic backup."
   ].join("\n");
-  fs7.writeFileSync(filePath, content, "utf8");
+  fs8.writeFileSync(filePath, content, "utf8");
   return { path: filePath, content };
 }
 async function executeAdvancedOsAction(action) {
@@ -79686,8 +84097,8 @@ async function executeAdvancedOsAction(action) {
       default:
         return { success: false, message: `Unknown advanced OS action: ${action}` };
     }
-  } catch (err) {
-    return { success: false, message: String(err) };
+  } catch (err2) {
+    return { success: false, message: String(err2) };
   }
 }
 
@@ -79727,14 +84138,14 @@ function isInsideDirCaseAware(rootDir, targetPath) {
   if (process.platform === "win32") {
     const r2 = rootDir.toLowerCase();
     const t2 = targetPath.toLowerCase();
-    return t2 === r2 || t2.startsWith(r2 + path7.sep);
+    return t2 === r2 || t2.startsWith(r2 + path8.sep);
   }
-  return targetPath === rootDir || targetPath.startsWith(rootDir + path7.sep);
+  return targetPath === rootDir || targetPath.startsWith(rootDir + path8.sep);
 }
 async function executeTerminalCommand(rawCommand, mode) {
   const cleanMode = mode === "host" ? "host" : "sandbox";
-  const sandboxRoot = path7.resolve(SANDBOX_DIR);
-  fs8.mkdirSync(sandboxRoot, { recursive: true });
+  const sandboxRoot = path8.resolve(SANDBOX_DIR);
+  fs9.mkdirSync(sandboxRoot, { recursive: true });
   const targetCwd = cleanMode === "sandbox" ? sandboxRoot : WORKSPACE_ROOT;
   const trimmed = String(rawCommand || "").trim();
   if (!trimmed) {
@@ -79794,7 +84205,7 @@ async function executeTerminalCommand(rawCommand, mode) {
       };
     }
     if (cleanMode === "sandbox" && !["echo", "date", "uname", "whoami", "pwd"].includes(bin)) {
-      const resolved = path7.resolve(sandboxRoot, arg);
+      const resolved = path8.resolve(sandboxRoot, arg);
       if (!isInsideDirCaseAware(sandboxRoot, resolved)) {
         return {
           status: "denied",
@@ -79823,14 +84234,14 @@ async function executeTerminalCommand(rawCommand, mode) {
       stdout: stdout.slice(0, 12e3),
       stderr: stderr.slice(0, 4e3)
     };
-  } catch (err) {
-    const e2 = err;
+  } catch (err2) {
+    const e2 = err2;
     return {
       status: "error",
       mode: cleanMode,
       cwd: targetCwd,
       stdout: String(e2.stdout || "").slice(0, 12e3),
-      stderr: String(e2.stderr || e2.message || String(err)).slice(0, 4e3)
+      stderr: String(e2.stderr || e2.message || String(err2)).slice(0, 4e3)
     };
   }
 }
@@ -80262,6 +84673,23 @@ var BUILTIN_TOOLS = [
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
         language: { type: "string", enum: ["en", "ary", "fr", "ar", "es"] },
         mic_muted: { type: "boolean" },
+        user_voice_waves_enabled: {
+          type: "boolean",
+          description: "Show or hide the moving voice waves / mic-reactive animations when the user is talking (never disables the sphere or JARVIS's own speaking waves)."
+        },
+        orb_speech_effect: {
+          type: "string",
+          enum: ["waves", "spikes", "off"],
+          description: "Controls the outer lines/net overlay on the classic sphere when speaking: 'waves' replaces the spiky net with smooth expanding wave rings, 'spikes' restores the original protruding wireframe net and inner crystal mesh, and 'off' keeps only the clean dotted sphere."
+        },
+        message_send_delay_seconds: {
+          type: "number",
+          description: "Seconds JARVIS waits in silence after you stop talking before sending your message (0 to 5 seconds, default 2)."
+        },
+        silence_duration_ms: {
+          type: "number",
+          description: "Milliseconds JARVIS waits in silence after you stop talking before sending your message (0 to 5000 ms, default 2000)."
+        },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
         barge_in_enabled: { type: "boolean" },
@@ -80431,8 +84859,8 @@ var ToolExecutor = class {
       try {
         const res = await this.mcpExecutor(name, args);
         return { status: "ok", risk_tier: riskTier, data: res };
-      } catch (err) {
-        return { status: "error", risk_tier: riskTier, data: { error: String(err) } };
+      } catch (err2) {
+        return { status: "error", risk_tier: riskTier, data: { error: String(err2) } };
       }
     }
     try {
@@ -80470,8 +84898,8 @@ var ToolExecutor = class {
         }
         case "scan_lan_devices": {
           const devices = [];
-          if (fs8.existsSync("/proc/net/arp")) {
-            const lines = fs8.readFileSync("/proc/net/arp", "utf8").split("\n").slice(1);
+          if (fs9.existsSync("/proc/net/arp")) {
+            const lines = fs9.readFileSync("/proc/net/arp", "utf8").split("\n").slice(1);
             for (const line of lines) {
               const cols = line.trim().split(/\s+/);
               if (cols.length >= 6 && cols[3] !== "00:00:00:00:00:00") {
@@ -80517,14 +84945,14 @@ var ToolExecutor = class {
             const target = String(args.target || "jarvis-app").replace(/[^a-zA-Z0-9_-]/g, "_");
             const execCmd = String(args.exec_cmd || "jarvis");
             if (process.platform === "win32") {
-              const batPath = path7.join(SHORTCUTS_DIR, `${target}.bat`);
-              fs8.writeFileSync(batPath, `@echo off\r
+              const batPath = path8.join(SHORTCUTS_DIR, `${target}.bat`);
+              fs9.writeFileSync(batPath, `@echo off\r
 start "" ${execCmd}\r
 `, "utf8");
               return { status: "ok", risk_tier: "T1", data: { shortcut_path: batPath } };
             }
-            const desktopPath = path7.join(SHORTCUTS_DIR, `${target}.desktop`);
-            fs8.writeFileSync(
+            const desktopPath = path8.join(SHORTCUTS_DIR, `${target}.desktop`);
+            fs9.writeFileSync(
               desktopPath,
               `[Desktop Entry]
 Type=Application
@@ -80607,8 +85035,8 @@ Terminal=false
                   risk_tier: "T1",
                   data: { action, target: cleanName, executable: winTarget, launched: true, message: `Launched ${cleanName}` }
                 };
-              } catch (err) {
-                return { status: "error", risk_tier: "T1", data: { action, target: cleanName, error: String(err) } };
+              } catch (err2) {
+                return { status: "error", risk_tier: "T1", data: { action, target: cleanName, error: String(err2) } };
               }
             }
             const hasGui = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY || process.platform === "darwin");
@@ -80643,8 +85071,8 @@ Terminal=false
                 risk_tier: "T1",
                 data: { action, target: cleanName, executable: foundBin, launched: true, message: `Launched ${foundBin}` }
               };
-            } catch (err) {
-              return { status: "error", risk_tier: "T1", data: { action, target: cleanName, error: String(err) } };
+            } catch (err2) {
+              return { status: "error", risk_tier: "T1", data: { action, target: cleanName, error: String(err2) } };
             }
           }
           if (action === "close") {
@@ -80661,11 +85089,11 @@ Terminal=false
               try {
                 await execFileAsync4("taskkill", ["/IM", `${mapped?.win || procBase}.exe`, "/F"], { timeout: 3e3 });
                 return { status: "ok", risk_tier: "T2", data: { action, target: cleanName, closed: true } };
-              } catch (err) {
+              } catch (err2) {
                 return {
                   status: "ok",
                   risk_tier: "T2",
-                  data: { action, target: cleanName, closed: false, message: `No running process found for ${cleanName} (${String(err).slice(0, 120)})` }
+                  data: { action, target: cleanName, closed: false, message: `No running process found for ${cleanName} (${String(err2).slice(0, 120)})` }
                 };
               }
             }
@@ -80732,7 +85160,7 @@ Terminal=false
         case "read_workspace_file": {
           const rel = String(args.path || "");
           const safe = resolveSafeWorkspacePath(rel);
-          const content = fs8.readFileSync(safe, "utf8").slice(0, 24e3);
+          const content = fs9.readFileSync(safe, "utf8").slice(0, 24e3);
           return { status: "ok", risk_tier: "T0", data: { path: rel, content } };
         }
         case "search_workspace_files": {
@@ -80742,53 +85170,115 @@ Terminal=false
           return { status: "ok", risk_tier: "T0", data: { files: filtered.slice(0, 60) } };
         }
         case "geocode_and_route": {
-          const q = String(args.query || "").trim();
+          const q = String(args.query || args.origin || "").trim();
           const dest = String(args.destination || "").trim();
-          const nomUrl = new URL("https://nominatim.openstreetmap.org/search");
-          nomUrl.searchParams.set("q", q);
-          nomUrl.searchParams.set("format", "json");
-          nomUrl.searchParams.set("limit", "3");
-          const nomResp = await fetch(nomUrl.toString(), {
-            headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" }
-          });
-          const places = await nomResp.json();
-          if (!places.length) {
-            return { status: "ok", risk_tier: "T0", data: { query: q, places: [] } };
-          }
-          const origin = places[0];
-          const result = {
-            origin: { name: origin.display_name, lat: Number(origin.lat), lon: Number(origin.lon) }
+          const cfg = this.storage.getConfig();
+          const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+          const resolvePlaceOfflineFirst = async (placeQuery) => {
+            const coords = parseCoordinatesQuery(placeQuery);
+            if (coords) {
+              return { name: coords.label, lat: coords.lat, lon: coords.lon, source: "coordinates" };
+            }
+            if (allowOnline) {
+              try {
+                const nomUrl = new URL("https://nominatim.openstreetmap.org/search");
+                nomUrl.searchParams.set("q", placeQuery);
+                nomUrl.searchParams.set("format", "json");
+                nomUrl.searchParams.set("limit", "3");
+                const nomResp = await fetch(nomUrl.toString(), {
+                  headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" },
+                  signal: AbortSignal.timeout(2500)
+                });
+                if (nomResp.ok) {
+                  const places = await nomResp.json();
+                  if (places.length) {
+                    return {
+                      name: places[0].display_name,
+                      lat: Number(places[0].lat),
+                      lon: Number(places[0].lon),
+                      source: "nominatim"
+                    };
+                  }
+                }
+              } catch {
+              }
+            }
+            const cached = getCachedGeocodeSearch(placeQuery);
+            if (cached?.length) {
+              return {
+                name: cached[0].displayName || cached[0].name,
+                lat: cached[0].lat,
+                lon: cached[0].lon,
+                source: "disk_cache"
+              };
+            }
+            const gaz = searchOfflineGazetteer(placeQuery, 3);
+            if (gaz.length) {
+              return {
+                name: gaz[0].displayName || gaz[0].name,
+                lat: gaz[0].lat,
+                lon: gaz[0].lon,
+                source: "offline_gazetteer"
+              };
+            }
+            return null;
           };
-          try {
-            const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${origin.lat}&longitude=${origin.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
-            const wResp = await fetch(wUrl);
-            const wJson = await wResp.json();
-            if (wJson.current) result.weather = wJson.current;
-          } catch {
+          const origin = await resolvePlaceOfflineFirst(q);
+          if (!origin) {
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: { query: q, places: [], source: allowOnline ? "online_or_offline" : "offline_gazetteer" }
+            };
+          }
+          const result = {
+            origin: { name: origin.name, lat: origin.lat, lon: origin.lon },
+            source: origin.source
+          };
+          if (allowOnline) {
+            try {
+              const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${origin.lat}&longitude=${origin.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
+              const wResp = await fetch(wUrl, { signal: AbortSignal.timeout(2e3) });
+              const wJson = await wResp.json();
+              if (wJson.current) result.weather = wJson.current;
+            } catch {
+            }
           }
           if (dest) {
-            const destUrl = new URL("https://nominatim.openstreetmap.org/search");
-            destUrl.searchParams.set("q", dest);
-            destUrl.searchParams.set("format", "json");
-            destUrl.searchParams.set("limit", "1");
-            const dResp = await fetch(destUrl.toString(), {
-              headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" }
-            });
-            const destPlaces = await dResp.json();
-            if (destPlaces.length) {
-              const target = destPlaces[0];
+            const target = await resolvePlaceOfflineFirst(dest);
+            if (target) {
               result.destination = {
-                name: target.display_name,
-                lat: Number(target.lat),
-                lon: Number(target.lon)
+                name: target.name,
+                lat: target.lat,
+                lon: target.lon
               };
-              const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${target.lon},${target.lat}?overview=false`;
-              const rResp = await fetch(osrmUrl);
-              const rJson = await rResp.json();
-              if (rJson.routes?.length) {
+              let routedOnline = false;
+              if (allowOnline) {
+                try {
+                  const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${target.lon},${target.lat}?overview=false`;
+                  const rResp = await fetch(osrmUrl, { signal: AbortSignal.timeout(2500) });
+                  const rJson = await rResp.json();
+                  if (rJson.routes?.length) {
+                    result.route = {
+                      distance_km: Number((rJson.routes[0].distance / 1e3).toFixed(2)),
+                      duration_min: Number((rJson.routes[0].duration / 60).toFixed(1)),
+                      mode: "osrm_driving"
+                    };
+                    routedOnline = true;
+                  }
+                } catch {
+                }
+              }
+              if (!routedOnline) {
+                const R = 6371;
+                const dLat = (target.lat - origin.lat) * Math.PI / 180;
+                const dLon = (target.lon - origin.lon) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(origin.lat * Math.PI / 180) * Math.cos(target.lat * Math.PI / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                const distKm = R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
                 result.route = {
-                  distance_km: Number((rJson.routes[0].distance / 1e3).toFixed(2)),
-                  duration_min: Number((rJson.routes[0].duration / 60).toFixed(1))
+                  distance_km: Number(distKm.toFixed(2)),
+                  duration_min: Number((distKm / 85 * 60).toFixed(1)),
+                  mode: "offline_geodesic"
                 };
               }
             }
@@ -80843,6 +85333,10 @@ Terminal=false
               voice: {
                 tts_output_enabled: cfg.voice.tts_output_enabled,
                 mic_muted: cfg.voice.mic_muted,
+                user_voice_waves_enabled: cfg.voice.user_voice_waves_enabled !== false,
+                orb_speech_effect: cfg.voice.orb_speech_effect ?? "waves",
+                silence_duration_ms: cfg.voice.silence_duration_ms ?? 2e3,
+                message_send_delay_seconds: Number(((cfg.voice.silence_duration_ms ?? 2e3) / 1e3).toFixed(1)),
                 always_on_mic: cfg.voice.always_on_mic,
                 tone_mode: cfg.voice.tone_mode,
                 verbosity: cfg.voice.verbosity,
@@ -80913,6 +85407,27 @@ Terminal=false
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;
             changes.push(args.mic_muted ? "Microphone muted (voice output remains active)" : "Microphone unmuted");
+          }
+          if (typeof args.user_voice_waves_enabled === "boolean") {
+            voicePatch.user_voice_waves_enabled = args.user_voice_waves_enabled;
+            changes.push(
+              args.user_voice_waves_enabled ? "Voice waves enabled when you talk" : "Voice waves disabled when you talk (the sphere and my speaking waves stay active)"
+            );
+          }
+          if (args.orb_speech_effect === "waves" || args.orb_speech_effect === "spikes" || args.orb_speech_effect === "off") {
+            voicePatch.orb_speech_effect = args.orb_speech_effect;
+            changes.push(
+              args.orb_speech_effect === "off" ? "Outer orb lines/net disabled when talking (clean dotted sphere only)" : args.orb_speech_effect === "waves" ? "Outer orb lines/net replaced with smooth radiating wave rings" : "Outer orb lines/net overlay enabled when talking"
+            );
+          }
+          if (typeof args.message_send_delay_seconds === "number" && Number.isFinite(args.message_send_delay_seconds)) {
+            const ms = Math.max(0, Math.min(5e3, Math.round(args.message_send_delay_seconds * 1e3)));
+            voicePatch.silence_duration_ms = ms;
+            changes.push(`Message send delay set to ${(ms / 1e3).toFixed(1)}s`);
+          } else if (typeof args.silence_duration_ms === "number" && Number.isFinite(args.silence_duration_ms)) {
+            const ms = Math.max(0, Math.min(5e3, Math.round(args.silence_duration_ms)));
+            voicePatch.silence_duration_ms = ms;
+            changes.push(`Message send delay set to ${(ms / 1e3).toFixed(1)}s`);
           }
           if (typeof args.tts_output_enabled === "boolean") {
             voicePatch.tts_output_enabled = args.tts_output_enabled;
@@ -81061,7 +85576,7 @@ Terminal=false
             };
           }
           if (rawTarget === "linux_appimage" || /linux|appimage/i.test(rawTarget)) {
-            const info = fs8.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
+            const info = fs9.existsSync(APPIMAGE_PATH) ? getAppImageInfo() : buildLinuxAppImage();
             return {
               status: "ok",
               risk_tier: "T0",
@@ -81076,7 +85591,7 @@ Terminal=false
             };
           }
           if (rawTarget === "windows_bundle" || /windows|exe|win/i.test(rawTarget)) {
-            const info = fs8.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
+            const info = fs9.existsSync(WINDOWS_BUNDLE_PATH) ? getWindowsBundleInfo() : buildWindowsBundle();
             return {
               status: "ok",
               risk_tier: "T0",
@@ -81091,7 +85606,7 @@ Terminal=false
             };
           }
           if (rawTarget === "android_apk" || /\b(?:android|apk|phone\s*app|mobile\s*app)\b/i.test(rawTarget)) {
-            const info = fs8.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
+            const info = fs9.existsSync(APK_PATH) ? getAndroidApkInfo() : buildAndroidApk();
             return {
               status: "ok",
               risk_tier: "T0",
@@ -81156,16 +85671,16 @@ Terminal=false
           const mode = args.mode === "overwrite" ? "overwrite" : "replace";
           const replacement = String(args.replacement ?? "");
           const search = args.search !== void 0 ? String(args.search) : "";
-          fs8.mkdirSync(path7.dirname(safe), { recursive: true });
+          fs9.mkdirSync(path8.dirname(safe), { recursive: true });
           let backupFile = "";
           let previous = "";
-          if (fs8.existsSync(safe) && fs8.statSync(safe).isFile()) {
-            previous = fs8.readFileSync(safe, "utf8");
-            fs8.mkdirSync(BACKUPS_DIR, { recursive: true });
+          if (fs9.existsSync(safe) && fs9.statSync(safe).isFile()) {
+            previous = fs9.readFileSync(safe, "utf8");
+            fs9.mkdirSync(BACKUPS_DIR, { recursive: true });
             const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
             const safeBakName = `${rel.replace(/[^a-zA-Z0-9._-]/g, "_")}.${stamp}.bak`;
-            backupFile = path7.join(BACKUPS_DIR, safeBakName);
-            fs8.writeFileSync(backupFile, previous, "utf8");
+            backupFile = path8.join(BACKUPS_DIR, safeBakName);
+            fs9.writeFileSync(backupFile, previous, "utf8");
           }
           let nextContent = replacement;
           if (mode === "replace" && previous) {
@@ -81178,7 +85693,7 @@ Terminal=false
             }
             nextContent = previous.replace(search, replacement);
           }
-          fs8.writeFileSync(safe, nextContent, "utf8");
+          fs9.writeFileSync(safe, nextContent, "utf8");
           return {
             status: "ok",
             risk_tier: "T2",
@@ -81475,8 +85990,8 @@ Terminal=false
                   }
                 };
               }
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
+            } catch (err2) {
+              const msg = err2 instanceof Error ? err2.message : String(err2);
               if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
                 toolImageQuotaBlockedUntil = Date.now() + 30 * 6e4;
                 console.warn("[MediaStudio] Image generation quota unavailable \u2014 using procedural renderer for 30m.");
@@ -81784,8 +86299,8 @@ Terminal=false
         default:
           return { status: "error", risk_tier: riskTier, data: { error: `Unknown tool: ${name}` } };
       }
-    } catch (err) {
-      return { status: "error", risk_tier: riskTier, data: { error: String(err) } };
+    } catch (err2) {
+      return { status: "error", risk_tier: riskTier, data: { error: String(err2) } };
     }
   }
 };
@@ -81809,13 +86324,13 @@ function isSafeLocalEndpoint(rawUrl) {
     return false;
   }
 }
-function isQuotaExhaustedError(err) {
-  const raw = err instanceof Error ? err.message : String(err);
+function isQuotaExhaustedError(err2) {
+  const raw = err2 instanceof Error ? err2.message : String(err2);
   return /(?:429|resource_exhausted|quota exceeded|generate_content_free_tier_requests|limit:\s*\d+)/i.test(raw);
 }
-function isTransientCloudError(err) {
-  if (isQuotaExhaustedError(err)) return false;
-  const raw = err instanceof Error ? err.message : String(err);
+function isTransientCloudError(err2) {
+  if (isQuotaExhaustedError(err2)) return false;
+  const raw = err2 instanceof Error ? err2.message : String(err2);
   return /(?:503|unavailable|high demand|overloaded|timed out|timeout|econnreset|etimedout|fetch failed)/i.test(
     raw
   );
@@ -81916,8 +86431,8 @@ var CognitiveRouterService = class {
         };
       });
       return { available: true, provider, endpoint: baseUrl, models };
-    } catch (err) {
-      return { available: false, provider, endpoint: baseUrl, models: [], error: String(err) };
+    } catch (err2) {
+      return { available: false, provider, endpoint: baseUrl, models: [], error: String(err2) };
     }
   }
   async probeInternetConnectivity() {
@@ -82055,7 +86570,7 @@ ${modelList ? `3D Models: ${modelList}
       return {
         text,
         toolRecord: {
-          id: `off_${crypto6.randomUUID().slice(0, 8)}`,
+          id: `off_${crypto7.randomUUID().slice(0, 8)}`,
           name: "inspect_connected_folder",
           arguments: { folder: cfg.ui.connected_folder },
           result: { folder: scan.folder, total_files: scan.files.length, models_3d_count: scan.models3d.length },
@@ -82071,7 +86586,7 @@ ${modelList ? `3D Models: ${modelList}
       return {
         text,
         toolRecord: {
-          id: `off_${crypto6.randomUUID().slice(0, 8)}`,
+          id: `off_${crypto7.randomUUID().slice(0, 8)}`,
           name: "get_thermal_telemetry",
           arguments: {},
           result: { cpu_usage_pct: tel.cpu.usage_pct, memory_used_pct: tel.memory.used_pct, processes: tel.process_count },
@@ -82111,7 +86626,7 @@ ${modelList ? `3D Models: ${modelList}
       const voiceDecision = confirmedToolCalls ? "confirm" : matchVoiceConfirmDecision(userPrompt);
       if (voiceDecision === "confirm") {
         this.pendingCloseActions.delete(conversationId);
-        const tcId = `cfm_${crypto6.randomUUID().slice(0, 8)}`;
+        const tcId = `cfm_${crypto7.randomUUID().slice(0, 8)}`;
         emit({ type: "meta", tier_used: "tier_0_fast_path", model_used: "voice-confirmation" });
         emit({
           type: "tool_status",
@@ -82151,7 +86666,7 @@ ${modelList ? `3D Models: ${modelList}
     if (allowFastPath) {
       const fp = matchFastPath(userPrompt);
       if (fp) {
-        const tcId = `fp_${crypto6.randomUUID().slice(0, 8)}`;
+        const tcId = `fp_${crypto7.randomUUID().slice(0, 8)}`;
         emit({ type: "meta", tier_used: "tier_0_fast_path", model_used: "fast-path-regex" });
         emit({
           type: "tool_status",
@@ -82229,7 +86744,7 @@ ${modelList ? `3D Models: ${modelList}
     }
     const holoMatch = isHologramPrompt(userPrompt);
     if (holoMatch.matched) {
-      const tcId = `holo_${crypto6.randomUUID().slice(0, 8)}`;
+      const tcId = `holo_${crypto7.randomUUID().slice(0, 8)}`;
       const holoRes = await this.tools.execute(
         "generate_project_hologram",
         { subject: holoMatch.subject },
@@ -82414,8 +86929,8 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
           }
         }
       }
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
+    } catch (err2) {
+      const errMsg = err2 instanceof Error ? err2.message : String(err2);
       if (tier === "tier_2_cloud" && isValidCloudApiKey(process.env.GEMINI_API_KEY)) {
         if (!fullText.trim()) {
           if (/(folder|directory|files|3d|blend|glb|status|cpu|ram|mem|gpu|temp|health|system|battery)/i.test(userPrompt)) {
@@ -82507,13 +87022,21 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
         accumulated += (accumulated ? "\n" : "") + textPart;
         emit({ type: "delta", text: textPart });
       }
-      const nativeCalls = (choiceMsg?.tool_calls || []).map((tc) => ({
-        id: tc.id || crypto6.randomUUID().slice(0, 8),
-        name: tc.function?.name || "",
-        arguments: JSON.parse(tc.function?.arguments || "{}")
-      }));
+      const nativeCalls = (choiceMsg?.tool_calls || []).map((tc) => {
+        let parsedArgs = {};
+        try {
+          parsedArgs = JSON.parse(tc.function?.arguments || "{}");
+        } catch {
+          parsedArgs = {};
+        }
+        return {
+          id: tc.id || crypto7.randomUUID().slice(0, 8),
+          name: tc.function?.name || "",
+          arguments: parsedArgs
+        };
+      });
       const hermesCalls = nativeCalls.length === 0 ? extractHermesToolCalls(textPart).map((c) => ({
-        id: crypto6.randomUUID().slice(0, 8),
+        id: crypto7.randomUUID().slice(0, 8),
         ...c
       })) : [];
       const calls = nativeCalls.length > 0 ? nativeCalls : hermesCalls;
@@ -82581,6 +87104,10 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
           }
         } else if (tc.name === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
+        } else if (tc.name === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        } else if (tc.name === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene, ui_action: "open_3d_studio" });
         } else if (tc.name === "download_artifact" && execRes.status === "ok" && execRes.data.kind === "browser_download" && execRes.data.download_url) {
           emit({
             type: "download_action",
@@ -82679,7 +87206,7 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
       for (const fc of functionCalls) {
         const callName = fc.name || "";
         const callArgs = fc.args || {};
-        const callId = fc.id || crypto6.randomUUID().slice(0, 8);
+        const callId = fc.id || crypto7.randomUUID().slice(0, 8);
         const sig = toolCallSignature(callName, callArgs);
         const cachedData = doneCalls.get(sig);
         if (cachedData) {
@@ -82771,8 +87298,8 @@ Use the Separate slider, click any 3D part, or spread your hand in Hand Tracking
 
 // server/mcp.ts
 import { spawn as spawn2 } from "node:child_process";
-import crypto7 from "node:crypto";
-import fs9 from "node:fs";
+import crypto8 from "node:crypto";
+import fs10 from "node:fs";
 var ALLOWED_STDIO_BINS = /* @__PURE__ */ new Set(["node", "npx", "python3", "python", "uvx"]);
 function isSafeRemoteUrl(rawUrl) {
   try {
@@ -82795,7 +87322,7 @@ var McpManager = class {
   }
   addLog(serverName, direction, method, payload) {
     this.logs.unshift({
-      id: crypto7.randomUUID(),
+      id: crypto8.randomUUID(),
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       server_name: serverName,
       direction,
@@ -82805,12 +87332,12 @@ var McpManager = class {
     if (this.logs.length > 100) this.logs.length = 100;
   }
   loadFromDisk() {
-    if (!fs9.existsSync(MCP_CONFIG_PATH)) {
+    if (!fs10.existsSync(MCP_CONFIG_PATH)) {
       this.servers = [];
       return;
     }
     try {
-      const raw = JSON.parse(fs9.readFileSync(MCP_CONFIG_PATH, "utf8"));
+      const raw = JSON.parse(fs10.readFileSync(MCP_CONFIG_PATH, "utf8"));
       const map = raw.mcpServers || {};
       this.servers = Object.entries(map).map(([name, cfg]) => ({
         id: name,
@@ -82832,7 +87359,7 @@ var McpManager = class {
     for (const s2 of this.servers) {
       mcpServers[s2.name] = s2.transport === "http" ? { transport: "http", url: s2.url || "", enabled: s2.enabled } : { transport: "stdio", command: s2.command || "", args: s2.args || [], enabled: s2.enabled };
     }
-    fs9.writeFileSync(MCP_CONFIG_PATH, JSON.stringify({ mcpServers }, null, 2), "utf8");
+    fs10.writeFileSync(MCP_CONFIG_PATH, JSON.stringify({ mcpServers }, null, 2), "utf8");
   }
   listServers() {
     return this.servers.map((s2) => ({
@@ -82939,10 +87466,10 @@ var McpManager = class {
       srv.tools_count = unified.length;
       srv.last_error = void 0;
       return srv;
-    } catch (err) {
+    } catch (err2) {
       srv.status = "error";
-      srv.last_error = String(err);
-      this.addLog(srv.name, "error", "connect", { error: String(err) });
+      srv.last_error = String(err2);
+      this.addLog(srv.name, "error", "connect", { error: String(err2) });
       return srv;
     }
   }
@@ -83035,9 +87562,9 @@ var McpManager = class {
           clearTimeout(timer);
           resolve(val);
         },
-        reject: (err) => {
+        reject: (err2) => {
           clearTimeout(timer);
-          reject(err);
+          reject(err2);
         }
       });
       sess.proc.stdin.write(`${JSON.stringify(payload)}
@@ -83326,759 +87853,6 @@ a{display:inline-block;padding:6px 10px;background:#fff;color:#09090b;text-decor
     { name: "content.js", content: COMPANION_CORE_JS },
     { name: "popup.html", content: popupHtml }
   ]);
-}
-
-// server/offlineMap.ts
-var import_topojson_client = __toESM(require_topojson_client(), 1);
-import crypto8 from "node:crypto";
-import fs10 from "node:fs";
-import path8 from "node:path";
-import zlib3 from "node:zlib";
-import { createRequire } from "node:module";
-var offlineMapRequire = createRequire(import.meta.url);
-var countries50m = offlineMapRequire("world-atlas/countries-50m.json");
-var MAP_CACHE_ROOT = path8.resolve(process.cwd(), ".jarvis-data", "map-cache");
-var GEOCODE_CACHE_PATH = path8.join(MAP_CACHE_ROOT, "geocode-cache.json");
-var TILE_SIZE = 256;
-var VALID_STYLES = /* @__PURE__ */ new Set([
-  "satellite",
-  "labels",
-  "roads",
-  "tactical",
-  "street",
-  "terrain"
-]);
-var KNOWN_ERROR_TILE_MD5 = /* @__PURE__ */ new Set([
-  // CartoDB "API KEY REQUIRED carto.com/basemaps/apikey" watermarked PNG
-  "15cb93f3963a637a2e7b76ce967835fc"
-]);
-function sanitizeMapStyle(raw) {
-  const s2 = String(raw || "").trim().toLowerCase();
-  return VALID_STYLES.has(s2) ? s2 : "satellite";
-}
-function detectTileMimeType(buf) {
-  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
-    return "image/jpeg";
-  }
-  if (buf.length >= 4 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70) {
-    return "image/webp";
-  }
-  return "image/png";
-}
-function isSynthesizedTileBuffer(buf) {
-  return buf.includes(Buffer.from("jarvis-synth"));
-}
-function isValidUpstreamTileBuffer(buf) {
-  if (!buf || buf.length < 100) return false;
-  const isPng = buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
-  const isJpg = buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
-  const isWebp = buf.length >= 12 && buf[0] === 82 && buf[1] === 73 && buf[2] === 70 && buf[3] === 70 && buf[8] === 87 && buf[9] === 69 && buf[10] === 66 && buf[11] === 80;
-  if (!isPng && !isJpg && !isWebp) return false;
-  if (buf.includes(Buffer.from("API KEY REQUIRED")) || buf.includes(Buffer.from("carto.com/basemaps"))) {
-    return false;
-  }
-  const md5 = crypto8.createHash("md5").update(buf).digest("hex");
-  if (KNOWN_ERROR_TILE_MD5.has(md5)) {
-    return false;
-  }
-  return true;
-}
-var CRC_TABLE2 = (() => {
-  const tbl = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    }
-    tbl[n] = c >>> 0;
-  }
-  return tbl;
-})();
-function crc322(buf) {
-  let c = 4294967295;
-  for (let i2 = 0; i2 < buf.length; i2++) {
-    c = CRC_TABLE2[(c ^ buf[i2]) & 255] ^ c >>> 8;
-  }
-  return (c ^ 4294967295) >>> 0;
-}
-function makePngChunk(type, data) {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const typeBuf = Buffer.from(type, "ascii");
-  const crcBuf = Buffer.alloc(4);
-  const combined = Buffer.concat([typeBuf, data]);
-  crcBuf.writeUInt32BE(crc322(combined), 0);
-  return Buffer.concat([len, combined, crcBuf]);
-}
-function encodeRgbaToPng(rgba, width, height, marker = "jarvis-synth") {
-  const stride = width * 4;
-  const raw = Buffer.alloc((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    const rowStart = y * (stride + 1);
-    raw[rowStart] = 0;
-    Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(raw, rowStart + 1);
-  }
-  const compressed = zlib3.deflateSync(raw, { level: 6 });
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const textData = Buffer.from(`Software\0${marker}`, "ascii");
-  return Buffer.concat([
-    signature,
-    makePngChunk("IHDR", ihdr),
-    makePngChunk("tEXt", textData),
-    makePngChunk("IDAT", compressed),
-    makePngChunk("IEND", Buffer.alloc(0))
-  ]);
-}
-function latLonToTileXY(lat, lon, zoom) {
-  const z = Math.max(0, Math.min(18, Math.floor(zoom)));
-  const n = 1 << z;
-  const clampedLat = Math.max(-85.0511, Math.min(85.0511, lat));
-  const latRad = clampedLat * Math.PI / 180;
-  const x2 = Math.max(0, Math.min(n - 1, Math.floor((lon + 180) / 360 * n)));
-  const y = Math.max(
-    0,
-    Math.min(n - 1, Math.floor((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n))
-  );
-  return { x: x2, y };
-}
-function tileXToLon(x2, n) {
-  return x2 / n * 360 - 180;
-}
-function tileYToLat(y, n) {
-  const r2 = Math.PI - 2 * Math.PI * y / n;
-  return 180 / Math.PI * Math.atan(Math.sinh(r2));
-}
-function latToMercatorYFrac(lat, z) {
-  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
-  const rad = clamped * Math.PI / 180;
-  const n = 1 << z;
-  return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
-}
-function lonToMercatorXFrac(lon, z) {
-  return (lon + 180) / 360 * (1 << z);
-}
-var cachedVectorIndex = null;
-function unwrapLonRing(raw) {
-  if (!raw || raw.length < 3) return null;
-  const coords = [];
-  let prevLon = raw[0][0];
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let sumAbsLat = 0;
-  for (let i2 = 0; i2 < raw.length; i2++) {
-    let lon = raw[i2][0];
-    const lat = raw[i2][1];
-    if (i2 > 0) {
-      while (lon - prevLon > 180) lon -= 360;
-      while (lon - prevLon < -180) lon += 360;
-    }
-    prevLon = lon;
-    if (lon < minLon) minLon = lon;
-    if (lon > maxLon) maxLon = lon;
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
-    sumAbsLat += Math.abs(lat);
-    coords.push([lon, lat]);
-  }
-  if (Math.abs(coords[coords.length - 1][0] - coords[0][0]) > 180 && sumAbsLat / coords.length > 89.2) {
-    return null;
-  }
-  return { coords, minLon, maxLon, minLat, maxLat };
-}
-function pointInRing(lon, lat, ring) {
-  if (lat < ring.minLat || lat > ring.maxLat) return false;
-  const testLons = ring.maxLon > 180 ? [lon, lon + 360] : ring.minLon < -180 ? [lon, lon - 360] : [lon];
-  for (const tl of testLons) {
-    if (tl < ring.minLon || tl > ring.maxLon) continue;
-    let inside = false;
-    const pts = ring.coords;
-    for (let i2 = 0, j = pts.length - 1; i2 < pts.length; j = i2++) {
-      const xi = pts[i2][0];
-      const yi = pts[i2][1];
-      const xj = pts[j][0];
-      const yj = pts[j][1];
-      const intersect = yi > lat !== yj > lat && tl < (xj - xi) * (lat - yi) / (yj - yi || 1e-12) + xi;
-      if (intersect) inside = !inside;
-    }
-    if (inside) return true;
-  }
-  return false;
-}
-function getVectorIndex() {
-  if (cachedVectorIndex) return cachedVectorIndex;
-  const landGeo = (0, import_topojson_client.feature)(countries50m, countries50m.objects.land);
-  const countryBorders = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.countries, (a, b) => a !== b);
-  const coastlines = (0, import_topojson_client.mesh)(countries50m, countries50m.objects.land);
-  const polygons = [];
-  const pushPoly = (ringsRaw) => {
-    const outer = unwrapLonRing(ringsRaw[0]);
-    if (!outer) return;
-    const holes = [];
-    for (let i2 = 1; i2 < ringsRaw.length; i2++) {
-      const hr = unwrapLonRing(ringsRaw[i2]);
-      if (hr) holes.push(hr);
-    }
-    polygons.push({
-      outer,
-      holes,
-      minLon: outer.minLon,
-      maxLon: outer.maxLon,
-      minLat: outer.minLat,
-      maxLat: outer.maxLat
-    });
-  };
-  if (landGeo.type === "FeatureCollection") {
-    for (const f3 of landGeo.features) {
-      const g = f3.geometry;
-      if (!g) continue;
-      if (g.type === "Polygon") {
-        pushPoly(g.coordinates);
-      } else if (g.type === "MultiPolygon") {
-        for (const poly of g.coordinates) pushPoly(poly);
-      }
-    }
-  }
-  const extractSegments = (lines) => {
-    const segs = [];
-    for (const line of lines) {
-      for (let i2 = 1; i2 < line.length; i2++) {
-        const [lon0, lat0] = line[i2 - 1];
-        const [lon1, lat1] = line[i2];
-        if (Math.abs(lon1 - lon0) > 180) continue;
-        segs.push([lon0, lat0, lon1, lat1]);
-      }
-    }
-    return segs;
-  };
-  cachedVectorIndex = {
-    polygons,
-    coastSegments: extractSegments(coastlines.coordinates),
-    borderSegments: extractSegments(countryBorders.coordinates)
-  };
-  return cachedVectorIndex;
-}
-function hash2(x2, y) {
-  const n = Math.sin(x2 * 127.1 + y * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
-}
-function fbm2(x2, y, octaves = 3) {
-  let value = 0;
-  let amp = 0.5;
-  let freq = 1;
-  for (let i2 = 0; i2 < octaves; i2++) {
-    const xi = Math.floor(x2 * freq);
-    const yi = Math.floor(y * freq);
-    const xf = x2 * freq - xi;
-    const yf = y * freq - yi;
-    const u = xf * xf * (3 - 2 * xf);
-    const v = yf * yf * (3 - 2 * yf);
-    const a = hash2(xi, yi);
-    const b = hash2(xi + 1, yi);
-    const c = hash2(xi, yi + 1);
-    const d = hash2(xi + 1, yi + 1);
-    value += (a + (b - a) * u + (c + (d - c) * u - (a + (b - a) * u)) * v) * amp;
-    freq *= 2.02;
-    amp *= 0.5;
-  }
-  return value;
-}
-function drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, alpha) {
-  let ix0 = Math.round(x0);
-  let iy0 = Math.round(y0);
-  const ix1 = Math.round(x1);
-  const iy1 = Math.round(y1);
-  const dx = Math.abs(ix1 - ix0);
-  const dy = Math.abs(iy1 - iy0);
-  const sx = ix0 < ix1 ? 1 : -1;
-  const sy = iy0 < iy1 ? 1 : -1;
-  let err = dx - dy;
-  for (let steps = 0; steps < 600; steps++) {
-    if (ix0 >= 0 && ix0 < TILE_SIZE && iy0 >= 0 && iy0 < TILE_SIZE) {
-      const idx = (iy0 * TILE_SIZE + ix0) * 4;
-      rgba[idx] = Math.round(rgba[idx] * (1 - alpha) + r2 * alpha);
-      rgba[idx + 1] = Math.round(rgba[idx + 1] * (1 - alpha) + g * alpha);
-      rgba[idx + 2] = Math.round(rgba[idx + 2] * (1 - alpha) + b * alpha);
-      rgba[idx + 3] = Math.max(rgba[idx + 3], Math.round(Math.min(1, alpha) * 255));
-    }
-    if (ix0 === ix1 && iy0 === iy1) break;
-    const e2 = 2 * err;
-    if (e2 > -dy) {
-      err -= dy;
-      ix0 += sx;
-    }
-    if (e2 < dx) {
-      err += dx;
-      iy0 += sy;
-    }
-  }
-}
-function synthesizeOfflineMapTilePng(style, z, x2, y) {
-  const safeZ = Math.max(0, Math.min(18, Math.floor(z)));
-  const n = 1 << safeZ;
-  const normX = (Math.floor(x2) % n + n) % n;
-  const clampY = Math.max(0, Math.min(n - 1, Math.floor(y)));
-  const lonMin = tileXToLon(normX, n);
-  const lonMax = tileXToLon(normX + 1, n);
-  const latMax = tileYToLat(clampY, n);
-  const latMin = tileYToLat(clampY + 1, n);
-  const vec = getVectorIndex();
-  if (style === "labels" || style === "roads") {
-    const overlay = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
-    const toPxOverlay = (lon, lat) => [
-      (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
-      (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
-    ];
-    const padO = Math.max(1.5, (lonMax - lonMin) * 0.15);
-    const drawOverlaySegs = (segs, r2, g, b, a) => {
-      for (const [lo0, la0, lo1, la1] of segs) {
-        if (Math.max(lo0, lo1) < lonMin - padO || Math.min(lo0, lo1) > lonMax + padO) continue;
-        if (Math.max(la0, la1) < latMin - padO || Math.min(la0, la1) > latMax + padO) continue;
-        const [x0, y0] = toPxOverlay(lo0, la0);
-        const [x1, y1] = toPxOverlay(lo1, la1);
-        drawTileLine(overlay, x0, y0, x1, y1, r2, g, b, a);
-      }
-    };
-    if (style === "labels") {
-      drawOverlaySegs(vec.borderSegments, 255, 255, 255, 0.45);
-      drawOverlaySegs(vec.coastSegments, 186, 230, 253, 0.35);
-    } else if (safeZ >= 10) {
-      drawOverlaySegs(vec.coastSegments, 224, 242, 254, 0.25);
-    }
-    return encodeRgbaToPng(overlay, TILE_SIZE, TILE_SIZE, "jarvis-synth");
-  }
-  const tilePolys = vec.polygons.filter((p) => {
-    if (p.maxLat < latMin || p.minLat > latMax) return false;
-    if (p.maxLon >= lonMin && p.minLon <= lonMax) return true;
-    if (p.maxLon > 180 && p.maxLon - 360 >= lonMin && p.minLon - 360 <= lonMax) return true;
-    if (p.minLon < -180 && p.maxLon + 360 >= lonMin && p.minLon + 360 <= lonMax) return true;
-    return false;
-  });
-  const GRID = 64;
-  const STEP = TILE_SIZE / GRID;
-  const landGrid = new Float32Array((GRID + 1) * (GRID + 1));
-  for (let gy = 0; gy <= GRID; gy++) {
-    const py = gy * STEP;
-    const ty = clampY + py / TILE_SIZE;
-    const lat = tileYToLat(ty, n);
-    for (let gx = 0; gx <= GRID; gx++) {
-      const px = gx * STEP;
-      const lon = tileXToLon(normX + px / TILE_SIZE, n);
-      let isLand = false;
-      for (const poly of tilePolys) {
-        if (pointInRing(lon, lat, poly.outer)) {
-          let inHole = false;
-          for (const hole of poly.holes) {
-            if (pointInRing(lon, lat, hole)) {
-              inHole = true;
-              break;
-            }
-          }
-          if (!inHole) {
-            isLand = true;
-            break;
-          }
-        }
-      }
-      landGrid[gy * (GRID + 1) + gx] = isLand ? 1 : 0;
-    }
-  }
-  const rgba = new Uint8Array(TILE_SIZE * TILE_SIZE * 4);
-  const fineFreqScale = Math.min(26, 0.25 * Math.pow(1.42, safeZ));
-  for (let py = 0; py < TILE_SIZE; py++) {
-    const ty = clampY + py / TILE_SIZE;
-    const lat = tileYToLat(ty, n);
-    const absLat = Math.abs(lat);
-    const gyF = py / STEP;
-    const gy0 = Math.min(GRID - 1, Math.floor(gyF));
-    const fy = gyF - gy0;
-    for (let px = 0; px < TILE_SIZE; px++) {
-      const lon = tileXToLon(normX + px / TILE_SIZE, n);
-      const gxF = px / STEP;
-      const gx0 = Math.min(GRID - 1, Math.floor(gxF));
-      const fx = gxF - gx0;
-      const l00 = landGrid[gy0 * (GRID + 1) + gx0];
-      const l10 = landGrid[gy0 * (GRID + 1) + gx0 + 1];
-      const l01 = landGrid[(gy0 + 1) * (GRID + 1) + gx0];
-      const l11 = landGrid[(gy0 + 1) * (GRID + 1) + gx0 + 1];
-      const landMix = (l00 * (1 - fx) + l10 * fx) * (1 - fy) + (l01 * (1 - fx) + l11 * fx) * fy;
-      const isLand = landMix >= 0.45;
-      const shelf = 1 - Math.abs(landMix - 0.5) * 1.4;
-      const nMacro = fbm2((lon + 180) * 0.055, (lat + 90) * 0.055, 3);
-      const nFine = fbm2((lon + 180) * fineFreqScale * 0.45, (lat + 90) * fineFreqScale * 0.45, 2);
-      const nMicro = safeZ >= 6 ? fbm2((lon + 180) * fineFreqScale * 2.2, (lat + 90) * fineFreqScale * 2.2, 2) : 0.5;
-      let r2 = 0;
-      let g = 0;
-      let b = 0;
-      if (style === "tactical") {
-        if (!isLand) {
-          r2 = 6 + shelf * 5;
-          g = 8 + shelf * 7;
-          b = 11 + shelf * 9;
-        } else {
-          const ridge = Math.max(0, nFine - 0.45) * 28;
-          r2 = 22 + nMacro * 12 + ridge * 0.6;
-          g = 25 + nMacro * 14 + ridge * 0.7;
-          b = 30 + nMacro * 16 + ridge * 0.8;
-        }
-      } else if (style === "street") {
-        if (!isLand) {
-          r2 = 22 + nFine * 8;
-          g = 46 + nFine * 12;
-          b = 76 + nFine * 14;
-        } else {
-          r2 = 212 + (nFine - 0.5) * 16;
-          g = 215 + (nFine - 0.5) * 14;
-          b = 204 + (nFine - 0.5) * 14;
-        }
-      } else if (style === "terrain") {
-        if (!isLand) {
-          r2 = 16 + shelf * 14;
-          g = 48 + shelf * 28;
-          b = 84 + shelf * 32;
-        } else {
-          const elev = nMacro * 0.55 + nFine * 0.35 + (nMicro - 0.5) * 0.2;
-          r2 = 78 + elev * 95;
-          g = 118 + elev * 52;
-          b = 72 + elev * 55;
-          if (elev > 0.68) {
-            r2 += 48;
-            g += 46;
-            b += 46;
-          }
-        }
-      } else {
-        if (!isLand) {
-          const shallow = Math.pow(Math.max(0, 1 - Math.abs(landMix) * 0.8) * shelf, 1.15);
-          const bathy = (nMacro - 0.5) * 14 + (nFine - 0.5) * 8 + (nMicro - 0.5) * 5;
-          r2 = 9 + shallow * 22 + bathy * 0.25;
-          g = 30 + shallow * 52 + bathy * 0.45;
-          b = 64 + shallow * 56 + bathy * 0.68;
-          if (absLat > 77 + nMacro * 5) {
-            const ice = Math.min(1, (absLat - 77) / 6);
-            r2 = r2 * (1 - ice) + 218 * ice;
-            g = g * (1 - ice) + 228 * ice;
-            b = b * (1 - ice) + 238 * ice;
-          }
-        } else {
-          const subtropical = Math.exp(-Math.pow((absLat - 23) / 11, 2));
-          const polar = Math.max(0, Math.min(1, (absLat - 65 + (nMacro - 0.5) * 8) / 10));
-          const arid = Math.max(0, Math.min(1, subtropical * (0.4 + nMacro * 0.8)));
-          const ridge = Math.max(0, (nFine * 0.62 + nMacro * 0.38 - 0.5) * 2.15);
-          const micro = (nMicro - 0.5) * 22;
-          r2 = 40 + nFine * 28 + ridge * 34 + micro * 0.8;
-          g = 80 + nMacro * 24 + nFine * 20 + ridge * 18 + micro;
-          b = 44 + nFine * 14 + ridge * 18 + micro * 0.7;
-          const tropic = Math.exp(-Math.pow(lat / 14, 2)) * (1 - arid);
-          r2 = r2 * (1 - tropic) + (26 + nFine * 18 + micro * 0.5) * tropic;
-          g = g * (1 - tropic) + (74 + nMacro * 24 + micro * 0.8) * tropic;
-          b = b * (1 - tropic) + (32 + nFine * 12 + micro * 0.4) * tropic;
-          r2 = r2 * (1 - arid) + (166 + nFine * 26 + micro * 0.7) * arid;
-          g = g * (1 - arid) + (140 + nFine * 18 + micro * 0.6) * arid;
-          b = b * (1 - arid) + (96 + nFine * 14 + micro * 0.5) * arid;
-          if (ridge > 0.3) {
-            const alpine = Math.min(1, (ridge - 0.3) * 1.4);
-            r2 = r2 * (1 - alpine) + (180 + nFine * 30) * alpine;
-            g = g * (1 - alpine) + (178 + nFine * 30) * alpine;
-            b = b * (1 - alpine) + (178 + nFine * 30) * alpine;
-          }
-          if (polar > 0) {
-            r2 = r2 * (1 - polar) + (224 + nFine * 16) * polar;
-            g = g * (1 - polar) + (232 + nFine * 14) * polar;
-            b = b * (1 - polar) + (240 + nFine * 12) * polar;
-          }
-        }
-      }
-      const idx = (py * TILE_SIZE + px) * 4;
-      rgba[idx] = Math.max(0, Math.min(255, Math.round(r2)));
-      rgba[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
-      rgba[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
-      rgba[idx + 3] = 255;
-    }
-  }
-  const toPx = (lon, lat) => [
-    (lonToMercatorXFrac(lon, safeZ) - normX) * TILE_SIZE,
-    (latToMercatorYFrac(lat, safeZ) - clampY) * TILE_SIZE
-  ];
-  const pad = Math.max(1.5, (lonMax - lonMin) * 0.15);
-  const drawSegList = (segs, r2, g, b, a) => {
-    for (const [lo0, la0, lo1, la1] of segs) {
-      if (Math.max(lo0, lo1) < lonMin - pad || Math.min(lo0, lo1) > lonMax + pad) continue;
-      if (Math.max(la0, la1) < latMin - pad || Math.min(la0, la1) > latMax + pad) continue;
-      const [x0, y0] = toPx(lo0, la0);
-      const [x1, y1] = toPx(lo1, la1);
-      drawTileLine(rgba, x0, y0, x1, y1, r2, g, b, a);
-    }
-  };
-  if (style === "tactical") {
-    drawSegList(vec.borderSegments, 148, 163, 184, 0.35);
-    drawSegList(vec.coastSegments, 226, 232, 240, 0.55);
-  } else if (style === "street") {
-    drawSegList(vec.borderSegments, 120, 120, 130, 0.55);
-    drawSegList(vec.coastSegments, 71, 85, 105, 0.72);
-  } else {
-    drawSegList(vec.borderSegments, 255, 255, 255, 0.32);
-    drawSegList(vec.coastSegments, 210, 238, 255, 0.42);
-  }
-  if (safeZ >= 10 && (style === "street" || style === "tactical")) {
-    const gridPx = style === "street" ? 32 : 64;
-    const col = style === "street" ? [255, 246, 214, 0.45] : [180, 215, 235, 0.12];
-    for (let g = gridPx; g < TILE_SIZE; g += gridPx) {
-      drawTileLine(rgba, g, 0, g, TILE_SIZE - 1, col[0], col[1], col[2], col[3]);
-      drawTileLine(rgba, 0, g, TILE_SIZE - 1, g, col[0], col[1], col[2], col[3]);
-    }
-  }
-  return encodeRgbaToPng(rgba, TILE_SIZE, TILE_SIZE, "jarvis-synth");
-}
-function getUpstreamTileUrl(style, z, x2, y) {
-  switch (style) {
-    case "labels":
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x2}`;
-    case "roads":
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x2}`;
-    case "tactical":
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x2}`;
-    case "street":
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x2}`;
-    case "terrain":
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x2}`;
-    case "satellite":
-    default:
-      return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x2}`;
-  }
-}
-async function getOrRenderMapTile(opts) {
-  const style = sanitizeMapStyle(opts.style);
-  const z = Math.max(0, Math.min(18, Math.floor(opts.z)));
-  const n = 1 << z;
-  const x2 = (Math.floor(opts.x) % n + n) % n;
-  const y = Math.max(0, Math.min(n - 1, Math.floor(opts.y)));
-  const tilePath = path8.join(MAP_CACHE_ROOT, style, String(z), String(x2), `${y}.png`);
-  let existingDiskBuf = null;
-  if (fs10.existsSync(tilePath)) {
-    try {
-      const buf = fs10.readFileSync(tilePath);
-      const isSynth = isSynthesizedTileBuffer(buf);
-      if (!isSynth && !isValidUpstreamTileBuffer(buf)) {
-        try {
-          fs10.unlinkSync(tilePath);
-        } catch {
-        }
-      } else if (buf.length > 64) {
-        if (!opts.upgradeSynthesizedOnline || !isSynth) {
-          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
-        }
-        existingDiskBuf = buf;
-      }
-    } catch {
-      existingDiskBuf = null;
-    }
-  }
-  if (opts.allowOnlineFetch) {
-    try {
-      const url = getUpstreamTileUrl(style, z, x2, y);
-      const resp = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) JARVIS-MARK-LVI/1.0",
-          Accept: "image/png,image/jpeg,image/webp,*/*"
-        },
-        signal: AbortSignal.timeout(5e3)
-      });
-      if (resp.ok) {
-        const arr = await resp.arrayBuffer();
-        const buf = Buffer.from(arr);
-        if (isValidUpstreamTileBuffer(buf)) {
-          fs10.mkdirSync(path8.dirname(tilePath), { recursive: true });
-          fs10.writeFileSync(tilePath, buf);
-          return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
-        }
-      }
-    } catch {
-    }
-  }
-  if (existingDiskBuf) {
-    return { buffer: existingDiskBuf, mimeType: detectTileMimeType(existingDiskBuf), source: "disk_cache" };
-  }
-  const synth = synthesizeOfflineMapTilePng(style, z, x2, y);
-  try {
-    fs10.mkdirSync(path8.dirname(tilePath), { recursive: true });
-    fs10.writeFileSync(tilePath, synth);
-  } catch {
-  }
-  return { buffer: synth, mimeType: "image/png", source: "offline_synth" };
-}
-async function precacheSatelliteArea(opts) {
-  const style = sanitizeMapStyle(opts.style || "satellite");
-  const minZoom = Math.max(0, Math.min(16, opts.minZoom ?? 3));
-  const maxZoom = Math.max(minZoom, Math.min(15, opts.maxZoom ?? 12));
-  const radius = Math.max(0, Math.min(4, opts.radiusTiles ?? 2));
-  const includeLabels = opts.includeLabels ?? style !== "street";
-  const coords = [];
-  const seen = /* @__PURE__ */ new Set();
-  const addCoord = (z, x2, y) => {
-    const n = 1 << z;
-    const nx = (x2 % n + n) % n;
-    if (y < 0 || y >= n) return;
-    const key = `${z}/${nx}/${y}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      coords.push({ z, x: nx, y });
-    }
-  };
-  if (opts.includeGlobalBase) {
-    for (let z = 0; z <= 2; z++) {
-      const n = 1 << z;
-      for (let x2 = 0; x2 < n; x2++) {
-        for (let y = 0; y < n; y++) {
-          addCoord(z, x2, y);
-        }
-      }
-    }
-  }
-  for (let z = minZoom; z <= maxZoom; z++) {
-    const center = latLonToTileXY(opts.lat, opts.lon, z);
-    const r2 = z <= 4 ? Math.min(radius, 1) : radius;
-    for (let dx = -r2; dx <= r2; dx++) {
-      for (let dy = -r2; dy <= r2; dy++) {
-        addCoord(z, center.x + dx, center.y + dy);
-      }
-    }
-  }
-  const tasks = [];
-  for (const c of coords) {
-    tasks.push({ style, ...c });
-    if (includeLabels && style !== "labels" && style !== "roads") {
-      tasks.push({ style: "labels", ...c });
-      if (c.z >= 9) {
-        tasks.push({ style: "roads", ...c });
-      }
-    }
-  }
-  let upstreamCached = 0;
-  let diskHits = 0;
-  let offlineSynthesized = 0;
-  const CONCURRENCY = opts.allowOnlineFetch ? 8 : 2;
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < tasks.length) {
-      const item = tasks[cursor++];
-      const res = await getOrRenderMapTile({
-        style: item.style,
-        z: item.z,
-        x: item.x,
-        y: item.y,
-        allowOnlineFetch: opts.allowOnlineFetch,
-        upgradeSynthesizedOnline: opts.allowOnlineFetch
-      });
-      if (res.source === "upstream_cached") upstreamCached += 1;
-      else if (res.source === "disk_cache") diskHits += 1;
-      else offlineSynthesized += 1;
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, Math.max(1, tasks.length)) }, () => worker()));
-  return {
-    totalTiles: tasks.length,
-    upstreamCached,
-    diskHits,
-    offlineSynthesized
-  };
-}
-function getMapCacheStats() {
-  let cachedTiles = 0;
-  let satelliteTiles = 0;
-  let labelTiles = 0;
-  let totalBytes = 0;
-  const walk = (dir, rootStyle) => {
-    if (!fs10.existsSync(dir)) return;
-    for (const ent of fs10.readdirSync(dir, { withFileTypes: true })) {
-      const full = path8.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        const nextStyle = rootStyle || ent.name;
-        walk(full, nextStyle);
-      } else if (ent.isFile() && ent.name.endsWith(".png")) {
-        cachedTiles += 1;
-        if (rootStyle === "satellite") satelliteTiles += 1;
-        else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
-        try {
-          totalBytes += fs10.statSync(full).size;
-        } catch {
-        }
-      }
-    }
-  };
-  walk(MAP_CACHE_ROOT, "");
-  const globalBaseReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
-  const worldPackReady = fs10.existsSync(path8.join(MAP_CACHE_ROOT, "satellite", "5", "16", "12.png")) && fs10.existsSync(path8.join(MAP_CACHE_ROOT, "labels", "5", "16", "12.png"));
-  return {
-    cacheDir: MAP_CACHE_ROOT,
-    cachedTiles,
-    satelliteTiles,
-    labelTiles,
-    totalBytes,
-    globalBaseReady,
-    worldPackReady
-  };
-}
-function readGeocodeCache() {
-  try {
-    if (fs10.existsSync(GEOCODE_CACHE_PATH)) {
-      const raw = JSON.parse(fs10.readFileSync(GEOCODE_CACHE_PATH, "utf8"));
-      return {
-        searches: raw.searches && typeof raw.searches === "object" ? raw.searches : {},
-        reverses: raw.reverses && typeof raw.reverses === "object" ? raw.reverses : {}
-      };
-    }
-  } catch {
-  }
-  return { searches: {}, reverses: {} };
-}
-function writeGeocodeCache(cache) {
-  try {
-    fs10.mkdirSync(path8.dirname(GEOCODE_CACHE_PATH), { recursive: true });
-    fs10.writeFileSync(GEOCODE_CACHE_PATH, JSON.stringify(cache, null, 2));
-  } catch {
-  }
-}
-function getCachedGeocodeSearch(query) {
-  const key = query.trim().toLowerCase();
-  if (!key) return null;
-  const cache = readGeocodeCache();
-  return cache.searches[key] || null;
-}
-function saveCachedGeocodeSearch(query, results) {
-  const key = query.trim().toLowerCase();
-  if (!key || !results.length) return;
-  const cache = readGeocodeCache();
-  cache.searches[key] = results.slice(0, 8);
-  const keys = Object.keys(cache.searches);
-  if (keys.length > 200) {
-    delete cache.searches[keys[0]];
-  }
-  writeGeocodeCache(cache);
-}
-function getCachedGeocodeReverse(lat, lon) {
-  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
-  const cache = readGeocodeCache();
-  return cache.reverses[key] || null;
-}
-function saveCachedGeocodeReverse(lat, lon, place) {
-  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
-  const cache = readGeocodeCache();
-  cache.reverses[key] = place;
-  const keys = Object.keys(cache.reverses);
-  if (keys.length > 400) {
-    delete cache.reverses[keys[0]];
-  }
-  writeGeocodeCache(cache);
 }
 
 // server/plugins.ts
@@ -84780,12 +88554,12 @@ async function startServer() {
         });
         router.invalidateStatusCache();
       }
-    } catch (err) {
+    } catch (err2) {
       if (controller.signal.aborted) {
         job.status = "paused";
       } else {
         job.status = "error";
-        job.error = String(err);
+        job.error = String(err2);
       }
     } finally {
       downloadAborts.delete(job.id);
@@ -84927,8 +88701,8 @@ async function startServer() {
     };
     try {
       await router.runTurn(conversationId, prompt, sendEvent, Boolean(confirmed));
-    } catch (err) {
-      sendEvent({ type: "error", error: String(err) });
+    } catch (err2) {
+      sendEvent({ type: "error", error: String(err2) });
       sendEvent({ type: "done", tier_used: "tier_2_cloud", model_used: "error" });
     } finally {
       res.end();
@@ -84956,8 +88730,8 @@ async function startServer() {
         });
         cloudOk = Boolean((resp.text || "").trim());
         cloudDetail = cloudOk ? `${model} responded` : "Empty response";
-      } catch (err) {
-        cloudDetail = err instanceof Error ? err.message.slice(0, 120) : String(err);
+      } catch (err2) {
+        cloudDetail = err2 instanceof Error ? err2.message.slice(0, 120) : String(err2);
       }
     }
     const localOk = status.bionic.available || status.lm_studio.available;
@@ -85017,8 +88791,8 @@ async function startServer() {
         plugins: storage.listPlugins(),
         servers: mcp.listServers()
       });
-    } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: err2 instanceof Error ? err2.message : String(err2) });
     }
   });
   app.post("/api/plugins/:id/toggle", (req, res) => {
@@ -85282,7 +89056,7 @@ async function startServer() {
         active_local_model: cfg.providers.active_local_model || recommendedQuickId,
         models
       });
-    } catch (err) {
+    } catch (err2) {
       const qLower = rawQ.toLowerCase();
       const filteredCurated = isDefaultBrowse ? CURATED_HUB_SEED : CURATED_HUB_SEED.filter(
         (c) => c.id.toLowerCase().includes(qLower) || c.title.toLowerCase().includes(qLower) || c.tags.some((t2) => t2.toLowerCase().includes(qLower))
@@ -85295,7 +89069,7 @@ async function startServer() {
         hardware,
         recommended_quick_id: recommendedQuickId,
         active_local_model: cfg.providers.active_local_model || recommendedQuickId,
-        error: String(err),
+        error: String(err2),
         models: fallbackModels
       });
     }
@@ -85364,12 +89138,12 @@ async function startServer() {
         readme_excerpt: readmeExcerpt,
         hardware
       });
-    } catch (err) {
+    } catch (err2) {
       res.json({
         online: false,
         id,
         author,
-        error: String(err),
+        error: String(err2),
         gguf_files: [],
         readme_excerpt: "",
         hardware
@@ -85500,8 +89274,8 @@ async function startServer() {
       downloadJobs.set(job.id, job);
       res.json({ job });
       void startOrResumeDownload(job, false);
-    } catch (err) {
-      res.status(400).json({ error: String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: String(err2) });
     }
   });
   app.post("/api/models/download/:id/pause", (req, res) => {
@@ -85550,8 +89324,8 @@ async function startServer() {
     try {
       const scan = scanConnectedFolder(requested);
       res.json(scan);
-    } catch (err) {
-      res.status(400).json({ error: String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: String(err2) });
     }
   });
   app.put("/api/models3d/folder", (req, res) => {
@@ -85561,8 +89335,8 @@ async function startServer() {
       storage.updateConfig({ ui: { connected_folder: safe } });
       const scan = scanConnectedFolder(safe);
       res.json(scan);
-    } catch (err) {
-      res.status(400).json({ error: String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: String(err2) });
     }
   });
   app.post("/api/models3d/folder/manifest", (req, res) => {
@@ -85590,8 +89364,8 @@ async function startServer() {
         return;
       }
       res.sendFile(full);
-    } catch (err) {
-      res.status(403).json({ error: String(err) });
+    } catch (err2) {
+      res.status(403).json({ error: String(err2) });
     }
   });
   app.post("/api/models3d/blend-inspect", (req, res) => {
@@ -85606,8 +89380,8 @@ async function startServer() {
       fs12.readSync(fd, buf, 0, buf.length, 0);
       fs12.closeSync(fd);
       res.json({ info: parseBlendHeaderAndBlocks(new Uint8Array(buf)), path: full, size_bytes: size });
-    } catch (err) {
-      res.status(400).json({ error: String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: String(err2) });
     }
   });
   app.post("/api/models3d/blender-create", async (req, res) => {
@@ -85632,6 +89406,62 @@ async function startServer() {
   app.delete("/api/models3d/files/:name", (req, res) => {
     const out = deleteStudioAssetFile(req.params.name || "");
     res.json(out);
+  });
+  app.post(
+    "/api/models3d/upload",
+    import_express.default.raw({ type: "application/octet-stream", limit: "50mb" }),
+    async (req, res) => {
+      try {
+        let filename = "";
+        let buffer = null;
+        if (Buffer.isBuffer(req.body)) {
+          filename = String(req.headers["x-filename"] || req.query.name || "model.glb");
+          buffer = req.body;
+        } else if (req.body && typeof req.body === "object" && typeof req.body.dataBase64 === "string") {
+          filename = String(req.body.name || "model.glb");
+          const clean = String(req.body.dataBase64).replace(/^data:[^;]+;base64,/, "");
+          buffer = Buffer.from(clean, "base64");
+        }
+        if (!buffer || !filename) {
+          res.status(400).json({ error: "Provide raw binary body with x-filename header or JSON { name, dataBase64 }." });
+          return;
+        }
+        const saved = await saveUploaded3DAsset(filename, buffer);
+        res.json(saved);
+      } catch (err2) {
+        res.status(400).json({ error: err2 instanceof Error ? err2.message : String(err2) });
+      }
+    }
+  );
+  app.post("/api/models3d/convert-blend", async (req, res) => {
+    const cfg = storage.getConfig();
+    const rel = String(req.body?.rel || "");
+    if (!rel) {
+      res.status(400).json({ error: "rel path required" });
+      return;
+    }
+    try {
+      let full;
+      if (rel.startsWith(".jarvis-data/models3d/")) {
+        full = resolveSafeConnectedFile(MODELS_3D_DIR, rel.replace(".jarvis-data/models3d/", ""));
+      } else {
+        const root = resolveSafeConnectedFolder(cfg.ui.connected_folder);
+        full = resolveSafeConnectedFile(root, rel);
+      }
+      const fd = fs12.openSync(full, "r");
+      const size = fs12.statSync(full).size;
+      const buf = Buffer.alloc(Math.min(size, 524288));
+      fs12.readSync(fd, buf, 0, buf.length, 0);
+      fs12.closeSync(fd);
+      const blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buf));
+      const conv = await convertBlendToGlbIfAvailable(full);
+      res.json({
+        blend_info: blendInfo,
+        ...conv
+      });
+    } catch (err2) {
+      res.status(400).json({ error: err2 instanceof Error ? err2.message : String(err2) });
+    }
   });
   app.get("/api/health", (_req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -85701,8 +89531,8 @@ async function startServer() {
         secrets[key] = encryptVaultBlob(cleanToken);
         fs12.mkdirSync(DATA_DIR, { recursive: true });
         fs12.writeFileSync(SOCIAL_SECRETS_FILE, JSON.stringify(secrets, null, 2), { mode: 384 });
-      } catch (err) {
-        res.status(500).json({ error: `Failed to store credential securely: ${String(err)}` });
+      } catch (err2) {
+        res.status(500).json({ error: `Failed to store credential securely: ${String(err2)}` });
         return;
       }
     }
@@ -85841,8 +89671,8 @@ async function startServer() {
             return;
           }
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+      } catch (err2) {
+        const msg = err2 instanceof Error ? err2.message : String(err2);
         if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) {
           imageGenQuotaBlockedUntil = Date.now() + 30 * 6e4;
           console.warn("[MediaStudio] Cloud image quota unavailable \u2014 using local procedural renderer for 30m.");
@@ -85912,8 +89742,8 @@ async function startServer() {
           });
           return;
         }
-      } catch (err) {
-        console.warn("[MediaStudio] Gemini video fallback:", err instanceof Error ? err.message : String(err));
+      } catch (err2) {
+        console.warn("[MediaStudio] Gemini video fallback:", err2 instanceof Error ? err2.message : String(err2));
       }
     }
     res.json({
@@ -86095,8 +89925,8 @@ async function startServer() {
           model
         });
         return;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+      } catch (err2) {
+        lastError = err2 instanceof Error ? err2.message : String(err2);
         if (/(?:permission_denied|api_key_invalid|401|403)/i.test(lastError)) {
           sttAuthBlockedUntil = Date.now() + 18e4;
           break;
@@ -86251,8 +90081,8 @@ async function startServer() {
           return;
         }
         ttsModelCooldownUntil.set(ttsModel, Date.now() + 1e4);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+      } catch (err2) {
+        const msg = err2 instanceof Error ? err2.message : String(err2);
         if (/400|invalid_argument/i.test(msg)) {
           try {
             const plainPart = await attemptTtsCall(false);
@@ -86390,7 +90220,7 @@ ${rawText.slice(0, 8e3)}`
     res.send(zipBuf);
   });
   app.post("/api/config/api-key", (req, res) => {
-    const rawKey = String(req.body?.apiKey || "").trim();
+    const rawKey = String(req.body?.apiKey ?? req.body?.api_key ?? "").trim();
     if (!isValidGeminiApiKey(rawKey)) {
       res.status(400).json({
         error: "Invalid API key format. Provide a valid Gemini API key (at least 24 characters)."
@@ -86408,8 +90238,8 @@ ${rawText.slice(0, 8e3)}`
         JSON.stringify({ encrypted: encryptVaultBlob(rawKey), updated_at: (/* @__PURE__ */ new Date()).toISOString() }, null, 2),
         { mode: 384 }
       );
-    } catch (err) {
-      res.status(500).json({ error: `Failed to persist encrypted API key: ${String(err)}` });
+    } catch (err2) {
+      res.status(500).json({ error: `Failed to persist encrypted API key: ${String(err2)}` });
       return;
     }
     const currentCfg = storage.getConfig();
@@ -86487,8 +90317,8 @@ ${rawText.slice(0, 8e3)}`
       fs12.mkdirSync(DATA_DIR, { recursive: true });
       fs12.writeFileSync(BUG_REPORTS_FILE, JSON.stringify(existing, null, 2));
       res.json({ ok: true, report: entry });
-    } catch (err) {
-      res.status(500).json({ error: `Failed to save bug report: ${String(err)}` });
+    } catch (err2) {
+      res.status(500).json({ error: `Failed to save bug report: ${String(err2)}` });
     }
   });
   const sendArtifactDownload = (res, filePath, downloadName, contentType) => {
@@ -86503,9 +90333,9 @@ ${rawText.slice(0, 8e3)}`
     res.setHeader("Content-Length", String(stat3.size));
     res.setHeader("Content-Disposition", `attachment; filename="${downloadName}"`);
     const stream = fs12.createReadStream(filePath);
-    stream.on("error", (err) => {
+    stream.on("error", (err2) => {
       if (!res.headersSent) {
-        res.status(500).json({ error: `Download stream failed: ${String(err)}` });
+        res.status(500).json({ error: `Download stream failed: ${String(err2)}` });
       } else {
         res.end();
       }
@@ -86519,8 +90349,8 @@ ${rawText.slice(0, 8e3)}`
   app.post("/api/packaging/appimage/build", (_req, res) => {
     try {
       res.json(buildLinuxAppImage());
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
     }
   });
   app.get(["/api/packaging/appimage/download", `/downloads/${APPIMAGE_FILENAME}`], (_req, res) => {
@@ -86529,8 +90359,8 @@ ${rawText.slice(0, 8e3)}`
         buildLinuxAppImage();
       }
       sendArtifactDownload(res, APPIMAGE_PATH, APPIMAGE_FILENAME, "application/octet-stream");
-    } catch (err) {
-      res.status(500).json({ error: `AppImage download failed: ${String(err)}` });
+    } catch (err2) {
+      res.status(500).json({ error: `AppImage download failed: ${String(err2)}` });
     }
   });
   app.get("/api/packaging/windows/info", (_req, res) => {
@@ -86540,8 +90370,8 @@ ${rawText.slice(0, 8e3)}`
   app.post("/api/packaging/windows/build", (_req, res) => {
     try {
       res.json(buildWindowsBundle());
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
     }
   });
   app.get(["/api/packaging/windows/download", `/downloads/${WINDOWS_BUNDLE_FILENAME}`], (_req, res) => {
@@ -86550,8 +90380,8 @@ ${rawText.slice(0, 8e3)}`
         buildWindowsBundle();
       }
       sendArtifactDownload(res, WINDOWS_BUNDLE_PATH, WINDOWS_BUNDLE_FILENAME, "application/zip");
-    } catch (err) {
-      res.status(500).json({ error: `Windows bundle download failed: ${String(err)}` });
+    } catch (err2) {
+      res.status(500).json({ error: `Windows bundle download failed: ${String(err2)}` });
     }
   });
   app.get("/api/packaging/android/info", (_req, res) => {
@@ -86561,8 +90391,8 @@ ${rawText.slice(0, 8e3)}`
   app.post("/api/packaging/android/build", (_req, res) => {
     try {
       res.json(buildAndroidApk());
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
     }
   });
   app.get(["/api/packaging/android/download", `/downloads/${APK_FILENAME}`], (_req, res) => {
@@ -86571,8 +90401,8 @@ ${rawText.slice(0, 8e3)}`
         buildAndroidApk();
       }
       sendArtifactDownload(res, APK_PATH, APK_FILENAME, "application/vnd.android.package-archive");
-    } catch (err) {
-      res.status(500).json({ error: `Android APK download failed: ${String(err)}` });
+    } catch (err2) {
+      res.status(500).json({ error: `Android APK download failed: ${String(err2)}` });
     }
   });
   const collectSourceZipEntries = () => {
@@ -86849,30 +90679,10 @@ ${rawText.slice(0, 8e3)}`
       const now = (/* @__PURE__ */ new Date()).toISOString();
       storage.updateConfig({ cloud_sync: { last_sync_iso: now } });
       res.json({ imported_at: now, ...stats });
-    } catch (err) {
-      res.status(400).json({ error: String(err) });
+    } catch (err2) {
+      res.status(400).json({ error: String(err2) });
     }
   });
-  const OFFLINE_GEO_GAZETTEER = [
-    { name: "Casablanca", lat: 33.5731, lon: -7.5898, region: "Morocco", tier: "city" },
-    { name: "Rabat", lat: 34.0209, lon: -6.8416, region: "Morocco", tier: "city" },
-    { name: "Marrakesh", lat: 31.6295, lon: -7.9811, region: "Morocco", tier: "city" },
-    { name: "Chefchaouen", lat: 35.1688, lon: -5.2636, region: "Rif Mountains, Morocco", tier: "village" },
-    { name: "Tangier", lat: 35.7595, lon: -5.834, region: "Morocco", tier: "city" },
-    { name: "Fes", lat: 34.0181, lon: -5.0078, region: "Morocco", tier: "city" },
-    { name: "Morocco", lat: 31.8, lon: -6.5, region: "North Africa", tier: "country" },
-    { name: "Paris", lat: 48.8566, lon: 2.3522, region: "France", tier: "city" },
-    { name: "London", lat: 51.5072, lon: -0.1276, region: "United Kingdom", tier: "city" },
-    { name: "Madrid", lat: 40.4168, lon: -3.7038, region: "Spain", tier: "city" },
-    { name: "Tokyo", lat: 35.6762, lon: 139.6503, region: "Japan", tier: "city" },
-    { name: "New York", lat: 40.7128, lon: -74.006, region: "United States", tier: "city" },
-    { name: "Dubai", lat: 25.2048, lon: 55.2708, region: "UAE", tier: "city" },
-    { name: "Cairo", lat: 30.0444, lon: 31.2357, region: "Egypt", tier: "city" },
-    { name: "Zermatt", lat: 46.0207, lon: 7.7491, region: "Swiss Alps", tier: "village" },
-    { name: "Hallstatt", lat: 47.5622, lon: 13.6493, region: "Austria", tier: "village" },
-    { name: "Ouarzazate", lat: 30.9189, lon: -6.8934, region: "Morocco", tier: "village" },
-    { name: "Essaouira", lat: 31.5085, lon: -9.7595, region: "Morocco", tier: "village" }
-  ];
   app.get("/api/map/tile/:style/:z/:x/:y", async (req, res) => {
     const style = sanitizeMapStyle(String(req.params.style || "satellite"));
     const z = Number.parseInt(String(req.params.z || "0"), 10);
@@ -86896,8 +90706,40 @@ ${rawText.slice(0, 8e3)}`
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("X-Jarvis-Map-Source", tile.source);
       res.send(tile.buffer);
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
+    }
+  });
+  app.get("/api/map/tile-bmp/:style/:z/:x/:y", async (req, res) => {
+    const style = sanitizeMapStyle(String(req.params.style || "satellite"));
+    const z = Number.parseInt(String(req.params.z || "0"), 10);
+    const x2 = Number.parseInt(String(req.params.x || "0"), 10);
+    const y = Number.parseInt(String(req.params.y || "0").replace(/\.\w+$/, ""), 10);
+    if (!Number.isFinite(z) || !Number.isFinite(x2) || !Number.isFinite(y) || z < 0 || z > 18) {
+      res.status(400).json({ error: "Invalid tile coordinates." });
+      return;
+    }
+    const cfg = storage.getConfig();
+    const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
+    try {
+      const tile = await getOrRenderMapTile({
+        style,
+        z,
+        x: x2,
+        y,
+        allowOnlineFetch: allowOnline
+      });
+      const bmp = tileBufferToBmp32(tile.buffer);
+      if (!bmp) {
+        res.status(422).json({ error: "Failed to decode tile image to BGRA BMP." });
+        return;
+      }
+      res.setHeader("Content-Type", "image/bmp");
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-Jarvis-Map-Source", tile.source);
+      res.send(bmp);
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
     }
   });
   app.get("/api/map/cache-status", (_req, res) => {
@@ -86935,8 +90777,8 @@ ${rawText.slice(0, 8e3)}`
         ...result,
         stats: getMapCacheStats()
       });
-    } catch (err) {
-      res.status(500).json({ error: String(err) });
+    } catch (err2) {
+      res.status(500).json({ error: String(err2) });
     }
   });
   app.get("/api/geocode/search", async (req, res) => {
@@ -86989,18 +90831,10 @@ ${rawText.slice(0, 8e3)}`
         }
       }
       if (placeName === parsedCoords.label) {
-        let nearest = OFFLINE_GEO_GAZETTEER[0];
-        let bestDist = Infinity;
-        for (const p of OFFLINE_GEO_GAZETTEER) {
-          const d = Math.hypot(p.lat - parsedCoords.lat, p.lon - parsedCoords.lon);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = p;
-          }
-        }
-        if (bestDist < 4.5) {
-          placeName = `Near ${nearest.name} (${parsedCoords.label})`;
-          region = nearest.region;
+        const rev = reverseOfflineGazetteer(parsedCoords.lat, parsedCoords.lon);
+        if (rev.distDeg < 4.5) {
+          placeName = `${rev.place.name} (${parsedCoords.label})`;
+          region = rev.place.region;
         }
       }
       res.json({
@@ -87060,19 +90894,8 @@ ${rawText.slice(0, 8e3)}`
       res.json({ results: cachedSearch, source: "disk_cache" });
       return;
     }
-    const ql = q.toLowerCase();
-    const offline = OFFLINE_GEO_GAZETTEER.filter(
-      (p) => p.name.toLowerCase().includes(ql) || p.region.toLowerCase().includes(ql)
-    ).map((p, idx) => ({
-      id: `off-${idx}-${p.name.toLowerCase().replace(/\s+/g, "-")}`,
-      name: p.name,
-      displayName: `${p.name}, ${p.region}`,
-      lat: p.lat,
-      lon: p.lon,
-      region: p.region,
-      tier: p.tier
-    }));
-    res.json({ results: offline, source: "offline" });
+    const offline = searchOfflineGazetteer(q, 8);
+    res.json({ results: offline, source: "offline_gazetteer" });
   });
   app.get("/api/geocode/reverse", async (req, res) => {
     const lat = Number(req.query.lat);
@@ -87118,43 +90941,55 @@ ${rawText.slice(0, 8e3)}`
       res.json({ place: cachedRev, source: "disk_cache" });
       return;
     }
-    let best = OFFLINE_GEO_GAZETTEER[0];
-    let bestDist = Infinity;
-    for (const p of OFFLINE_GEO_GAZETTEER) {
-      const d = Math.hypot(p.lat - lat, p.lon - lon);
-      if (d < bestDist) {
-        bestDist = d;
-        best = p;
-      }
-    }
-    const label = bestDist < 4.5 ? `Near ${best.name}` : `Coordinates ${lat.toFixed(2)}\xB0, ${lon.toFixed(2)}\xB0`;
+    const rev = reverseOfflineGazetteer(lat, lon);
     res.json({
-      place: {
-        id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-        name: label,
-        displayName: `${label} (${best.region})`,
-        lat,
-        lon,
-        region: bestDist < 8 ? best.region : "Earth Sector",
-        tier: bestDist < 2.5 ? best.tier : "city"
-      },
-      source: "offline"
+      place: rev.place,
+      source: "offline_gazetteer"
     });
   });
   if (process.env.NODE_ENV !== "production") {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = "true";
+    }
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: "spa"
     });
+    if (process.env.DISABLE_HMR === "true") {
+      let cachedNoHmrClient = null;
+      app.get("/@vite/client", async (_req, res, next) => {
+        try {
+          if (!cachedNoHmrClient) {
+            const transformed = await vite.transformRequest("/@vite/client");
+            if (transformed?.code) {
+              cachedNoHmrClient = transformed.code.replace(
+                /transport\.connect\(createHMRHandler\(handleMessage\)\);?/g,
+                "/* HMR disabled: WebSocket connect suppressed */"
+              ).replace(
+                /setupForwardConsoleHandler\(transport,\s*forwardConsole\);?/g,
+                "/* HMR disabled: console forwarding suppressed */"
+              );
+            }
+          }
+          if (cachedNoHmrClient) {
+            res.status(200).setHeader("Content-Type", "application/javascript; charset=utf-8").setHeader("Cache-Control", "no-store").end(cachedNoHmrClient);
+            return;
+          }
+          next();
+        } catch (err2) {
+          next(err2);
+        }
+      });
+    }
     app.get(["/website", "/website/", "/website.html"], async (req, res, next) => {
       try {
         const templatePath = path10.resolve(process.cwd(), "website.html");
         const rawHtml = fs12.readFileSync(templatePath, "utf8");
         const html = await vite.transformIndexHtml(req.originalUrl, rawHtml);
         res.status(200).setHeader("Content-Type", "text/html").end(html);
-      } catch (err) {
-        next(err);
+      } catch (err2) {
+        next(err2);
       }
     });
     app.use(vite.middlewares);
@@ -87164,8 +90999,8 @@ ${rawText.slice(0, 8e3)}`
     });
     app.use(import_express.default.static(path10.resolve(process.cwd(), "dist")));
   }
-  app.use((err, _req, res, _next) => {
-    const message = err instanceof Error ? err.message : "Internal server error";
+  app.use((err2, _req, res, _next) => {
+    const message = err2 instanceof Error ? err2.message : "Internal server error";
     if (!res.headersSent) {
       res.status(500).json({ error: message });
     }
@@ -87194,11 +91029,11 @@ ${rawText.slice(0, 8e3)}`
 process.on("unhandledRejection", (reason) => {
   console.error("[JARVIS] Unhandled rejection:", reason);
 });
-process.on("uncaughtException", (err) => {
-  console.error("[JARVIS] Uncaught exception:", err);
+process.on("uncaughtException", (err2) => {
+  console.error("[JARVIS] Uncaught exception:", err2);
 });
-startServer().catch((err) => {
-  console.error("Failed to start JARVIS server:", err);
+startServer().catch((err2) => {
+  console.error("Failed to start JARVIS server:", err2);
   process.exit(1);
 });
 export {

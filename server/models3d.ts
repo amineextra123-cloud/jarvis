@@ -10,7 +10,32 @@ import { WORKSPACE_ROOT } from "./telemetry.ts";
 const execFileAsync = promisify(execFile);
 
 export const MODELS_3D_DIR = path.join(DATA_DIR, "models3d");
-const MODEL_3D_EXTS = new Set([".blend", ".glb", ".gltf", ".obj", ".stl", ".fbx", ".ply"]);
+export const MODEL_3D_EXTS = new Set([
+  ".blend",
+  ".glb",
+  ".gltf",
+  ".obj",
+  ".stl",
+  ".ply",
+  ".fbx",
+  ".dae",
+  ".3mf",
+  ".amf",
+  ".3ds",
+  ".lwo",
+  ".pcd",
+  ".kmz",
+  ".md2",
+  ".off",
+  ".gcode",
+  ".pdb",
+  ".svg",
+  ".bvh",
+  ".splat",
+  ".ksplat",
+  ".spz",
+]);
+export const MAX_UPLOAD_3D_BYTES = 50 * 1024 * 1024;
 const HOME_ROOT = os.homedir();
 
 fs.mkdirSync(MODELS_3D_DIR, { recursive: true });
@@ -137,11 +162,8 @@ export function scanConnectedFolder(folderPath?: string): {
           const is3d = MODEL_3D_EXTS.has(ext);
           const relPath = path.relative(root, full);
           let blendInfo: BlendFileHeaderInfo | undefined;
-          if (ext === ".blend") {
-            const fd = fs.openSync(full, "r");
-            const buf = Buffer.alloc(Math.min(st.size, 65536));
-            fs.readSync(fd, buf, 0, buf.length, 0);
-            fs.closeSync(fd);
+          if (ext === ".blend" && st.size <= 16 * 1024 * 1024) {
+            const buf = fs.readFileSync(full);
             blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buf));
           }
           files.push({
@@ -503,3 +525,140 @@ export async function generateBlenderAssetOnDisk(opts: {
     rendered_blend_path: renderedPath,
   };
 }
+
+export async function convertBlendToGlbIfAvailable(blendPath: string): Promise<{
+  converted: boolean;
+  blender_cli_available: boolean;
+  glb_name?: string;
+  glb_rel?: string;
+  glb_url?: string;
+  reason?: string;
+}> {
+  if (!fs.existsSync(blendPath) || !fs.statSync(blendPath).isFile()) {
+    return { converted: false, blender_cli_available: false, reason: "Source .blend file not found." };
+  }
+  let blenderBin = "";
+  try {
+    const { stdout } = await execFileAsync("which", ["blender"], { timeout: 600 });
+    blenderBin = stdout.trim();
+  } catch {
+    blenderBin = "";
+  }
+  if (!blenderBin) {
+    return {
+      converted: false,
+      blender_cli_available: false,
+      reason: "Decoded natively via built-in SDNA Blender mesh engine (no Blender CLI required).",
+    };
+  }
+
+  fs.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  const baseName = path.basename(blendPath, path.extname(blendPath)).replace(/[^a-zA-Z0-9_-]/g, "_") || "blend_export";
+  const glbName = `${baseName}_converted.glb`;
+  const outGlb = path.join(MODELS_3D_DIR, glbName);
+  const pyExpr = `import bpy; bpy.ops.export_scene.gltf(filepath=${JSON.stringify(outGlb)}, export_format='GLB')`;
+
+  try {
+    await execFileAsync(blenderBin, ["--background", blendPath, "--python-expr", pyExpr], { timeout: 45_000 });
+    if (fs.existsSync(outGlb) && fs.statSync(outGlb).size > 0) {
+      const glbRel = `.jarvis-data/models3d/${glbName}`;
+      return {
+        converted: true,
+        blender_cli_available: true,
+        glb_name: glbName,
+        glb_rel: glbRel,
+        glb_url: `/api/models3d/file?rel=${encodeURIComponent(glbRel)}`,
+      };
+    }
+    return {
+      converted: false,
+      blender_cli_available: true,
+      reason: "Blender ran but did not produce a GLB output file.",
+    };
+  } catch (err) {
+    return {
+      converted: false,
+      blender_cli_available: true,
+      reason: `Blender conversion error: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function saveUploaded3DAsset(
+  filename: string,
+  buffer: Buffer
+): Promise<{
+  name: string;
+  ext: string;
+  rel: string;
+  url: string;
+  size_bytes: number;
+  blend_info?: BlendFileHeaderInfo;
+  converted_from_blend: boolean;
+  blender_cli_available: boolean;
+  conversion_note?: string;
+}> {
+  fs.mkdirSync(MODELS_3D_DIR, { recursive: true });
+  const rawBase = path.basename(String(filename || "model.glb").trim());
+  const ext = path.extname(rawBase).toLowerCase();
+  if (!MODEL_3D_EXTS.has(ext)) {
+    throw new Error(`Unsupported 3D format: ${ext || "unknown"}`);
+  }
+  if (buffer.length <= 0) {
+    throw new Error("Uploaded 3D file is empty.");
+  }
+  if (buffer.length > MAX_UPLOAD_3D_BYTES) {
+    throw new Error(`File exceeds max upload limit of ${Math.round(MAX_UPLOAD_3D_BYTES / (1024 * 1024))} MB.`);
+  }
+
+  const stem = path
+    .basename(rawBase, ext)
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .slice(0, 80) || "model";
+  const safeName = `${stem}${ext}`;
+  const destPath = path.join(MODELS_3D_DIR, safeName);
+  fs.writeFileSync(destPath, buffer);
+
+  const rel = `.jarvis-data/models3d/${safeName}`;
+  const url = `/api/models3d/file?rel=${encodeURIComponent(rel)}`;
+
+  let blendInfo: BlendFileHeaderInfo | undefined;
+  let convertedFromBlend = false;
+  let blenderCliAvailable = false;
+  let conversionNote: string | undefined;
+
+  if (ext === ".blend") {
+    // Parse full buffer so zstd decompression and trailing DNA1 SDNA table decode accurately
+    blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buffer));
+    const conv = await convertBlendToGlbIfAvailable(destPath);
+    blenderCliAvailable = conv.blender_cli_available;
+    if (conv.converted && conv.glb_url && conv.glb_rel && conv.glb_name) {
+      convertedFromBlend = true;
+      return {
+        name: safeName,
+        ext,
+        rel: conv.glb_rel,
+        url: conv.glb_url,
+        size_bytes: buffer.length,
+        blend_info: blendInfo,
+        converted_from_blend: true,
+        blender_cli_available: true,
+        conversion_note: `Converted ${safeName} → ${conv.glb_name} via Blender CLI.`,
+      };
+    }
+    conversionNote = conv.reason;
+  }
+
+  return {
+    name: safeName,
+    ext,
+    rel,
+    url,
+    size_bytes: buffer.length,
+    blend_info: blendInfo,
+    converted_from_blend: convertedFromBlend,
+    blender_cli_available: blenderCliAvailable,
+    conversion_note: conversionNote,
+  };
+}
+

@@ -5,9 +5,11 @@ import { promisify } from "node:util";
 import { GoogleGenAI } from "@google/genai";
 import { buildProjectHologramBlueprint } from "../src/lib/hologramBlueprints.ts";
 import { parseGithubRepoRef } from "../src/lib/routerLogic.ts";
+import { parseCoordinatesQuery } from "../src/lib/geoMath.ts";
 import type { AppLanguage, HologramShape, PermissionPolicy, RiskTier, ToolDescriptor } from "../src/types/jarvis.ts";
 import { HUD_THEMES, resolveHudThemeQuery } from "../src/lib/themes.ts";
 import { VOICE_PROFILES, resolveVoiceProfile } from "../src/lib/voices.ts";
+import { getCachedGeocodeSearch, searchOfflineGazetteer } from "./offlineMap.ts";
 import {
   deleteStudioAssetFile,
   generateBlenderAssetOnDisk,
@@ -652,6 +654,23 @@ export const BUILTIN_TOOLS: ToolDescriptor[] = [
         tone_mode: { type: "string", enum: ["formal", "sarcastic"] },
         language: { type: "string", enum: ["en", "ary", "fr", "ar", "es"] },
         mic_muted: { type: "boolean" },
+        user_voice_waves_enabled: {
+          type: "boolean",
+          description: "Show or hide the moving voice waves / mic-reactive animations when the user is talking (never disables the sphere or JARVIS's own speaking waves).",
+        },
+        orb_speech_effect: {
+          type: "string",
+          enum: ["waves", "spikes", "off"],
+          description: "Controls the outer lines/net overlay on the classic sphere when speaking: 'waves' replaces the spiky net with smooth expanding wave rings, 'spikes' restores the original protruding wireframe net and inner crystal mesh, and 'off' keeps only the clean dotted sphere.",
+        },
+        message_send_delay_seconds: {
+          type: "number",
+          description: "Seconds JARVIS waits in silence after you stop talking before sending your message (0 to 5 seconds, default 2).",
+        },
+        silence_duration_ms: {
+          type: "number",
+          description: "Milliseconds JARVIS waits in silence after you stop talking before sending your message (0 to 5000 ms, default 2000).",
+        },
         tts_output_enabled: { type: "boolean" },
         always_on_mic: { type: "boolean" },
         barge_in_enabled: { type: "boolean" },
@@ -1179,60 +1198,131 @@ export class ToolExecutor {
         }
 
         case "geocode_and_route": {
-          const q = String(args.query || "").trim();
+          const q = String(args.query || args.origin || "").trim();
           const dest = String(args.destination || "").trim();
-          const nomUrl = new URL("https://nominatim.openstreetmap.org/search");
-          nomUrl.searchParams.set("q", q);
-          nomUrl.searchParams.set("format", "json");
-          nomUrl.searchParams.set("limit", "3");
+          const cfg = this.storage.getConfig();
+          const allowOnline = !cfg.providers.simulate_offline && cfg.providers.routing_mode !== "offline_only";
 
-          const nomResp = await fetch(nomUrl.toString(), {
-            headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" },
-          });
-          const places = (await nomResp.json()) as Array<{ display_name: string; lat: string; lon: string }>;
-          if (!places.length) {
-            return { status: "ok", risk_tier: "T0", data: { query: q, places: [] } };
-          }
-          const origin = places[0];
-          const result: Record<string, unknown> = {
-            origin: { name: origin.display_name, lat: Number(origin.lat), lon: Number(origin.lon) },
+          const resolvePlaceOfflineFirst = async (
+            placeQuery: string
+          ): Promise<{ name: string; lat: number; lon: number; source: string } | null> => {
+            const coords = parseCoordinatesQuery(placeQuery);
+            if (coords) {
+              return { name: coords.label, lat: coords.lat, lon: coords.lon, source: "coordinates" };
+            }
+            if (allowOnline) {
+              try {
+                const nomUrl = new URL("https://nominatim.openstreetmap.org/search");
+                nomUrl.searchParams.set("q", placeQuery);
+                nomUrl.searchParams.set("format", "json");
+                nomUrl.searchParams.set("limit", "3");
+                const nomResp = await fetch(nomUrl.toString(), {
+                  headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" },
+                  signal: AbortSignal.timeout(2500),
+                });
+                if (nomResp.ok) {
+                  const places = (await nomResp.json()) as Array<{ display_name: string; lat: string; lon: string }>;
+                  if (places.length) {
+                    return {
+                      name: places[0].display_name,
+                      lat: Number(places[0].lat),
+                      lon: Number(places[0].lon),
+                      source: "nominatim",
+                    };
+                  }
+                }
+              } catch {
+                // Fall back to offline cache/gazetteer cleanly
+              }
+            }
+            const cached = getCachedGeocodeSearch(placeQuery);
+            if (cached?.length) {
+              return {
+                name: cached[0].displayName || cached[0].name,
+                lat: cached[0].lat,
+                lon: cached[0].lon,
+                source: "disk_cache",
+              };
+            }
+            const gaz = searchOfflineGazetteer(placeQuery, 3);
+            if (gaz.length) {
+              return {
+                name: gaz[0].displayName || gaz[0].name,
+                lat: gaz[0].lat,
+                lon: gaz[0].lon,
+                source: "offline_gazetteer",
+              };
+            }
+            return null;
           };
 
-          // Weather via Open-Meteo
-          try {
-            const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${origin.lat}&longitude=${origin.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
-            const wResp = await fetch(wUrl);
-            const wJson = (await wResp.json()) as { current?: Record<string, unknown> };
-            if (wJson.current) result.weather = wJson.current;
-          } catch {
-            // Optional weather check
+          const origin = await resolvePlaceOfflineFirst(q);
+          if (!origin) {
+            return {
+              status: "ok",
+              risk_tier: "T0",
+              data: { query: q, places: [], source: allowOnline ? "online_or_offline" : "offline_gazetteer" },
+            };
+          }
+          const result: Record<string, unknown> = {
+            origin: { name: origin.name, lat: origin.lat, lon: origin.lon },
+            source: origin.source,
+          };
+
+          if (allowOnline) {
+            try {
+              const wUrl = `https://api.open-meteo.com/v1/forecast?latitude=${origin.lat}&longitude=${origin.lon}&current=temperature_2m,wind_speed_10m,weather_code`;
+              const wResp = await fetch(wUrl, { signal: AbortSignal.timeout(2000) });
+              const wJson = (await wResp.json()) as { current?: Record<string, unknown> };
+              if (wJson.current) result.weather = wJson.current;
+            } catch {
+              // Optional weather check
+            }
           }
 
           if (dest) {
-            const destUrl = new URL("https://nominatim.openstreetmap.org/search");
-            destUrl.searchParams.set("q", dest);
-            destUrl.searchParams.set("format", "json");
-            destUrl.searchParams.set("limit", "1");
-            const dResp = await fetch(destUrl.toString(), {
-              headers: { "User-Agent": "JARVIS-Desktop-Copilot/1.0" },
-            });
-            const destPlaces = (await dResp.json()) as Array<{ display_name: string; lat: string; lon: string }>;
-            if (destPlaces.length) {
-              const target = destPlaces[0];
+            const target = await resolvePlaceOfflineFirst(dest);
+            if (target) {
               result.destination = {
-                name: target.display_name,
-                lat: Number(target.lat),
-                lon: Number(target.lon),
+                name: target.name,
+                lat: target.lat,
+                lon: target.lon,
               };
-              const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${target.lon},${target.lat}?overview=false`;
-              const rResp = await fetch(osrmUrl);
-              const rJson = (await rResp.json()) as {
-                routes?: Array<{ distance: number; duration: number }>;
-              };
-              if (rJson.routes?.length) {
+              let routedOnline = false;
+              if (allowOnline) {
+                try {
+                  const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${target.lon},${target.lat}?overview=false`;
+                  const rResp = await fetch(osrmUrl, { signal: AbortSignal.timeout(2500) });
+                  const rJson = (await rResp.json()) as {
+                    routes?: Array<{ distance: number; duration: number }>;
+                  };
+                  if (rJson.routes?.length) {
+                    result.route = {
+                      distance_km: Number((rJson.routes[0].distance / 1000).toFixed(2)),
+                      duration_min: Number((rJson.routes[0].duration / 60).toFixed(1)),
+                      mode: "osrm_driving",
+                    };
+                    routedOnline = true;
+                  }
+                } catch {
+                  // Fall back to offline great-circle distance calculation
+                }
+              }
+              if (!routedOnline) {
+                const R = 6371;
+                const dLat = ((target.lat - origin.lat) * Math.PI) / 180;
+                const dLon = ((target.lon - origin.lon) * Math.PI) / 180;
+                const a =
+                  Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                  Math.cos((origin.lat * Math.PI) / 180) *
+                    Math.cos((target.lat * Math.PI) / 180) *
+                    Math.sin(dLon / 2) *
+                    Math.sin(dLon / 2);
+                const distKm = R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
                 result.route = {
-                  distance_km: Number((rJson.routes[0].distance / 1000).toFixed(2)),
-                  duration_min: Number((rJson.routes[0].duration / 60).toFixed(1)),
+                  distance_km: Number(distKm.toFixed(2)),
+                  duration_min: Number(((distKm / 85) * 60).toFixed(1)),
+                  mode: "offline_geodesic",
                 };
               }
             }
@@ -1291,6 +1381,10 @@ export class ToolExecutor {
               voice: {
                 tts_output_enabled: cfg.voice.tts_output_enabled,
                 mic_muted: cfg.voice.mic_muted,
+                user_voice_waves_enabled: cfg.voice.user_voice_waves_enabled !== false,
+                orb_speech_effect: cfg.voice.orb_speech_effect ?? "waves",
+                silence_duration_ms: cfg.voice.silence_duration_ms ?? 2000,
+                message_send_delay_seconds: Number(((cfg.voice.silence_duration_ms ?? 2000) / 1000).toFixed(1)),
                 always_on_mic: cfg.voice.always_on_mic,
                 tone_mode: cfg.voice.tone_mode,
                 verbosity: cfg.voice.verbosity,
@@ -1368,6 +1462,33 @@ export class ToolExecutor {
           if (typeof args.mic_muted === "boolean") {
             voicePatch.mic_muted = args.mic_muted;
             changes.push(args.mic_muted ? "Microphone muted (voice output remains active)" : "Microphone unmuted");
+          }
+          if (typeof args.user_voice_waves_enabled === "boolean") {
+            voicePatch.user_voice_waves_enabled = args.user_voice_waves_enabled;
+            changes.push(
+              args.user_voice_waves_enabled
+                ? "Voice waves enabled when you talk"
+                : "Voice waves disabled when you talk (the sphere and my speaking waves stay active)"
+            );
+          }
+          if (args.orb_speech_effect === "waves" || args.orb_speech_effect === "spikes" || args.orb_speech_effect === "off") {
+            voicePatch.orb_speech_effect = args.orb_speech_effect;
+            changes.push(
+              args.orb_speech_effect === "off"
+                ? "Outer orb lines/net disabled when talking (clean dotted sphere only)"
+                : args.orb_speech_effect === "waves"
+                ? "Outer orb lines/net replaced with smooth radiating wave rings"
+                : "Outer orb lines/net overlay enabled when talking"
+            );
+          }
+          if (typeof args.message_send_delay_seconds === "number" && Number.isFinite(args.message_send_delay_seconds)) {
+            const ms = Math.max(0, Math.min(5000, Math.round(args.message_send_delay_seconds * 1000)));
+            voicePatch.silence_duration_ms = ms;
+            changes.push(`Message send delay set to ${(ms / 1000).toFixed(1)}s`);
+          } else if (typeof args.silence_duration_ms === "number" && Number.isFinite(args.silence_duration_ms)) {
+            const ms = Math.max(0, Math.min(5000, Math.round(args.silence_duration_ms)));
+            voicePatch.silence_duration_ms = ms;
+            changes.push(`Message send delay set to ${(ms / 1000).toFixed(1)}s`);
           }
           if (typeof args.tts_output_enabled === "boolean") {
             voicePatch.tts_output_enabled = args.tts_output_enabled;

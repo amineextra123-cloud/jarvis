@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { Box, Copy, Download, FileCode, FolderOpen, Layers, Plus, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { Box, Copy, Download, FileCode, FolderOpen, Layers, Orbit, Plus, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
 import { parseBlendHeaderAndBlocks, type BlendFileHeaderInfo } from "../lib/blendParser";
-import type { JarvisConfig } from "../types/jarvis";
+import {
+  MODEL_3D_ACCEPT_ATTR,
+  buildImportedHologramBlueprint,
+  extractModelExtension,
+  getModelFormatLabel,
+  load3DObjectFromSource,
+} from "../lib/model3dLoader";
+import type { HologramBlueprint, JarvisConfig } from "../types/jarvis";
 
 interface FolderFileEntry {
   name: string;
@@ -47,9 +49,17 @@ export function ModelStudio3DView({
   const [connectedRoot, setConnectedRoot] = useState("");
   const [files, setFiles] = useState<FolderFileEntry[]>([]);
   const [models3d, setModels3d] = useState<FolderFileEntry[]>([]);
-  const [statusMsg, setStatusMsg] = useState("Ready · Connect any folder or inspect .blend/.glb/.obj/.stl/.fbx/.ply");
+  const [statusMsg, setStatusMsg] = useState("Ready · 23 formats supported (.blend, .glb, .gltf, .obj, .stl, .fbx, .dae, .3mf, .ply, .off, .splat, ...)");
   const [blendReport, setBlendReport] = useState<BlendFileHeaderInfo | null>(null);
   const [wireframe, setWireframe] = useState(false);
+  const [loadedAsset, setLoadedAsset] = useState<{
+    name: string;
+    ext: string;
+    url: string;
+    sizeBytes?: number;
+    blendInfo?: BlendFileHeaderInfo;
+    convertedFromBlend?: boolean;
+  } | null>(null);
 
   // Parametric Blender Studio state
   const [modelName, setModelName] = useState("jarvis_turbine_core");
@@ -60,6 +70,10 @@ export function ModelStudio3DView({
 
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneGroupRef = useRef<THREE.Group | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const loadedAssetRef = useRef<typeof loadedAsset>(null);
+  loadedAssetRef.current = loadedAsset;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const persistStudioState = useCallback(
@@ -256,11 +270,17 @@ export function ModelStudio3DView({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
+    cameraRef.current = camera;
+    controlsRef.current = controls;
 
-    scene.add(new THREE.AmbientLight(0xbbeeff, 0.75));
-    const dir = new THREE.DirectionalLight(0xffffff, 1.5);
-    dir.position.set(4, 6, 5);
-    scene.add(dir);
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.1));
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.9);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    rimLight.position.set(-5, 3, -4);
+    scene.add(rimLight);
 
     const grid = new THREE.GridHelper(10, 20, 0x00e5ff, 0x0e2a3d);
     grid.position.y = -0.8;
@@ -301,6 +321,13 @@ export function ModelStudio3DView({
   const clearSceneGroup = () => {
     const group = sceneGroupRef.current;
     if (!group) return;
+    group.traverse((child) => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.LineSegments) {
+        child.geometry?.dispose();
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach((m) => m?.dispose?.());
+      }
+    });
     while (group.children.length > 0) {
       group.remove(group.children[0]);
     }
@@ -344,6 +371,20 @@ export function ModelStudio3DView({
   }, [parts, wireframe, selectedPartId]);
 
   useEffect(() => {
+    if (loadedAssetRef.current) {
+      sceneGroupRef.current?.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach((m) => {
+            if ("wireframe" in m) {
+              (m as THREE.MeshStandardMaterial).wireframe = wireframe;
+              m.needsUpdate = true;
+            }
+          });
+        }
+      });
+      return;
+    }
     rebuildParametricScene();
     if (studioLoadedRef.current) {
       void persistStudioState({ modelName, parts, wireframe });
@@ -361,6 +402,7 @@ export function ModelStudio3DView({
         setSelectedPartId("");
         setBpyOutput("");
       }
+      setLoadedAsset(null);
       setBlendReport(null);
       clearSceneGroup();
       setStatusMsg("3D Studio cleared — scene is empty (0 meshes)");
@@ -372,38 +414,32 @@ export function ModelStudio3DView({
     }
   };
 
-  const load3DArrayBufferOrUrl = async (ext: string, url: string, label: string, rawBytes?: ArrayBuffer) => {
+  const load3DArrayBufferOrUrl = async (
+    ext: string,
+    url: string,
+    label: string,
+    rawBytes?: ArrayBuffer,
+    opts?: { sizeBytes?: number; convertedFromBlend?: boolean; blendInfo?: BlendFileHeaderInfo }
+  ) => {
     const group = sceneGroupRef.current;
     if (!group) return;
     clearSceneGroup();
 
+    const normExt = extractModelExtension(ext || label);
     try {
-      if (ext === ".blend") {
-        const buf = rawBytes ? new Uint8Array(rawBytes) : new Uint8Array(await (await fetch(url)).arrayBuffer());
-        const info = parseBlendHeaderAndBlocks(buf);
-        setBlendReport(info);
-        // Visualize parsed .blend block topology as glowing procedural nodes
-        const count = Math.max(3, Math.min(18, (info.blockCodes.OB || 0) + (info.blockCodes.ME || 0) + 4));
-        for (let i = 0; i < count; i++) {
-          const angle = (i / count) * Math.PI * 2;
-          const geo = i === 0 ? new THREE.IcosahedronGeometry(0.65, 1) : new THREE.OctahedronGeometry(0.18, 1);
-          const mesh = new THREE.Mesh(
-            geo,
-            new THREE.MeshStandardMaterial({ color: i === 0 ? accentColor : "#F59E0B", wireframe: true })
-          );
-          if (i > 0) {
-            mesh.position.set(Math.cos(angle) * 1.35, Math.sin(i) * 0.45, Math.sin(angle) * 1.35);
-          }
-          group.add(mesh);
-        }
-        setStatusMsg(
-          `Parsed .blend v${info.blenderVersion} (${info.endianness}-endian, ${info.pointerSize}-bit, ${info.blockCount} blocks)`
-        );
-        return;
-      }
+      const effectiveExt = opts?.convertedFromBlend ? ".glb" : normExt;
+      const loaded = await load3DObjectFromSource({
+        ext: effectiveExt,
+        url,
+        bytes: opts?.convertedFromBlend ? undefined : rawBytes,
+        name: label,
+        accentColor,
+        wireframe,
+      });
 
-      const fitAndCenter = (obj: THREE.Object3D) => {
-        const box = new THREE.Box3().setFromObject(obj);
+      const obj = loaded.object;
+      const box = new THREE.Box3().setFromObject(obj);
+      if (!box.isEmpty()) {
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
         box.getSize(size);
@@ -412,30 +448,85 @@ export function ModelStudio3DView({
         const scale = 2.2 / maxDim;
         obj.position.sub(center.multiplyScalar(scale));
         obj.scale.multiplyScalar(scale);
-        group.add(obj);
-      };
-
-      if (ext === ".glb" || ext === ".gltf") {
-        const gltf = await new GLTFLoader().loadAsync(url);
-        fitAndCenter(gltf.scene);
-      } else if (ext === ".obj") {
-        const obj = await new OBJLoader().loadAsync(url);
-        fitAndCenter(obj);
-      } else if (ext === ".stl") {
-        const geom = await new STLLoader().loadAsync(url);
-        const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: accentColor, wireframe }));
-        fitAndCenter(mesh);
-      } else if (ext === ".fbx") {
-        const obj = await new FBXLoader().loadAsync(url);
-        fitAndCenter(obj);
-      } else if (ext === ".ply") {
-        const geom = await new PLYLoader().loadAsync(url);
-        const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: accentColor, wireframe }));
-        fitAndCenter(mesh);
       }
-      setStatusMsg(`Loaded 3D model: ${label} (${ext.toUpperCase()})`);
+      group.add(obj);
+      if (cameraRef.current && controlsRef.current) {
+        controlsRef.current.target.set(0, 0, 0);
+        cameraRef.current.position.set(1.85, 1.15, 2.15);
+        controlsRef.current.update();
+      }
+
+      const bInfo = opts?.blendInfo || loaded.blendInfo || null;
+      setBlendReport(bInfo);
+      setLoadedAsset({
+        name: label,
+        ext: normExt,
+        url,
+        sizeBytes: opts?.sizeBytes,
+        blendInfo: bInfo || undefined,
+        convertedFromBlend: Boolean(opts?.convertedFromBlend || loaded.convertedFromBlend),
+      });
+
+      setStatusMsg(
+        opts?.convertedFromBlend
+          ? `Converted .blend → GLB via Blender CLI: ${label} (${loaded.meshCount} meshes, ${loaded.vertexCount.toLocaleString()} verts)`
+          : loaded.note
+          ? loaded.note
+          : `Loaded ${getModelFormatLabel(normExt)}: ${label} (${loaded.meshCount} meshes, ${loaded.vertexCount.toLocaleString()} verts)`
+      );
     } catch (err) {
       setStatusMsg(`3D Load note for ${label}: ${String(err)}`);
+    }
+  };
+
+  const handleProjectToHologram = () => {
+    if (loadedAsset) {
+      const bp = buildImportedHologramBlueprint({
+        name: loadedAsset.name,
+        ext: loadedAsset.ext,
+        url: loadedAsset.url,
+        fileSize: loadedAsset.sizeBytes,
+        accentColor,
+        blendInfo: loadedAsset.blendInfo,
+        convertedFromBlend: loadedAsset.convertedFromBlend,
+      });
+      window.dispatchEvent(new CustomEvent("jarvis-project-hologram", { detail: bp }));
+      setStatusMsg(`Projected ${loadedAsset.name} into the main Hologram stage.`);
+      return;
+    }
+
+    if (parts.length > 0) {
+      const bp: HologramBlueprint = {
+        id: `studio-proj-${Date.now()}`,
+        title: modelName || "Studio 3D Model",
+        category: "Blender Studio Scene",
+        summary: `Parametric scene with ${parts.length} meshes projected live from 3D Studio.`,
+        sourcePrompt: "Projected from 3D & Blender Studio",
+        accentColor,
+        createdAt: new Date().toISOString(),
+        parts: parts.map((p, idx) => ({
+          id: p.id || `sp-${idx}`,
+          name: p.name,
+          subsystem: "studio",
+          description: `Studio ${p.shape}`,
+          shape: p.shape,
+          dimensions: p.dimensions,
+          basePosition: p.position,
+          baseRotation: p.rotation,
+          explodeVector: [p.position[0] * 0.9, 0.7 + idx * 0.15, p.position[2] * 0.9],
+          color: p.color,
+          wireframeColor: "#bae6fd",
+          metalness: 0.65,
+          roughness: 0.25,
+          opacity: 0.88,
+          telemetryLabel: p.shape.toUpperCase(),
+          telemetryValue: "LIVE",
+          visible: true,
+          scale: 1,
+        })),
+      };
+      window.dispatchEvent(new CustomEvent("jarvis-project-hologram", { detail: bp }));
+      setStatusMsg(`Projected ${modelName} (${parts.length} parts) to Hologram.`);
     }
   };
 
@@ -491,32 +582,78 @@ export function ModelStudio3DView({
         <div>
           <h3 className="text-lg font-semibold text-slate-100">Native 3D Model Reader & Blender Studio</h3>
           <p className="text-xs text-slate-400">
-            Connect any folder to the AI, read `.blend`, `.glb`, `.gltf`, `.obj`, `.stl`, `.fbx`, `.ply`, or model & export 3D parts.
+            Supports 23 formats: .blend, .glb, .gltf, .obj, .stl, .fbx, .ply, .dae, .3mf, .amf, .3ds, .lwo, .pcd, .kmz, .md2, .off, .gcode, .pdb, .svg, .bvh, .splat, .ksplat, .spz
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
-            accept=".blend,.glb,.gltf,.obj,.stl,.fbx,.ply"
+            accept={MODEL_3D_ACCEPT_ATTR}
             className="hidden"
             onChange={async (e) => {
               const f = e.target.files?.[0];
+              e.target.value = "";
               if (!f) return;
-              const ext = `.${(f.name.split(".").pop() || "").toLowerCase()}`;
+              const ext = extractModelExtension(f.name);
               const buf = await f.arrayBuffer();
-              const url = URL.createObjectURL(f);
-              await load3DArrayBufferOrUrl(ext, url, f.name, buf);
-              URL.revokeObjectURL(url);
+              setStatusMsg(`Uploading ${f.name} (${getModelFormatLabel(ext)})...`);
+              try {
+                const upResp = await fetch(`/api/models3d/upload?name=${encodeURIComponent(f.name)}`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/octet-stream",
+                    "x-filename": f.name,
+                  },
+                  body: buf,
+                });
+                if (upResp.ok) {
+                  const data = (await upResp.json()) as {
+                    name: string;
+                    ext: string;
+                    url: string;
+                    size_bytes: number;
+                    blend_info?: BlendFileHeaderInfo;
+                    converted_from_blend?: boolean;
+                    conversion_note?: string;
+                  };
+                  await load3DArrayBufferOrUrl(data.ext, data.url, data.name, data.converted_from_blend ? undefined : buf, {
+                    sizeBytes: data.size_bytes,
+                    convertedFromBlend: data.converted_from_blend,
+                    blendInfo: data.blend_info,
+                  });
+                  void scanFolder();
+                  return;
+                }
+              } catch {
+                // Offline/fallback to direct client-side blob parsing
+              }
+              const blobUrl = URL.createObjectURL(f);
+              const blendInfo = ext === ".blend" ? parseBlendHeaderAndBlocks(new Uint8Array(buf)) : undefined;
+              await load3DArrayBufferOrUrl(ext, blobUrl, f.name, buf, {
+                sizeBytes: f.size,
+                blendInfo,
+              });
             }}
           />
           <button
             type="button"
+            data-testid="studio-open-3d-file-btn"
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/15 bg-white/5 text-xs text-slate-200 hover:bg-white/10"
           >
             <Upload className="w-3.5 h-3.5" />
-            Open Local 3D File
+            Open 3D / .blend
+          </button>
+          <button
+            type="button"
+            data-testid="studio-project-hologram-btn"
+            onClick={handleProjectToHologram}
+            disabled={!loadedAsset && parts.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-cyan-400/50 bg-cyan-950/35 text-xs font-medium text-cyan-200 hover:bg-cyan-900/45 disabled:opacity-40"
+          >
+            <Orbit className="w-3.5 h-3.5" />
+            Project to Hologram
           </button>
           <button
             type="button"
@@ -613,12 +750,27 @@ export function ModelStudio3DView({
           </div>
 
           {blendReport && (
-            <div className="rounded border border-amber-500/40 bg-amber-950/20 p-2.5 text-[11px] font-mono space-y-1 text-amber-200">
+            <div className="max-h-36 overflow-y-auto rounded border border-amber-500/40 bg-amber-950/20 p-2.5 text-[11px] font-mono space-y-1 text-amber-200">
               <div className="font-semibold">Blender .blend Native DNA Inspector</div>
               <div>
                 Version: v{blendReport.blenderVersion} · {blendReport.pointerSize}-bit · {blendReport.endianness}
               </div>
               <div>Blocks: {blendReport.blockCount} · {blendReport.objectHints.join(", ") || "Header OK"}</div>
+              {blendReport.objectNames && blendReport.objectNames.length > 0 && (
+                <div className="text-[10px] text-amber-100/90">Objects: {blendReport.objectNames.join(", ")}</div>
+              )}
+              {blendReport.meshNames && blendReport.meshNames.length > 0 && (
+                <div className="text-[10px] text-cyan-200/90">Meshes: {blendReport.meshNames.join(", ")}</div>
+              )}
+              {blendReport.materialNames && blendReport.materialNames.length > 0 && (
+                <div className="text-[10px] text-emerald-200/90">Materials: {blendReport.materialNames.join(", ")}</div>
+              )}
+              {blendReport.cameraNames && blendReport.cameraNames.length > 0 && (
+                <div className="text-[10px] text-slate-300">Cameras: {blendReport.cameraNames.join(", ")}</div>
+              )}
+              {blendReport.lightNames && blendReport.lightNames.length > 0 && (
+                <div className="text-[10px] text-amber-300/90">Lights: {blendReport.lightNames.join(", ")}</div>
+              )}
               {blendReport.dnaStructs.length > 0 && (
                 <div className="text-[10px] text-amber-300/80">DNA: {blendReport.dnaStructs.join(", ")}</div>
               )}
@@ -860,6 +1012,7 @@ export function ModelStudio3DView({
               </button>
               <button
                 type="button"
+                data-testid="studio-wireframe-btn"
                 onClick={() => setWireframe((v) => !v)}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/15 text-[11px]"
               >

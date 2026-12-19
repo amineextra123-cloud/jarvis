@@ -51,6 +51,107 @@ export function applyNoiseGate(
   return Math.max(0, Math.min(1, normalized));
 }
 
+export interface VoiceVisualState {
+  targetEnergy: number;
+  isSpeakingVisual: boolean;
+  orbReactive: boolean;
+  barsActive: boolean;
+}
+
+/**
+ * Computes visual wave/orb reactivity separately for the user's mic vs JARVIS TTS output.
+ * When userVoiceWavesEnabled is false, user microphone audio no longer animates the wave bars
+ * or agitates the orb—while the sphere stays visible and JARVIS's own speaking waves remain active.
+ */
+export function computeVoiceVisualState(opts: {
+  micMuted: boolean;
+  hudStatus: "LISTENING" | "SPEAKING" | "THINKING" | "MICROPHONE MUTED";
+  gatedEnergy: number;
+  speakingTts: boolean;
+  vadActive: boolean;
+  userVoiceWavesEnabled: boolean;
+}): VoiceVisualState {
+  if (opts.micMuted) {
+    return { targetEnergy: 0, isSpeakingVisual: false, orbReactive: false, barsActive: false };
+  }
+  const jarvisSpeaking = opts.hudStatus === "SPEAKING" || opts.speakingTts;
+  const allowUserWaves = opts.userVoiceWavesEnabled;
+  const targetEnergy = jarvisSpeaking || allowUserWaves ? opts.gatedEnergy : 0;
+  const orbReactive = jarvisSpeaking || (allowUserWaves && opts.gatedEnergy > 0.015);
+  const isSpeakingVisual = jarvisSpeaking || (allowUserWaves && opts.gatedEnergy > 0.08);
+  const barsActive =
+    jarvisSpeaking || (allowUserWaves && (opts.gatedEnergy > 0.015 || opts.vadActive));
+  return { targetEnergy, isSpeakingVisual, orbReactive, barsActive };
+}
+
+export type OrbSpeechEffect = "waves" | "spikes" | "off";
+
+export interface OrbSpeechEffectVisuals {
+  showSpikes: boolean;
+  showCrystalCore: boolean;
+  showWaveRings: boolean;
+}
+
+/**
+ * Decides which classic-orb speaking overlay renders on top of the dotted geodesic sphere.
+ * - "off": clean dotted sphere only (no protruding net, no inner wireframe, no wave rings)
+ * - "waves": smooth outward radial soundwave rings (replaces the jagged wireframe net)
+ * - "spikes": original protruding wireframe net + inner crystal wireframe overlay
+ */
+export function resolveOrbSpeechEffectVisuals(opts: {
+  effect: OrbSpeechEffect | undefined;
+  micMuted: boolean;
+  speakStrength: number;
+  currentEnergy: number;
+}): OrbSpeechEffectVisuals {
+  if (opts.micMuted) {
+    return { showSpikes: false, showCrystalCore: false, showWaveRings: false };
+  }
+  const mode: OrbSpeechEffect =
+    opts.effect === "spikes" || opts.effect === "off" || opts.effect === "waves"
+      ? opts.effect
+      : "waves";
+  const active = opts.speakStrength > 0.03;
+  if (mode === "off") {
+    return { showSpikes: false, showCrystalCore: false, showWaveRings: false };
+  }
+  if (mode === "spikes") {
+    return { showSpikes: active, showCrystalCore: active, showWaveRings: false };
+  }
+  return {
+    showSpikes: false,
+    showCrystalCore: false,
+    showWaveRings: active || opts.currentEnergy > 0.03,
+  };
+}
+
+export const DEFAULT_VOICE_SEND_DELAY_MS = 2000;
+export const MIN_VOICE_SEND_DELAY_MS = 0;
+export const MAX_VOICE_SEND_DELAY_MS = 5000;
+export const MAX_UTTERANCE_DURATION_MS = 60_000;
+
+/**
+ * Clamps the configured silence wait before sending a spoken message to [0..5000] ms.
+ * Defaults to 2000 ms (2 seconds) so natural pauses mid-sentence never cut messages in half.
+ */
+export function clampVoiceSendDelayMs(ms: number | undefined | null): number {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return DEFAULT_VOICE_SEND_DELAY_MS;
+  return Math.max(MIN_VOICE_SEND_DELAY_MS, Math.min(MAX_VOICE_SEND_DELAY_MS, Math.round(ms)));
+}
+
+/**
+ * Normalizes a live speech transcript into lowercase alphanumeric words so
+ * punctuation/capitalization/confidence flicker from Chromium SpeechRecognition
+ * does not repeatedly reset the silence countdown timer.
+ */
+export function normalizeSpeechSignature(text: string): string {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function resampleLinearTo16k(samples: Float32Array, sourceRate: number): Int16Array {
   const targetRate = 16000;
   if (!samples.length) return new Int16Array(0);
@@ -403,7 +504,8 @@ export class BrowserSpeechFallback {
   private lang = "en-US";
   private manualSegments: string[] = [];
   private manualLatestInterim = "";
-  private pauseCommitMs = 1550;
+  private lastWordSignature = "";
+  private pauseCommitMs = DEFAULT_VOICE_SEND_DELAY_MS;
   private onInterim: ((text: string) => void) | null = null;
   private onFinal: ((text: string) => void) | null = null;
   private onFatalError: ((err: string) => void) | null = null;
@@ -429,9 +531,10 @@ export class BrowserSpeechFallback {
         ? "ar-MA"
         : "en-US";
     this.continuousLoop = Boolean(opts.continuousLoop);
-    this.pauseCommitMs = Math.max(850, Math.min(3500, opts.pauseCommitMs ?? 1550));
+    this.pauseCommitMs = clampVoiceSendDelayMs(opts.pauseCommitMs);
     this.manualSegments = [];
     this.manualLatestInterim = "";
+    this.lastWordSignature = "";
     this.onInterim = opts.onInterim || null;
     this.onFinal = opts.onFinal;
     this.onFatalError = opts.onFatalError || null;
@@ -450,8 +553,26 @@ export class BrowserSpeechFallback {
     }
   }
 
-  private flushManualAccumulated() {
+  setPauseCommitMs(ms: number | undefined | null) {
+    const next = clampVoiceSendDelayMs(ms);
+    if (next === this.pauseCommitMs) return;
+    this.pauseCommitMs = next;
+    // If the user lowered the slider while an utterance is buffered, apply the new delay immediately
+    if (this.pauseCommitTimer) {
+      this.clearPauseCommitTimer();
+      this.pauseCommitTimer = setTimeout(() => {
+        this.flushAccumulated(this.continuousLoop);
+      }, this.pauseCommitMs);
+    }
+  }
+
+  getPauseCommitMs(): number {
+    return this.pauseCommitMs;
+  }
+
+  private flushAccumulated(keepListening: boolean) {
     this.clearPauseCommitTimer();
+    const hadInterim = Boolean(this.manualLatestInterim.trim());
     const combined = [...this.manualSegments, this.manualLatestInterim]
       .map((s) => s.trim())
       .filter(Boolean)
@@ -460,11 +581,33 @@ export class BrowserSpeechFallback {
       .trim();
     this.manualSegments = [];
     this.manualLatestInterim = "";
-    if (!this.active && !combined) return;
-    this.active = false;
-    const rec = this.rec;
-    this.rec = null;
-    if (rec) {
+    this.lastWordSignature = "";
+
+    if (!keepListening) {
+      if (!this.active && !combined) return;
+      this.active = false;
+      const rec = this.rec;
+      this.rec = null;
+      if (rec) {
+        try {
+          rec.onresult = null;
+          rec.onend = null;
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (combined) {
+        this.onFinal?.(combined);
+      }
+      return;
+    }
+
+    // In continuous hands-free mode, restart Chromium recognizer only if an unfinalized interim chunk was flushed
+    // so the browser clears stale interim buffers and never duplicates the same words on the next utterance.
+    if (hadInterim && this.rec) {
+      const rec = this.rec;
+      this.rec = null;
       try {
         rec.onresult = null;
         rec.onend = null;
@@ -472,6 +615,7 @@ export class BrowserSpeechFallback {
       } catch {
         // ignore
       }
+      this.scheduleRestart();
     }
     if (combined) {
       this.onFinal?.(combined);
@@ -519,28 +663,44 @@ export class BrowserSpeechFallback {
         const cleanFinal = finalChunk.replace(/\s+/g, " ").trim();
         const cleanInterim = interimChunk.replace(/\s+/g, " ").trim();
 
-        if (this.continuousLoop) {
-          if (cleanInterim) {
-            this.onInterim?.(cleanInterim);
-          }
-          if (cleanFinal) {
-            this.onFinal?.(cleanFinal);
-          }
-          return;
-        }
-
-        // Manual dictation mode: accumulate across natural pauses, update live transcript, commit smoothly after pauseCommitMs
+        // Accumulate across natural pauses in BOTH continuous hands-free and manual modes.
+        // Only send the message after the user stays silent for pauseCommitMs (0-5s, default 2s).
         if (cleanFinal) {
           this.manualSegments.push(cleanFinal);
         }
         this.manualLatestInterim = cleanInterim;
-        const fullLive = [...this.manualSegments, cleanInterim].filter(Boolean).join(" ").trim();
-        if (fullLive) {
-          this.onInterim?.(fullLive);
+        const fullLive = [...this.manualSegments, cleanInterim]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        if (!fullLive) return;
+
+        this.onInterim?.(fullLive);
+
+        const nextSig = normalizeSpeechSignature(fullLive);
+        const wordsChanged = nextSig !== this.lastWordSignature;
+        if (wordsChanged) {
+          this.lastWordSignature = nextSig;
+        }
+
+        if (this.continuousLoop && this.pauseCommitMs === 0) {
+          if (cleanFinal) {
+            this.flushAccumulated(true);
+          }
+          return;
+        }
+
+        // Only reset the silence countdown when actual spoken words changed (or no timer is armed yet).
+        // Chromium interim punctuation/confidence jitter must never stretch a 1.5s wait into 10+ seconds.
+        if (wordsChanged || !this.pauseCommitTimer) {
           this.clearPauseCommitTimer();
+          const waitMs = Math.max(0, this.pauseCommitMs);
           this.pauseCommitTimer = setTimeout(() => {
-            this.flushManualAccumulated();
-          }, this.pauseCommitMs);
+            this.flushAccumulated(this.continuousLoop);
+          }, waitMs);
         }
       };
       rec.onerror = (ev) => {
@@ -570,14 +730,14 @@ export class BrowserSpeechFallback {
             this.active = false;
             this.onFatalError?.(this.lastError);
           } else {
-            this.flushManualAccumulated();
+            this.flushAccumulated(false);
           }
         } else if (!this.continuousLoop) {
           if (this.manualSegments.length === 0 && !this.manualLatestInterim && this.lastError) {
             this.active = false;
             this.onFatalError?.(this.lastError);
           } else {
-            this.flushManualAccumulated();
+            this.flushAccumulated(false);
           }
         }
       };
@@ -604,6 +764,9 @@ export class BrowserSpeechFallback {
     this.paused = paused;
     if (paused) {
       this.clearPauseCommitTimer();
+      this.manualSegments = [];
+      this.manualLatestInterim = "";
+      this.lastWordSignature = "";
       if (this.restartTimer) {
         clearTimeout(this.restartTimer);
         this.restartTimer = null;
@@ -630,6 +793,7 @@ export class BrowserSpeechFallback {
     this.clearPauseCommitTimer();
     this.manualSegments = [];
     this.manualLatestInterim = "";
+    this.lastWordSignature = "";
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -710,7 +874,7 @@ export class ContinuousAudioEngine {
   private noiseSuppression = true;
   private echoCancellation = true;
   private autoGain = true;
-  private silenceDurationMs = 900;
+  private silenceDurationMs = DEFAULT_VOICE_SEND_DELAY_MS;
   private hardwareMicAvailable = false;
   private autoStartRequested = false;
   private lastProcFrameAt = 0;
@@ -1004,7 +1168,7 @@ export class ContinuousAudioEngine {
       // If AudioContext is suspended in manual mode, fail-safe auto-stop only via maxElapsed (15s)
       if (!ctxRunning) {
         this.runningSinceMs = 0;
-        if (this.manualActive && now - this.manualStartedAt >= 15000 && this.onManualAutoStopCb) {
+        if (this.manualActive && now - this.manualStartedAt >= MAX_UTTERANCE_DURATION_MS && this.onManualAutoStopCb) {
           const cb = this.onManualAutoStopCb;
           this.onManualAutoStopCb = null;
           void this.stopManualRecording().then((clip) => cb?.(clip));
@@ -1032,7 +1196,7 @@ export class ContinuousAudioEngine {
       if (this.manualActive) {
         if (now - this.lastProcFrameAt < 180 && this.nonzeroPcmFrames > 0) return;
         const maxElapsed = now - this.manualStartedAt;
-        if (maxElapsed >= 12000 && this.onManualAutoStopCb) {
+        if (maxElapsed >= MAX_UTTERANCE_DURATION_MS && this.onManualAutoStopCb) {
           const cb = this.onManualAutoStopCb;
           this.onManualAutoStopCb = null;
           void this.stopManualRecording().then((clip) => cb?.(clip));
@@ -1047,7 +1211,7 @@ export class ContinuousAudioEngine {
           this.manualLastVoiceAt = now;
         } else if (this.manualHeardSpeech) {
           const silentMs = now - this.manualLastVoiceAt;
-          const autoSilenceMs = Math.max(500, this.silenceDurationMs + 140);
+          const autoSilenceMs = this.silenceDurationMs === 0 ? 220 : this.silenceDurationMs;
           if (silentMs >= autoSilenceMs && this.onManualAutoStopCb) {
             const cb = this.onManualAutoStopCb;
             this.onManualAutoStopCb = null;
@@ -1080,14 +1244,15 @@ export class ContinuousAudioEngine {
       }
 
       if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-      const effectiveHold = Math.min(0.05, Math.max(holdThreshold, this.ambientFloor * 1.45, this.vadPeakRms * 0.28));
+      const effectiveHold = Math.min(0.06, Math.max(holdThreshold, this.ambientFloor * 2.0, this.vadPeakRms * 0.34));
       if (effectiveEnergy > effectiveHold) {
         this.vadLastVoiceAt = now;
       }
 
       const silenceElapsed = now - this.vadLastVoiceAt;
       const totalElapsed = now - this.vadStartedAt;
-      if ((silenceElapsed >= this.silenceDurationMs && totalElapsed >= 260) || totalElapsed >= 10000) {
+      const vadSilenceWaitMs = this.silenceDurationMs === 0 ? 220 : this.silenceDurationMs;
+      if ((silenceElapsed >= vadSilenceWaitMs && totalElapsed >= 260) || totalElapsed >= MAX_UTTERANCE_DURATION_MS) {
         const peak = this.vadPeakRms;
         this.vadSpeaking = false;
         this.vadVoiceFrameStreak = 0;
@@ -1391,7 +1556,7 @@ export class ContinuousAudioEngine {
     if (this.manualActive) {
       this.manualPcmChunks.push(pcm16);
       const maxElapsed = now - this.manualStartedAt;
-      if (maxElapsed >= 12000 && this.onManualAutoStopCb) {
+      if (maxElapsed >= MAX_UTTERANCE_DURATION_MS && this.onManualAutoStopCb) {
         const cb = this.onManualAutoStopCb;
         this.onManualAutoStopCb = null;
         void this.stopManualRecording().then((clip) => cb?.(clip));
@@ -1406,7 +1571,7 @@ export class ContinuousAudioEngine {
         this.manualLastVoiceAt = now;
       } else if (this.manualHeardSpeech) {
         const silentMs = now - this.manualLastVoiceAt;
-        const autoSilenceMs = Math.max(500, this.silenceDurationMs + 140);
+        const autoSilenceMs = this.silenceDurationMs === 0 ? 220 : this.silenceDurationMs;
         if (silentMs >= autoSilenceMs && this.onManualAutoStopCb) {
           const cb = this.onManualAutoStopCb;
           this.onManualAutoStopCb = null;
@@ -1446,14 +1611,15 @@ export class ContinuousAudioEngine {
 
     this.vadPcmChunks.push(pcm16);
     if (effectiveEnergy > this.vadPeakRms) this.vadPeakRms = effectiveEnergy;
-    const effectiveHold = Math.min(0.05, Math.max(holdThreshold, this.ambientFloor * 1.45, this.vadPeakRms * 0.28));
+    const effectiveHold = Math.min(0.06, Math.max(holdThreshold, this.ambientFloor * 2.0, this.vadPeakRms * 0.34));
     if (effectiveEnergy > effectiveHold) {
       this.vadLastVoiceAt = now;
     }
 
     const silenceElapsed = now - this.vadLastVoiceAt;
     const totalElapsed = now - this.vadStartedAt;
-    if ((silenceElapsed >= this.silenceDurationMs && totalElapsed >= 260) || totalElapsed >= 10000) {
+    const vadSilenceWaitMs = this.silenceDurationMs === 0 ? 220 : this.silenceDurationMs;
+    if ((silenceElapsed >= vadSilenceWaitMs && totalElapsed >= 260) || totalElapsed >= MAX_UTTERANCE_DURATION_MS) {
       const chunks = this.vadPcmChunks;
       const peak = this.vadPeakRms;
       const started = this.vadStartedAt;
@@ -1661,7 +1827,7 @@ export class ContinuousAudioEngine {
       this.noiseGateThreshold = Math.max(0.003, Math.min(0.3, opts.noiseGateThreshold));
     }
     if (typeof opts.silenceDurationMs === "number") {
-      this.silenceDurationMs = Math.max(450, Math.min(2500, opts.silenceDurationMs));
+      this.silenceDurationMs = clampVoiceSendDelayMs(opts.silenceDurationMs);
     }
     if (typeof opts.highpassHz === "number") {
       this.highpassHz = opts.highpassHz;

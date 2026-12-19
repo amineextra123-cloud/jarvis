@@ -69,6 +69,8 @@ export const DEFAULT_CONFIG: JarvisConfig = {
     enabled: true,
     always_on_mic: true,
     mic_muted: false,
+    user_voice_waves_enabled: true,
+    orb_speech_effect: "waves",
     input_device_id: "",
     noise_suppression: true,
     echo_cancellation: true,
@@ -82,7 +84,7 @@ export const DEFAULT_CONFIG: JarvisConfig = {
     wake_words: ["hey_jarvis", "wake_up_jarvis"],
     wake_word_threshold: 0.55,
     vad_threshold: 0.5,
-    silence_duration_ms: 900,
+    silence_duration_ms: 2000,
     whisper_model: "base.en",
     piper_voice_model: "jarvis_british_male",
     tts_speed: 1.0,
@@ -613,6 +615,13 @@ export class JarvisStorage {
           }
           (merged.voice as Record<string, unknown>).pipeline_v3_migrated = true;
           (merged.voice as Record<string, unknown>).pipeline_v4_migrated = true;
+          changed = true;
+        }
+        if (!rawVoice.send_delay_v5_migrated) {
+          if ((merged.voice.silence_duration_ms ?? 900) <= 1000) {
+            merged.voice.silence_duration_ms = 2000;
+          }
+          (merged.voice as Record<string, unknown>).send_delay_v5_migrated = true;
           changed = true;
         }
         if (!rawUi.confirm_policy_v2_migrated) {

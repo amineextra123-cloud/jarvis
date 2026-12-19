@@ -62,6 +62,27 @@ export interface HologramPart {
   scale: number;
 }
 
+export interface ImportedHologramModel {
+  name: string;
+  ext: string;
+  url: string;
+  formatLabel: string;
+  fileSize?: number;
+  convertedFromBlend?: boolean;
+  blendInfo?: {
+    valid: boolean;
+    blenderVersion: string;
+    pointerSize: 32 | 64;
+    endianness: "little" | "big";
+    blockCount: number;
+    dnaStructs: string[];
+    objectHints: string[];
+    objectNames?: string[];
+    meshNames?: string[];
+    materialNames?: string[];
+  };
+}
+
 export interface HologramBlueprint {
   id: string;
   title: string;
@@ -71,6 +92,7 @@ export interface HologramBlueprint {
   accentColor: string;
   createdAt: string;
   parts: HologramPart[];
+  importedModel?: ImportedHologramModel;
 }
 
 export type GestureTriggerId =
@@ -140,6 +162,8 @@ export interface JarvisConfig {
     enabled: boolean;
     always_on_mic: boolean;
     mic_muted: boolean;
+    user_voice_waves_enabled?: boolean;
+    orb_speech_effect?: "waves" | "spikes" | "off";
     input_device_id?: string;
     noise_suppression: boolean;
     echo_cancellation: boolean;

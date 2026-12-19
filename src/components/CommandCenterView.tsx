@@ -33,12 +33,20 @@ import {
   SlidersHorizontal,
   Square,
   Terminal,
+  Upload,
   Volume2,
 } from "lucide-react";
 import { speakJarvisReply, unlockPlaybackFromGesture, type AudioSampleState } from "../lib/audioEngine";
+import { parseBlendHeaderAndBlocks, type BlendFileHeaderInfo } from "../lib/blendParser";
 import type { DeviceEdition } from "../lib/deviceMode";
 import type { HandTrackingFrame } from "../lib/handTracking";
 import { getUiLocale } from "../lib/i18n";
+import {
+  MODEL_3D_ACCEPT_ATTR,
+  buildImportedHologramBlueprint,
+  extractModelExtension,
+  isSupported3DExtension,
+} from "../lib/model3dLoader";
 import type { HudTheme } from "../lib/themes";
 import type {
   ChatMessageRecord,
@@ -352,6 +360,14 @@ export function CommandCenterView({
   const [phoneStage, setPhoneStage] = useState<PhoneStageTab>("core");
   const [tabletDockTab, setTabletDockTab] = useState<TabletDockTab>("chat");
 
+  const [modeTransitionPaused, setModeTransitionPaused] = useState(false);
+
+  useEffect(() => {
+    setModeTransitionPaused(true);
+    const t = window.setTimeout(() => setModeTransitionPaused(false), 450);
+    return () => window.clearTimeout(t);
+  }, [hologramMode]);
+
   useEffect(() => {
     if (hologramMode === "globe") {
       setPhoneStage("map");
@@ -474,8 +490,8 @@ export function CommandCenterView({
     if (!fileList || fileList.length === 0) return;
     const fileItems = Array.from(fileList).map((f) => {
       const relPath = f.webkitRelativePath || f.name;
-      const ext = relPath.slice(relPath.lastIndexOf(".")).toLowerCase();
-      const is3d = [".blend", ".glb", ".obj", ".stl", ".gltf", ".fbx"].includes(ext);
+      const ext = extractModelExtension(relPath);
+      const is3d = isSupported3DExtension(ext);
       return {
         name: f.name,
         relPath,
@@ -496,6 +512,67 @@ export function CommandCenterView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ folderName: `browser://${topFolder}`, files: fileItems }),
     }).catch(() => {});
+  };
+
+  const hologramFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImportHologramFile = async (file: File) => {
+    const ext = extractModelExtension(file.name);
+    if (!isSupported3DExtension(ext)) {
+      return;
+    }
+    try {
+      const buf = await file.arrayBuffer();
+      let url = "";
+      let blendInfo: BlendFileHeaderInfo | undefined;
+      let convertedFromBlend = false;
+      let fileSize = file.size;
+
+      try {
+        const upResp = await fetch(`/api/models3d/upload?name=${encodeURIComponent(file.name)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "x-filename": file.name,
+          },
+          body: buf,
+        });
+        if (upResp.ok) {
+          const data = (await upResp.json()) as {
+            url: string;
+            size_bytes: number;
+            blend_info?: BlendFileHeaderInfo;
+            converted_from_blend?: boolean;
+          };
+          url = data.url;
+          fileSize = data.size_bytes;
+          blendInfo = data.blend_info;
+          convertedFromBlend = Boolean(data.converted_from_blend);
+        }
+      } catch {
+        // Offline / client-only fallback
+      }
+
+      if (!url) {
+        url = URL.createObjectURL(file);
+        if (ext === ".blend") {
+          blendInfo = parseBlendHeaderAndBlocks(new Uint8Array(buf));
+        }
+      }
+
+      const bp = buildImportedHologramBlueprint({
+        name: file.name,
+        ext,
+        url,
+        fileSize,
+        accentColor: theme.accent,
+        blendInfo,
+        convertedFromBlend,
+      });
+      window.dispatchEvent(new CustomEvent("jarvis-project-hologram", { detail: bp }));
+    } catch {
+      // ignore invalid file read
+    }
   };
 
   const [wireframeOnly, setWireframeOnly] = useState(false);
@@ -1036,9 +1113,12 @@ export function CommandCenterView({
               glowIntensity={config.ui.glow_intensity ?? 0.95}
               orbStyle={config.ui.orb_style || "green"}
               showMatrixRain={config.ui.show_matrix_rain !== false}
+              userVoiceWavesEnabled={config.voice.user_voice_waves_enabled !== false}
+              orbSpeechEffect={config.voice.orb_speech_effect ?? "waves"}
               handCursor={handCursor}
               handRotationOffset={handRotationOffset}
               paused={hologramMode === "globe"}
+              onImport3DFile={(f) => void handleImportHologramFile(f)}
             />
           </div>
 
@@ -1049,6 +1129,7 @@ export function CommandCenterView({
               onHandFrame={onHandFrame}
               onUpdateConfig={onUpdateConfig}
               onClose={() => onSetHandTrackingInline(false)}
+              paused={modeTransitionPaused}
             />
           )}
         </div>
@@ -1064,6 +1145,27 @@ export function CommandCenterView({
                 {blueprint.title}
               </span>
               <div className="flex items-center gap-2">
+                <input
+                  ref={hologramFileInputRef}
+                  type="file"
+                  accept={MODEL_3D_ACCEPT_ATTR}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void handleImportHologramFile(f);
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="hologram-toolbar-import-btn"
+                  onClick={() => hologramFileInputRef.current?.click()}
+                  title="Import any 3D model (.blend, .glb, .gltf, .obj, .stl, .fbx, ...)"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-white/15 text-slate-300 hover:text-white hover:bg-white/10"
+                >
+                  <Upload className="w-3 h-3" />
+                  Import 3D
+                </button>
                 <button
                   type="button"
                   onClick={() => setWireframeOnly((v) => !v)}
@@ -1582,7 +1684,9 @@ export function CommandCenterView({
                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
                          )}
                        </button>
-                       <MicVuMeter sampleAudio={sampleAudio} isDictating={Boolean(isDictating)} accentColor={theme.accent} />
+                       {config.voice.user_voice_waves_enabled !== false && (
+                         <MicVuMeter sampleAudio={sampleAudio} isDictating={Boolean(isDictating)} accentColor={theme.accent} />
+                       )}
                      </div>
                    )}
                   {isStreaming ? (

@@ -2,10 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { AudioSampleState } from "../lib/audioEngine";
+import {
+  computeVoiceVisualState,
+  resolveOrbSpeechEffectVisuals,
+  type AudioSampleState,
+  type OrbSpeechEffect,
+} from "../lib/audioEngine";
+import {
+  MODEL_3D_ACCEPT_ATTR,
+  extractModelExtension,
+  load3DObjectFromSource,
+} from "../lib/model3dLoader";
 import { createDistinctOrbCores } from "../lib/orbRenderers";
 import type { HudTheme } from "../lib/themes";
 import type { HologramBlueprint, HologramPart } from "../types/jarvis";
+
+const ZERO_BANDS: number[] = new Array(28).fill(0);
 
 export type HologramViewportMode = "core" | "project" | "globe";
 
@@ -43,9 +55,12 @@ interface HologramViewportProps {
   glowIntensity: number;
   orbStyle?: "green" | "classic" | "serious" | "modern";
   showMatrixRain: boolean;
+  userVoiceWavesEnabled?: boolean;
+  orbSpeechEffect?: OrbSpeechEffect;
   handCursor?: { x: number; y: number; active: boolean; gesture: string } | null;
   handRotationOffset?: { yaw: number; pitch: number; zoom: number };
   paused?: boolean;
+  onImport3DFile?: (file: File) => void;
 }
 
 function createGeometryForPart(part: HologramPart): THREE.BufferGeometry {
@@ -252,15 +267,26 @@ export function HologramViewport({
   glowIntensity,
   orbStyle = "green",
   showMatrixRain,
+  userVoiceWavesEnabled = true,
+  orbSpeechEffect = "waves",
   handCursor,
   handRotationOffset,
   paused = false,
+  onImport3DFile,
 }: HologramViewportProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rainCanvasRef = useRef<HTMLCanvasElement>(null);
   const eqBarsRef = useRef<Array<HTMLDivElement | null>>([]);
   const viewportCursorRef = useRef<HTMLDivElement>(null);
+  const standbyFileInputRef = useRef<HTMLInputElement>(null);
   const [callouts, setCallouts] = useState<ProjectedCallout[]>([]);
+  const [importedStatus, setImportedStatus] = useState<{
+    loading: boolean;
+    label: string;
+    detail?: string;
+    error?: string;
+  } | null>(null);
+  const [dragHover, setDragHover] = useState(false);
 
   const stateRef = useRef({
     mode,
@@ -278,6 +304,8 @@ export function HologramViewport({
     handRotationOffset,
     partOverrides,
     paused,
+    userVoiceWavesEnabled,
+    orbSpeechEffect,
   });
   stateRef.current = {
     mode,
@@ -295,6 +323,8 @@ export function HologramViewport({
     handRotationOffset,
     partOverrides,
     paused,
+    userVoiceWavesEnabled,
+    orbSpeechEffect,
   };
 
   const handTransformRef = useRef<{ yaw: number; pitch: number; zoom: number }>(
@@ -349,6 +379,17 @@ export function HologramViewport({
     >
   >(new Map());
 
+  const importedRootRef = useRef<THREE.Object3D | null>(null);
+  const importedMeshesRef = useRef<
+    Array<{
+      node: THREE.Object3D;
+      basePos: THREE.Vector3;
+      explodeDir: THREE.Vector3;
+      materials: THREE.Material[];
+      partId: string;
+    }>
+  >([]);
+  const importedExplodeRef = useRef(0);
   const projectRootRef = useRef<THREE.Group | null>(null);
   const rebuildProjectRef = useRef<(() => void) | null>(null);
   const rebuildCoreRef = useRef<((density: number) => void) | null>(null);
@@ -535,6 +576,37 @@ export function HologramViewport({
     const crystalCoreMesh = new THREE.Mesh(crystalCoreGeo, crystalCoreMat);
     classicOrbGroup.add(crystalCoreMesh);
 
+    // Smooth Radiating Acoustic Wave Rings Overlay (replaces protruding jagged wireframe net when orbSpeechEffect === "waves")
+    const WAVE_RING_COUNT = 3;
+    const WAVE_RING_SEGS = 96;
+    const speechWaveGroup = new THREE.Group();
+    speechWaveGroup.visible = false;
+    classicOrbGroup.add(speechWaveGroup);
+    const speechWaveRings: Array<{
+      line: THREE.LineLoop;
+      geo: THREE.BufferGeometry;
+      mat: THREE.LineBasicMaterial;
+      phaseOffset: number;
+    }> = [];
+    for (let r = 0; r < WAVE_RING_COUNT; r++) {
+      const pos = new Float32Array(WAVE_RING_SEGS * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+      });
+      const line = new THREE.LineLoop(geo, mat);
+      speechWaveGroup.add(line);
+      speechWaveRings.push({
+        line,
+        geo,
+        mat,
+        phaseOffset: r / WAVE_RING_COUNT,
+      });
+    }
+
     // Calm outer orbiting micro-dots ring (classic mode)
     const outerDotsCount = 48;
     const outerDotGeo = new THREE.SphereGeometry(0.014, 6, 6);
@@ -630,6 +702,7 @@ export function HologramViewport({
     const pointerNdc = new THREE.Vector2();
     const _scratchDummy = new THREE.Object3D();
     const _scratchVec = new THREE.Vector3();
+    const _scratchQuat = new THREE.Quaternion();
     const _hoverTargetLocal = new THREE.Vector3();
     const _hoverCurrentLocal = new THREE.Vector3();
     let hoverActive = false;
@@ -667,6 +740,9 @@ export function HologramViewport({
       const meshes: THREE.Object3D[] = [];
       projectPartsMapRef.current.forEach((entry) => {
         if (entry.group.visible) meshes.push(entry.solidMesh);
+      });
+      importedMeshesRef.current.forEach((entry) => {
+        if (entry.node.visible) meshes.push(entry.node);
       });
       const hits = raycaster.intersectObjects(meshes, false);
       if (hits.length > 0) {
@@ -742,11 +818,18 @@ export function HologramViewport({
 
       // Sample real-time continuous audio / voice level (smoothly damped to prevent harsh jitter)
       const audio = sampleAudioRef.current();
-      const targetEnergy = s.micMuted ? 0 : audio.gatedEnergy;
-      currentEnergy = THREE.MathUtils.damp(currentEnergy, targetEnergy, 6.5, dt);
-      const isSpeakingNow = !s.micMuted && (s.hudStatus === "SPEAKING" || audio.speakingTts || currentEnergy > 0.08);
-      speakStrength = THREE.MathUtils.damp(speakStrength, isSpeakingNow ? 1 : 0, 5.5, dt);
-      const dotsActive = !s.micMuted && currentEnergy > 0.015;
+      const voiceVis = computeVoiceVisualState({
+        micMuted: s.micMuted,
+        hudStatus: s.hudStatus,
+        gatedEnergy: audio.gatedEnergy,
+        speakingTts: audio.speakingTts,
+        vadActive: audio.vadActive,
+        userVoiceWavesEnabled: s.userVoiceWavesEnabled !== false,
+      });
+      currentEnergy = THREE.MathUtils.damp(currentEnergy, voiceVis.targetEnergy, 6.5, dt);
+      speakStrength = THREE.MathUtils.damp(speakStrength, voiceVis.isSpeakingVisual ? 1 : 0, 5.5, dt);
+      const dotsActive = !s.micMuted && voiceVis.orbReactive && currentEnergy > 0.015;
+      const activeBands = voiceVis.orbReactive || speakStrength > 0.05 ? audio.bands : ZERO_BANDS;
 
       // Drive the 28-bar horizontal equalizer directly via refs
       for (let i = 0; i < 28; i++) {
@@ -756,8 +839,8 @@ export function HologramViewport({
           bar.style.height = "2px";
           bar.style.backgroundColor = "#F43F5E";
           bar.style.opacity = "0.85";
-        } else if (dotsActive || speakStrength > 0.12 || audio.vadActive) {
-          const band = audio.bands[i] ?? (currentEnergy * 0.65 + speakStrength * 0.35);
+        } else if (voiceVis.barsActive || (s.userVoiceWavesEnabled !== false && speakStrength > 0.12)) {
+          const band = activeBands[i] ?? (currentEnergy * 0.65 + speakStrength * 0.35);
           const px = Math.round(3 + Math.min(1, band * 1.15 + currentEnergy * 0.35 + speakStrength * 0.25) * 21);
           bar.style.height = `${px}px`;
           bar.style.backgroundColor = audio.speakingTts ? "#F59E0B" : s.theme.accent;
@@ -854,9 +937,16 @@ export function HologramViewport({
             linePosAttr.needsUpdate = true;
           }
 
-          if (speakStrength > 0.03) {
+          const effectVisuals = resolveOrbSpeechEffectVisuals({
+            effect: s.orbSpeechEffect,
+            micMuted: s.micMuted,
+            speakStrength,
+            currentEnergy,
+          });
+
+          if (effectVisuals.showSpikes) {
             spikeLines.visible = true;
-            crystalCoreMesh.visible = true;
+            crystalCoreMesh.visible = effectVisuals.showCrystalCore;
             spikeLineMat.opacity = Math.min(0.75, 0.2 + speakStrength * 0.48);
             spikeLineMat.color.set(s.micMuted ? "#FB7185" : "#E0FBFF");
             crystalCoreMat.opacity = speakStrength * 0.28;
@@ -866,7 +956,7 @@ export function HologramViewport({
             const phase = now * 0.0042;
             for (let i = 0; i < spikeBaseGraph.baseVerts.length; i++) {
               const bv = spikeBaseGraph.baseVerts[i];
-              const band = audio.bands[i % 28] ?? 0.3;
+              const band = activeBands[i % 28] ?? 0.3;
               const pulse = Math.abs(Math.sin(i * 2.1 + phase + bv.y * 4.2));
               const spikeLen = speakStrength * (0.035 + pulse * 0.11 + band * 0.085);
               spikeDisplacedVerts[i].copy(bv).multiplyScalar(1 + spikeLen);
@@ -883,6 +973,40 @@ export function HologramViewport({
             spikeLines.visible = false;
             crystalCoreMesh.visible = false;
           }
+
+          if (effectVisuals.showWaveRings) {
+            speechWaveGroup.visible = true;
+            coreGroup.getWorldQuaternion(_scratchQuat).invert().multiply(camera.quaternion);
+            speechWaveGroup.quaternion.copy(_scratchQuat);
+            const pal = getOrbPalette("classic", s.theme);
+            const waveColor = s.micMuted ? "#FB7185" : pal.wire;
+            const drive = Math.min(1, Math.max(speakStrength, currentEnergy * 1.15));
+            const cycleTime = now * 0.00048;
+
+            for (let r = 0; r < speechWaveRings.length; r++) {
+              const ring = speechWaveRings[r];
+              const phase = (cycleTime + ring.phaseOffset) % 1;
+              const baseRadius = CORE_RADIUS * (1.07 + phase * (0.34 + drive * 0.16));
+              const fadeEnvelope = Math.sin(phase * Math.PI);
+              ring.mat.color.set(waveColor);
+              ring.mat.opacity = Math.min(0.68, fadeEnvelope * (0.2 + drive * 0.44));
+
+              const attr = ring.geo.attributes.position as THREE.BufferAttribute;
+              for (let i = 0; i < WAVE_RING_SEGS; i++) {
+                const theta = (i / WAVE_RING_SEGS) * Math.PI * 2;
+                const bandIdx = Math.floor((i / WAVE_RING_SEGS) * 28) % 28;
+                const band = activeBands[bandIdx] ?? 0;
+                const harmonic =
+                  Math.sin(theta * 6 + now * 0.005 + r * 2.1) * 0.012 +
+                  Math.cos(theta * 10 - now * 0.0038 + r * 1.4) * 0.008;
+                const radius = baseRadius + (harmonic + band * 0.055) * (0.35 + drive * 0.85);
+                attr.setXYZ(i, Math.cos(theta) * radius, Math.sin(theta) * radius, 0);
+              }
+              attr.needsUpdate = true;
+            }
+          } else {
+            speechWaveGroup.visible = false;
+          }
         } else if (Math.abs(liveHandRot.yaw) <= 0.001 && Math.abs(liveHandRot.pitch) <= 0.001) {
           // Return coreGroup smoothly to default orientation when hand tracking isn't rotating it
           coreGroup.rotation.x = THREE.MathUtils.damp(coreGroup.rotation.x, 0, 8, dt);
@@ -898,7 +1022,7 @@ export function HologramViewport({
           dotsActive,
           micMuted: s.micMuted,
           glowIntensity: s.glowIntensity,
-          bands: audio.bands,
+          bands: activeBands,
           hoverStrength,
           hoverLocal: _hoverCurrentLocal,
           handYaw: liveHandRot.yaw || 0,
@@ -990,6 +1114,28 @@ export function HologramViewport({
           }
         });
 
+        if (importedMeshesRef.current.length > 0) {
+          importedExplodeRef.current = THREE.MathUtils.damp(importedExplodeRef.current, s.explodeFactor, 6.5, dt);
+          const ef = importedExplodeRef.current;
+          for (const item of importedMeshesRef.current) {
+            item.node.position.set(
+              item.basePos.x + item.explodeDir.x * ef,
+              item.basePos.y + item.explodeDir.y * ef,
+              item.basePos.z + item.explodeDir.z * ef
+            );
+            const isSel = s.selectedPartId === item.partId;
+            for (const mat of item.materials) {
+              if ("wireframe" in mat && typeof (mat as THREE.MeshStandardMaterial).wireframe === "boolean") {
+                (mat as THREE.MeshStandardMaterial).wireframe = s.wireframeOnly;
+              }
+              if ("emissive" in mat && (mat as THREE.MeshStandardMaterial).emissive) {
+                (mat as THREE.MeshStandardMaterial).emissive.set(isSel ? s.theme.accent : "#000000");
+                (mat as THREE.MeshStandardMaterial).emissiveIntensity = isSel ? 0.35 : 0;
+              }
+            }
+          }
+        }
+
         if (now - lastCalloutSync > 90) {
           lastCalloutSync = now;
           setCallouts(nextCallouts);
@@ -1002,6 +1148,10 @@ export function HologramViewport({
       (window as unknown as Record<string, unknown>).__JARVIS_HOLOGRAM__ = {
         mode: s.mode,
         orbStyle: s.orbStyle || "green",
+        orbSpeechEffect: s.orbSpeechEffect || "waves",
+        spikeLinesVisible: spikeLines.visible,
+        crystalCoreVisible: crystalCoreMesh.visible,
+        waveRingsVisible: speechWaveGroup.visible,
         micMuted: s.micMuted,
         audioEnergy: Number(currentEnergy.toFixed(3)),
         speakStrength: Number(speakStrength.toFixed(2)),
@@ -1041,6 +1191,18 @@ export function HologramViewport({
         (entry.guideLine.material as THREE.Material).dispose();
       });
       projectPartsMapRef.current.clear();
+      if (importedRootRef.current) {
+        importedRootRef.current.traverse((child) => {
+          if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.LineSegments) {
+            child.geometry?.dispose();
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((m) => m?.dispose?.());
+          }
+        });
+        importedRootRef.current = null;
+      }
+      importedMeshesRef.current = [];
+      importedExplodeRef.current = 0;
       while (projectRoot.children.length > 0) {
         projectRoot.remove(projectRoot.children[0]);
       }
@@ -1064,6 +1226,10 @@ export function HologramViewport({
       spikeLineMat.dispose();
       crystalCoreGeo.dispose();
       crystalCoreMat.dispose();
+      for (const ring of speechWaveRings) {
+        ring.geo.dispose();
+        ring.mat.dispose();
+      }
       outerDotGeo.dispose();
       outerDotMat.dispose();
       coreLineGeo?.dispose();
@@ -1083,15 +1249,113 @@ export function HologramViewport({
     rebuildCoreRef.current?.(sphereDensity);
   }, [sphereDensity]);
 
-  // Populate Hologram Parts with Fresnel Holographic Shader Overlay
+  // Populate Hologram Parts OR Load Universal Imported 3D Assets (23 formats + converted .blend)
   useEffect(() => {
     const projectRoot = projectRootRef.current;
     if (!projectRoot) return;
     rebuildProjectRef.current?.();
     if (!blueprint) {
       setCallouts([]);
+      setImportedStatus(null);
       return;
     }
+
+    let cancelled = false;
+    const imp = blueprint.importedModel;
+    const ext = imp ? extractModelExtension(imp.ext || imp.name) : "";
+    const shouldLoadRealMesh = Boolean(imp && imp.url);
+
+    if (shouldLoadRealMesh && imp) {
+      setCallouts([]);
+      setImportedStatus({
+        loading: true,
+        label: `${imp.formatLabel} (${ext.toUpperCase()})`,
+        detail: `Decoding ${imp.name}...`,
+      });
+      const loadExt = imp.convertedFromBlend ? ".glb" : ext;
+      void load3DObjectFromSource({
+        ext: loadExt,
+        url: imp.url,
+        name: imp.name,
+        accentColor: blueprint.accentColor || stateRef.current.theme.accent,
+        wireframe: stateRef.current.wireframeOnly,
+      })
+        .then((loaded) => {
+          if (cancelled || projectRootRef.current !== projectRoot) {
+            loaded.object.traverse((child) => {
+              if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.LineSegments) {
+                child.geometry?.dispose();
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                mats.forEach((m) => m?.dispose?.());
+              }
+            });
+            return;
+          }
+          const rootObj = loaded.object;
+          const box = new THREE.Box3().setFromObject(rootObj);
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          if (!box.isEmpty()) {
+            box.getCenter(center);
+            box.getSize(size);
+            const maxDim = Math.max(0.001, size.x, size.y, size.z);
+            const scale = 2.6 / maxDim;
+            rootObj.position.sub(center.clone().multiplyScalar(scale));
+            rootObj.scale.multiplyScalar(scale);
+          }
+          projectRoot.add(rootObj);
+          importedRootRef.current = rootObj;
+
+          const collected: Array<{
+            node: THREE.Object3D;
+            basePos: THREE.Vector3;
+            explodeDir: THREE.Vector3;
+            materials: THREE.Material[];
+            partId: string;
+          }> = [];
+          let idx = 0;
+          rootObj.traverse((child) => {
+            if (child instanceof THREE.Mesh || child instanceof THREE.Points || child instanceof THREE.LineSegments) {
+              const partId = child.name || `imp-mesh-${idx}`;
+              child.userData.partId = partId;
+              const basePos = child.position.clone();
+              const dir = basePos.clone();
+              if (dir.lengthSq() < 0.0004) {
+                const ang = (idx * 2.39996) % (Math.PI * 2);
+                dir.set(Math.cos(ang), (idx % 3 - 1) * 0.45, Math.sin(ang));
+              }
+              dir.normalize().multiplyScalar(1.35);
+              const mats = Array.isArray(child.material) ? child.material : child.material ? [child.material] : [];
+              collected.push({ node: child, basePos, explodeDir: dir, materials: mats, partId });
+              idx++;
+            }
+          });
+          importedMeshesRef.current = collected;
+
+          setImportedStatus({
+            loading: false,
+            label: imp.convertedFromBlend
+              ? "Blender GLB"
+              : loaded.blendInfo
+              ? `Blender v${loaded.blendInfo.blenderVersion}`
+              : loaded.formatLabel,
+            detail: `${loaded.meshCount} mesh${loaded.meshCount === 1 ? "" : "es"} · ${loaded.vertexCount.toLocaleString()} verts${loaded.triangleCount ? ` · ${loaded.triangleCount.toLocaleString()} tris` : ""}`,
+          });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setImportedStatus({
+            loading: false,
+            label: imp.formatLabel,
+            error: `Could not render ${imp.name}: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setImportedStatus(null);
 
     for (const part of blueprint.parts) {
       const partGroup = new THREE.Group();
@@ -1151,6 +1415,9 @@ export function HologramViewport({
         currentExplode: stateRef.current.explodeFactor,
       });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [blueprint]);
 
   const orbPal = getOrbPalette(orbStyle, theme);
@@ -1160,9 +1427,30 @@ export function HologramViewport({
     <div
       data-testid="orbital-display"
       onDoubleClick={onToggleMicMute}
+      onDragOver={(e) => {
+        if (!onImport3DFile) return;
+        e.preventDefault();
+        setDragHover(true);
+      }}
+      onDragLeave={() => setDragHover(false)}
+      onDrop={(e) => {
+        if (!onImport3DFile) return;
+        e.preventDefault();
+        setDragHover(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) onImport3DFile(file);
+      }}
       title="Double-click the orbital display to toggle microphone [F4]"
       className="relative w-full h-full overflow-hidden select-none flex flex-col items-center justify-center"
     >
+      {dragHover && (
+        <div
+          className="pointer-events-none absolute inset-3 z-30 rounded-xl border-2 border-dashed flex items-center justify-center font-mono text-xs uppercase tracking-[0.2em] bg-black/50"
+          style={{ borderColor: theme.accent, color: theme.accent }}
+        >
+          Drop 3D / .blend File to Project Hologram
+        </div>
+      )}
       {/* Subtle Hex Matrix Rain Backdrop */}
       {showMatrixRain && (
         <canvas
@@ -1300,11 +1588,27 @@ export function HologramViewport({
         </div>
       )}
 
+      {/* Imported 3D Asset Format / Loading Status Badge */}
+      {mode === "project" && importedStatus && (
+        <div
+          data-testid="hologram-imported-badge"
+          className="pointer-events-none absolute top-3 left-3 z-20 px-2.5 py-1 rounded border text-[10px] font-mono bg-[#040B14]/88 flex items-center gap-2"
+          style={{
+            borderColor: importedStatus.error ? "rgba(244,63,94,0.6)" : theme.borderStrong,
+            color: importedStatus.error ? "#FDA4AF" : theme.accent,
+          }}
+        >
+          <span className="font-semibold uppercase tracking-wider">{importedStatus.label}</span>
+          {importedStatus.detail && <span className="text-slate-300">{importedStatus.detail}</span>}
+          {importedStatus.error && <span className="text-rose-300">{importedStatus.error}</span>}
+        </div>
+      )}
+
       {/* Empty State for Hologram Blueprint */}
       {mode === "project" && !blueprint && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center">
           <div
-            className="max-w-md p-6 rounded-xl border bg-[#040B14]/92 flex flex-col items-center gap-3"
+            className="pointer-events-auto max-w-md p-6 rounded-xl border bg-[#040B14]/92 flex flex-col items-center gap-3"
             style={{ borderColor: theme.borderStrong }}
           >
             <div
@@ -1317,8 +1621,36 @@ export function HologramViewport({
               Holographic Emitter Standby
             </div>
             <p className="text-xs text-slate-300 leading-relaxed font-sans">
-              Hologram emitter is empty. Ask JARVIS in chat to project any 3D system, reactor core, orbital satellite, or device blueprint to materialize it here.
+              Drop or import any 3D model (.blend, .glb, .gltf, .obj, .stl, .fbx, .dae, .3mf, .ply, .off, .splat, and 12 more) or ask JARVIS to project a blueprint.
             </p>
+            {onImport3DFile && (
+              <>
+                <input
+                  ref={standbyFileInputRef}
+                  type="file"
+                  accept={MODEL_3D_ACCEPT_ATTR}
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) onImport3DFile(f);
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="hologram-standby-import-btn"
+                  onClick={() => standbyFileInputRef.current?.click()}
+                  className="px-4 py-1.5 rounded-lg border text-xs font-mono font-semibold hover:brightness-110 transition-all cursor-pointer"
+                  style={{
+                    borderColor: theme.accent,
+                    backgroundColor: `${theme.accent}20`,
+                    color: theme.accent,
+                  }}
+                >
+                  Import 3D Model (.blend, .glb, ...)
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

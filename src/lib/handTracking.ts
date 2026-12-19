@@ -48,14 +48,14 @@ export class OneEuroFilter {
   private prevDeriv = 0;
   private prevTimeSec: number | null = null;
 
-  constructor(minCutoff = 1.2, beta = 0.04, dCutoff = 1.0) {
+  constructor(minCutoff = 2.8, beta = 0.42, dCutoff = 1.2) {
     this.minCutoff = minCutoff;
     this.beta = beta;
     this.dCutoff = dCutoff;
   }
 
   configure(minCutoff: number, beta: number) {
-    this.minCutoff = Math.max(0.1, minCutoff);
+    this.minCutoff = Math.max(0.2, minCutoff);
     this.beta = Math.max(0, beta);
   }
 
@@ -136,17 +136,17 @@ export function stabilizeHandLandmarks(
   const palmMove =
     prev && prev.length >= 21 ? Math.hypot(middleMcp.x - prev[9].x, middleMcp.y - prev[9].y) : 0;
 
-  // 1. Suppress isolated single-frame teleport spikes on joints when the palm barely moved
-  if (prev && prev.length >= 21 && palmMove < 0.22 * palmScale) {
-    const maxJointJump = 0.65 * palmScale;
+  // 1. Suppress only extreme isolated single-frame teleport spikes without dragging fast finger snaps
+  if (prev && prev.length >= 21 && palmMove < 0.16 * palmScale) {
+    const maxJointJump = 1.15 * palmScale;
     for (let i = 1; i < 21; i++) {
       const dx = out[i].x - prev[i].x;
       const dy = out[i].y - prev[i].y;
       if (Math.hypot(dx, dy) > maxJointJump) {
         out[i] = {
-          x: Math.max(0.01, Math.min(0.99, prev[i].x * 0.8 + out[i].x * 0.2)),
-          y: Math.max(0.01, Math.min(0.99, prev[i].y * 0.8 + out[i].y * 0.2)),
-          z: prev[i].z * 0.8 + out[i].z * 0.2,
+          x: Math.max(0.01, Math.min(0.99, prev[i].x * 0.35 + out[i].x * 0.65)),
+          y: Math.max(0.01, Math.min(0.99, prev[i].y * 0.35 + out[i].y * 0.65)),
+          z: prev[i].z * 0.35 + out[i].z * 0.65,
         };
       }
     }
@@ -196,14 +196,16 @@ export function stabilizePoseLandmarks(
       (out[11].x + out[12].x) * 0.5 - (prev[11].x + prev[12].x) * 0.5,
       (out[11].y + out[12].y) * 0.5 - (prev[11].y + prev[12].y) * 0.5
     );
-    if (torsoMove < 0.12) {
+    const shoulderSpan = Math.max(0.06, Math.hypot(out[12].x - out[11].x, out[12].y - out[11].y));
+    const maxLimbJump = Math.max(0.32, Math.min(0.65, shoulderSpan * 2.8));
+    if (torsoMove < 0.14) {
       for (let i = 0; i < out.length; i++) {
         const jump = Math.hypot(out[i].x - prev[i].x, out[i].y - prev[i].y);
-        if (jump > 0.34) {
+        if (jump > maxLimbJump) {
           out[i] = {
-            x: Math.max(0.01, Math.min(0.99, prev[i].x * 0.78 + out[i].x * 0.22)),
-            y: Math.max(0.01, Math.min(0.99, prev[i].y * 0.78 + out[i].y * 0.22)),
-            z: prev[i].z * 0.78 + out[i].z * 0.22,
+            x: Math.max(0.01, Math.min(0.99, prev[i].x * 0.32 + out[i].x * 0.68)),
+            y: Math.max(0.01, Math.min(0.99, prev[i].y * 0.32 + out[i].y * 0.68)),
+            z: prev[i].z * 0.32 + out[i].z * 0.68,
           };
         }
       }
@@ -215,21 +217,21 @@ export function stabilizePoseLandmarks(
 export class LandmarkSmootherPool {
   private filters: Array<[OneEuroFilter, OneEuroFilter, OneEuroFilter]>;
 
-  constructor(count: number, minCutoff = 2.2, beta = 0.16) {
+  constructor(count: number, minCutoff = 3.2, beta = 0.48) {
     this.filters = Array.from({ length: count }, () => [
       new OneEuroFilter(minCutoff, beta),
       new OneEuroFilter(minCutoff, beta),
-      new OneEuroFilter(minCutoff * 0.85, beta * 0.6),
+      new OneEuroFilter(minCutoff * 0.9, beta * 0.7),
     ]);
   }
 
   configure(minCutoff: number, beta: number) {
-    const mc = Math.max(1.2, minCutoff);
-    const b = Math.max(0.06, beta);
+    const mc = Math.max(1.8, minCutoff);
+    const b = Math.max(0.18, beta);
     for (const [fx, fy, fz] of this.filters) {
       fx.configure(mc, b);
       fy.configure(mc, b);
-      fz.configure(mc * 0.85, b * 0.6);
+      fz.configure(mc * 0.9, b * 0.7);
     }
   }
 
@@ -310,10 +312,27 @@ export function computeAdaptiveInferenceIntervalMs(
   inferenceMs: number,
   mode: VisionTrackingMode
 ): number {
-  const floor = mode === "full_body" ? 38 : 28;
-  const ceiling = 140;
+  const floor = mode === "full_body" ? 24 : 16;
+  const ceiling = 110;
   const safeInfer = Number.isFinite(inferenceMs) && inferenceMs > 0 ? inferenceMs : 0;
-  return Math.min(ceiling, Math.max(floor, Math.round(safeInfer * 1.45)));
+  return Math.min(ceiling, Math.max(floor, Math.round(safeInfer * 1.15)));
+}
+
+export function selectAdaptiveDetectionSize(
+  currentSize: number,
+  inferenceMs: number,
+  mode: VisionTrackingMode
+): number {
+  const minSize = mode === "full_body" ? 256 : 320;
+  const maxSize = mode === "full_body" ? 448 : 480;
+  const safe = Number.isFinite(inferenceMs) && inferenceMs > 0 ? inferenceMs : 0;
+  if (safe > 55 && currentSize > minSize) {
+    return Math.max(minSize, currentSize - 64);
+  }
+  if (safe > 0 && safe < 24 && currentSize < maxSize) {
+    return Math.min(maxSize, currentSize + 64);
+  }
+  return Math.max(minSize, Math.min(maxSize, currentSize));
 }
 
 export function assignDualHandTracks(
@@ -1003,6 +1022,14 @@ export function buildSyntheticBodyLandmarks(
   return pts;
 }
 
+const HAND_FINGER_COLORS: ReadonlyArray<string> = [
+  "#F59E0B", // thumb
+  "#38BDF8", // index
+  "#22D3EE", // middle
+  "#A78BFA", // ring
+  "#FB7185", // pinky
+];
+
 export function drawHandSkeletonOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -1012,48 +1039,124 @@ export function drawHandSkeletonOverlay(
   label?: string
 ) {
   if (!landmarks.length) return;
+  const scale = Math.max(0.75, Math.min(2.2, Math.min(width, height) / 220));
   ctx.save();
-  ctx.strokeStyle = accentColor;
-  ctx.lineWidth = 2;
-  ctx.shadowColor = accentColor;
-  ctx.shadowBlur = 8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
+  // Crisp translucent palm arch & outer halo (avoids expensive per-segment shadowBlur)
+  ctx.beginPath();
   for (const [a, b] of HAND_SKELETON_CONNECTIONS) {
     const pa = landmarks[a];
     const pb = landmarks[b];
     if (!pa || !pb) continue;
-    ctx.beginPath();
     ctx.moveTo(pa.x * width, pa.y * height);
     ctx.lineTo(pb.x * width, pb.y * height);
+  }
+  ctx.strokeStyle = `${accentColor}44`;
+  ctx.lineWidth = 4.2 * scale;
+  ctx.stroke();
+
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 1.65 * scale;
+  ctx.stroke();
+
+  // Individual finger bone accents for high anatomical readability
+  for (let f = 0; f < FINGER_CHAINS.length; f++) {
+    const chain = FINGER_CHAINS[f];
+    ctx.beginPath();
+    ctx.moveTo(landmarks[0].x * width, landmarks[0].y * height);
+    for (const idx of chain) {
+      const pt = landmarks[idx];
+      if (!pt) continue;
+      ctx.lineTo(pt.x * width, pt.y * height);
+    }
+    ctx.strokeStyle = HAND_FINGER_COLORS[f];
+    ctx.globalAlpha = 0.78;
+    ctx.lineWidth = 1.35 * scale;
     ctx.stroke();
   }
+  ctx.globalAlpha = 1;
 
+  // Pinch bridge indicator between thumb tip (4) and index tip (8)
+  const thumb = landmarks[4];
+  const index = landmarks[8];
+  const wrist = landmarks[0];
+  const middleMcp = landmarks[9];
+  if (thumb && index && wrist && middleMcp) {
+    const palmScale = Math.max(0.05, Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y));
+    const pinchRatio = Math.hypot(thumb.x - index.x, thumb.y - index.y) / palmScale;
+    if (pinchRatio < 0.65) {
+      const mx = (thumb.x + index.x) * 0.5 * width;
+      const my = (thumb.y + index.y) * 0.5 * height;
+      const activePinch = pinchRatio < PINCH_ON;
+      ctx.beginPath();
+      ctx.moveTo(thumb.x * width, thumb.y * height);
+      ctx.lineTo(index.x * width, index.y * height);
+      ctx.strokeStyle = activePinch ? "#FBBF24" : `${accentColor}aa`;
+      ctx.lineWidth = (activePinch ? 2.1 : 1.1) * scale;
+      ctx.setLineDash(activePinch ? [] : [3 * scale, 3 * scale]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(mx, my, (activePinch ? 6.5 : 4.0) * scale, 0, Math.PI * 2);
+      ctx.strokeStyle = activePinch ? "#FBBF24" : accentColor;
+      ctx.lineWidth = 1.3 * scale;
+      ctx.stroke();
+    }
+  }
+
+  // Depth-scaled anatomical joints (MCP, PIP, DIP, tips)
   for (let i = 0; i < landmarks.length; i++) {
     const p = landmarks[i];
     const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
-    ctx.fillStyle = isTip ? "#F59E0B" : "#E0F2FE";
+    const isWrist = i === 0;
+    const isKnuckle = i === 1 || i === 5 || i === 9 || i === 13 || i === 17;
+    const zScale = Math.max(0.8, Math.min(1.3, 1 - (p.z ?? 0) * 1.4));
+    const r = (isTip ? 3.6 : isWrist ? 3.4 : isKnuckle ? 2.7 : 2.1) * scale * zScale;
+
     ctx.beginPath();
-    ctx.arc(p.x * width, p.y * height, isTip ? 4.5 : 3, 0, Math.PI * 2);
+    ctx.arc(p.x * width, p.y * height, r, 0, Math.PI * 2);
+    if (isTip) {
+      const fIdx = Math.floor((i - 1) / 4);
+      ctx.fillStyle = HAND_FINGER_COLORS[fIdx] || "#F59E0B";
+    } else if (isWrist) {
+      ctx.fillStyle = accentColor;
+    } else {
+      ctx.fillStyle = "#F8FAFC";
+    }
     ctx.fill();
+    ctx.strokeStyle = "rgba(2, 6, 14, 0.85)";
+    ctx.lineWidth = 0.85 * scale;
+    ctx.stroke();
   }
 
   const details = computeHandTrackingDetails(landmarks);
 
   if ((label || details) && landmarks[0]) {
-    ctx.shadowBlur = 0;
-    ctx.font = "600 10px JetBrains Mono, monospace";
-    ctx.fillStyle = accentColor;
+    const fontSize = Math.max(9, Math.round(9.5 * scale));
+    ctx.font = `600 ${fontSize}px JetBrains Mono, monospace`;
     const summary = details
       ? `${(label || "HAND").toUpperCase()} · ${details.fingerCount}/5 · ${details.wristRollDeg}°`
       : (label || "").toUpperCase();
-    ctx.fillText(
-      summary,
-      Math.max(6, landmarks[0].x * width - 36),
-      Math.min(height - 8, landmarks[0].y * height + 18)
-    );
+    const tx = Math.max(6, Math.min(width - 140 * scale, landmarks[0].x * width - 38 * scale));
+    const ty = Math.min(height - 6, landmarks[0].y * height + 16 * scale);
+    ctx.fillStyle = "rgba(2, 6, 14, 0.72)";
+    const tw = ctx.measureText(summary).width;
+    ctx.fillRect(tx - 3, ty - fontSize, tw + 6, fontSize + 4);
+    ctx.fillStyle = accentColor;
+    ctx.fillText(summary, tx, ty);
   }
   ctx.restore();
 }
+
+const BODY_CHAIN_COLORS = {
+  leftArm: "#38BDF8",
+  rightArm: "#F59E0B",
+  leftLeg: "#A78BFA",
+  rightLeg: "#FB7185",
+  torso: "#22D3EE",
+} as const;
 
 export function drawBodySkeletonOverlay(
   ctx: CanvasRenderingContext2D,
@@ -1064,68 +1167,170 @@ export function drawBodySkeletonOverlay(
   label?: string
 ) {
   if (landmarks.length < 25) return;
+  const scale = Math.max(0.72, Math.min(2.2, Math.min(width, height) / 220));
   ctx.save();
-  ctx.strokeStyle = accentColor;
-  ctx.lineWidth = 2.25;
-  ctx.shadowColor = accentColor;
-  ctx.shadowBlur = 8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
-  for (const [a, b] of POSE_SKELETON_CONNECTIONS) {
-    const pa = landmarks[a];
-    const pb = landmarks[b];
-    if (!pa || !pb) continue;
+  const px = (idx: number) => (landmarks[idx]?.x ?? 0) * width;
+  const py = (idx: number) => (landmarks[idx]?.y ?? 0) * height;
+  const has = (idx: number) => Boolean(landmarks[idx]);
+
+  const drawChain = (pairs: Array<[number, number]>, color: string, widthMul = 1.8) => {
     ctx.beginPath();
-    ctx.moveTo(pa.x * width, pa.y * height);
-    ctx.lineTo(pb.x * width, pb.y * height);
-    ctx.stroke();
-  }
-
-  // Head HUD ring around nose landmark
-  if (landmarks[0]) {
-    ctx.beginPath();
-    ctx.arc(landmarks[0].x * width, landmarks[0].y * height, Math.max(8, height * 0.045), 0, Math.PI * 2);
-    ctx.strokeStyle = `${accentColor}aa`;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < landmarks.length; i++) {
-    if (
-      i !== 0 &&
-      i !== 11 &&
-      i !== 12 &&
-      i !== 13 &&
-      i !== 14 &&
-      i !== 15 &&
-      i !== 16 &&
-      i !== 23 &&
-      i !== 24 &&
-      i !== 25 &&
-      i !== 26 &&
-      i !== 27 &&
-      i !== 28
-    ) {
-      continue;
+    for (const [a, b] of pairs) {
+      if (!has(a) || !has(b)) continue;
+      ctx.moveTo(px(a), py(a));
+      ctx.lineTo(px(b), py(b));
     }
-    const p = landmarks[i];
-    const isWrist = i === 15 || i === 16;
-    ctx.fillStyle = isWrist ? "#F59E0B" : "#E0F2FE";
+    ctx.strokeStyle = `${color}3d`;
+    ctx.lineWidth = (widthMul + 2.4) * scale;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = widthMul * scale;
+    ctx.stroke();
+  };
+
+  // Translucent torso hull polygon (shoulders to hips) for volumetric clarity
+  if (has(11) && has(12) && has(23) && has(24)) {
     ctx.beginPath();
-    ctx.arc(p.x * width, p.y * height, isWrist ? 5 : 3.2, 0, Math.PI * 2);
+    ctx.moveTo(px(11), py(11));
+    ctx.lineTo(px(12), py(12));
+    ctx.lineTo(px(24), py(24));
+    ctx.lineTo(px(23), py(23));
+    ctx.closePath();
+    ctx.fillStyle = `${BODY_CHAIN_COLORS.torso}18`;
     ctx.fill();
+
+    // Spine centerline (mid-shoulders to mid-hips) + neck bridge
+    const shMx = (px(11) + px(12)) * 0.5;
+    const shMy = (py(11) + py(12)) * 0.5;
+    const hipMx = (px(23) + px(24)) * 0.5;
+    const hipMy = (py(23) + py(24)) * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(shMx, shMy);
+    ctx.lineTo(hipMx, hipMy);
+    if (has(0)) {
+      ctx.moveTo(px(0), py(0));
+      ctx.lineTo(shMx, shMy);
+    }
+    ctx.strokeStyle = `${accentColor}aa`;
+    ctx.lineWidth = 1.2 * scale;
+    ctx.setLineDash([3 * scale, 2.5 * scale]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Torso frame
+  drawChain([[11, 12], [11, 23], [12, 24], [23, 24]], BODY_CHAIN_COLORS.torso, 1.7);
+  // Left Arm + hand triangle
+  drawChain([[11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19]], BODY_CHAIN_COLORS.leftArm, 1.85);
+  // Right Arm + hand triangle
+  drawChain([[12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20]], BODY_CHAIN_COLORS.rightArm, 1.85);
+  // Left Leg + foot triangle
+  drawChain([[23, 25], [25, 27], [27, 29], [27, 31], [29, 31]], BODY_CHAIN_COLORS.leftLeg, 1.85);
+  // Right Leg + foot triangle
+  drawChain([[24, 26], [26, 28], [28, 30], [28, 32], [30, 32]], BODY_CHAIN_COLORS.rightLeg, 1.85);
+
+  // Subtle face constellation & head HUD ring scaled by shoulder width
+  if (has(0)) {
+    const headR =
+      has(11) && has(12)
+        ? Math.max(8 * scale, Math.min(28 * scale, Math.hypot(px(12) - px(11), py(12) - py(11)) * 0.3))
+        : Math.max(8, height * 0.045);
+    ctx.beginPath();
+    ctx.arc(px(0), py(0), headR, 0, Math.PI * 2);
+    ctx.strokeStyle = `${accentColor}aa`;
+    ctx.lineWidth = 1.2 * scale;
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (const [a, b] of [[0, 2], [0, 5], [2, 7], [5, 8], [9, 10]] as Array<[number, number]>) {
+      if (!has(a) || !has(b)) continue;
+      ctx.moveTo(px(a), py(a));
+      ctx.lineTo(px(b), py(b));
+    }
+    ctx.strokeStyle = `${accentColor}66`;
+    ctx.lineWidth = 0.9 * scale;
+    ctx.stroke();
+  }
+
+  // Depth-scaled joint nodes with crisp dark outlines
+  const keyJoints: Array<{ idx: number; radius: number; color: string }> = [
+    { idx: 0, radius: 2.2, color: accentColor },
+    { idx: 11, radius: 3.3, color: BODY_CHAIN_COLORS.leftArm },
+    { idx: 12, radius: 3.3, color: BODY_CHAIN_COLORS.rightArm },
+    { idx: 13, radius: 2.9, color: BODY_CHAIN_COLORS.leftArm },
+    { idx: 14, radius: 2.9, color: BODY_CHAIN_COLORS.rightArm },
+    { idx: 15, radius: 3.6, color: BODY_CHAIN_COLORS.leftArm },
+    { idx: 16, radius: 3.6, color: BODY_CHAIN_COLORS.rightArm },
+    { idx: 23, radius: 3.1, color: BODY_CHAIN_COLORS.leftLeg },
+    { idx: 24, radius: 3.1, color: BODY_CHAIN_COLORS.rightLeg },
+    { idx: 25, radius: 2.8, color: BODY_CHAIN_COLORS.leftLeg },
+    { idx: 26, radius: 2.8, color: BODY_CHAIN_COLORS.rightLeg },
+    { idx: 27, radius: 3.2, color: BODY_CHAIN_COLORS.leftLeg },
+    { idx: 28, radius: 3.2, color: BODY_CHAIN_COLORS.rightLeg },
+  ];
+  for (const j of keyJoints) {
+    if (!has(j.idx)) continue;
+    const zScale = Math.max(0.82, Math.min(1.25, 1 - (landmarks[j.idx].z ?? 0) * 0.9));
+    ctx.beginPath();
+    ctx.arc(px(j.idx), py(j.idx), j.radius * scale * zScale, 0, Math.PI * 2);
+    ctx.fillStyle = j.color;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(2, 6, 14, 0.88)";
+    ctx.lineWidth = 0.9 * scale;
+    ctx.stroke();
   }
 
   const poseDetails = computePoseTrackingDetails(landmarks);
-  if ((label || poseDetails) && landmarks[23] && landmarks[24]) {
-    const cx = ((landmarks[23].x + landmarks[24].x) * 0.5) * width;
-    const cy = Math.min(height - 8, ((landmarks[23].y + landmarks[24].y) * 0.5) * height + 18);
-    ctx.shadowBlur = 0;
-    ctx.font = "600 10px JetBrains Mono, monospace";
+  // Crisp micro elbow angle callouts near elbows
+  if (poseDetails && width >= 220) {
+    const badgeFont = Math.max(8, Math.round(7.5 * scale));
+    ctx.font = `600 ${badgeFont}px JetBrains Mono, monospace`;
+    const drawAngleTag = (idx: number, deg: number, color: string) => {
+      if (!has(idx)) return;
+      const txt = `${deg}°`;
+      const x = px(idx) + 6 * scale;
+      const y = py(idx) - 4 * scale;
+      const tw = ctx.measureText(txt).width;
+      ctx.fillStyle = "rgba(2, 6, 14, 0.72)";
+      ctx.fillRect(x - 2, y - badgeFont, tw + 4, badgeFont + 3);
+      ctx.fillStyle = color;
+      ctx.fillText(txt, x, y);
+    };
+    drawAngleTag(13, poseDetails.leftElbowDeg ?? 180, BODY_CHAIN_COLORS.leftArm);
+    drawAngleTag(14, poseDetails.rightElbowDeg ?? 180, BODY_CHAIN_COLORS.rightArm);
+  }
+
+  if ((label || poseDetails) && has(23) && has(24)) {
+    const fontSize = Math.max(8, Math.round(8.5 * scale));
+    const cx = (px(23) + px(24)) * 0.5;
+    const cy = Math.min(height - 5 * scale, (py(23) + py(24)) * 0.5 + 15 * scale);
+    ctx.font = `600 ${fontSize}px JetBrains Mono, monospace`;
+    const shortLabel = (label || "READY").toUpperCase().replace(/^TWO_HAND_/, "2H_");
+    const fullText = poseDetails
+      ? `BODY · ${shortLabel} · E ${poseDetails.leftElbowDeg}°/${poseDetails.rightElbowDeg}° · L ${poseDetails.torsoLeanDeg}° · S ${poseDetails.stanceSpan}`
+      : `BODY · ${shortLabel}`;
+    const compactText = poseDetails
+      ? `${shortLabel} · ${poseDetails.leftElbowDeg}°/${poseDetails.rightElbowDeg}° · L${poseDetails.torsoLeanDeg}°`
+      : shortLabel;
+    const maxW = width - 14 * scale;
+    let text = fullText;
+    let tw = ctx.measureText(text).width;
+    if (tw > maxW) {
+      text = compactText;
+      tw = ctx.measureText(text).width;
+    }
+    if (tw > maxW) {
+      text = shortLabel;
+      tw = ctx.measureText(text).width;
+    }
+    const tx = Math.max(4 * scale, Math.min(width - tw - 6 * scale, cx - tw * 0.5));
+    ctx.fillStyle = "rgba(2, 6, 14, 0.82)";
+    ctx.fillRect(tx - 3 * scale, cy - fontSize, tw + 6 * scale, fontSize + 4 * scale);
     ctx.fillStyle = accentColor;
-    const postureStr = poseDetails
-      ? ` · ELB ${poseDetails.leftElbowDeg}°/${poseDetails.rightElbowDeg}° · LEAN ${poseDetails.torsoLeanDeg}°`
-      : "";
-    ctx.fillText(`BODY: ${(label || "READY").toUpperCase()}${postureStr}`, Math.max(6, cx - 72), cy);
+    ctx.fillText(text, tx, cy);
   }
   ctx.restore();
 }
@@ -1309,24 +1514,27 @@ export function shouldRunVideoInference(
 ): boolean {
   if (nowMs < nextInferAt) return false;
   if (videoCurrentTime !== lastVideoTime) return true;
-  // Allow live webcam streams to infer smoothly even when video.currentTime stalls or steps slowly
-  return nowMs - lastInferWallMs >= 34;
+  // Avoid hammering WASM inference on duplicate video frames; only fallback if video clock truly stalls
+  return nowMs - lastInferWallMs >= 180;
 }
 
-export class RealtimeWebcamHandTracker {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private visionModule: any = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private filesetResolver: any = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private handLandmarker: any = null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private poseLandmarker: any = null;
-  private trackingMode: VisionTrackingMode = "hands";
-  private minConfidence = 0.55;
-  private poseInitPromise: Promise<void> | null = null;
-  private handInitPromise: Promise<void> | null = null;
+// Module-level warm singleton cache so closing/reopening tracking or switching modes never reloads 15MB WASM
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sharedVisionModule: any = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sharedFilesetResolver: any = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sharedHandLandmarker: any = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sharedPoseLandmarker: any = null;
+let sharedHandInitPromise: Promise<void> | null = null;
+let sharedPoseInitPromise: Promise<void> | null = null;
+let preferredHandDelegate: "GPU" | "CPU" | null = null;
+let preferredPoseDelegate: "GPU" | "CPU" | null = null;
 
+export class RealtimeWebcamHandTracker {
+  private trackingMode: VisionTrackingMode = "hands";
+  private minConfidence = 0.5;
   private engineMode: "mediapipe" | "optical_fallback" = "optical_fallback";
   private initStarted = false;
   private initInFlight = false;
@@ -1336,6 +1544,10 @@ export class RealtimeWebcamHandTracker {
   private lastInferWallMs = 0;
   private lastMpTimestamp = 0;
   private nextInferAt = 0;
+  private detSizeHands = 448;
+  private detSizeBody = 384;
+  private lastFilterMinCutoff = -1;
+  private lastFilterBeta = -1;
   private prevCx = 0.5;
   private prevCy = 0.5;
   private prevLuma: Uint8Array | null = null;
@@ -1349,14 +1561,14 @@ export class RealtimeWebcamHandTracker {
   private temporalEngine = new GestureTemporalEngine();
   private mirrorCanvas: HTMLCanvasElement | null = null;
   private opticalCanvas: HTMLCanvasElement | null = null;
-  private filterX = new OneEuroFilter(1.8, 0.12);
-  private filterY = new OneEuroFilter(1.8, 0.12);
-  private filter2X = new OneEuroFilter(1.8, 0.12);
-  private filter2Y = new OneEuroFilter(1.8, 0.12);
-  private filterSpread = new OneEuroFilter(1.6, 0.08);
-  private primaryHandPool = new LandmarkSmootherPool(21, 2.4, 0.18);
-  private secondaryHandPool = new LandmarkSmootherPool(21, 2.4, 0.18);
-  private posePool = new LandmarkSmootherPool(33, 2.0, 0.14);
+  private filterX = new OneEuroFilter(3.0, 0.42);
+  private filterY = new OneEuroFilter(3.0, 0.42);
+  private filter2X = new OneEuroFilter(3.0, 0.42);
+  private filter2Y = new OneEuroFilter(3.0, 0.42);
+  private filterSpread = new OneEuroFilter(2.4, 0.25);
+  private primaryHandPool = new LandmarkSmootherPool(21, 3.4, 0.5);
+  private secondaryHandPool = new LandmarkSmootherPool(21, 3.4, 0.5);
+  private posePool = new LandmarkSmootherPool(33, 3.2, 0.45);
   private prevPrimaryLandmarks: HandLandmarkPoint[] | null = null;
   private prevSecondaryLandmarks: HandLandmarkPoint[] | null = null;
   private prevPoseLandmarks: HandLandmarkPoint[] | null = null;
@@ -1369,11 +1581,11 @@ export class RealtimeWebcamHandTracker {
   }
 
   private async ensureFileset(): Promise<boolean> {
-    if (this.filesetResolver) return true;
+    if (sharedFilesetResolver) return true;
     const { installMediaPipeLogFilter } = await import("./consoleFilter");
     installMediaPipeLogFilter();
-    if (!this.visionModule) {
-      this.visionModule = await import("@mediapipe/tasks-vision");
+    if (!sharedVisionModule) {
+      sharedVisionModule = await import("@mediapipe/tasks-vision");
     }
     const wasmRoots = [
       "/wasm/mediapipe",
@@ -1381,14 +1593,14 @@ export class RealtimeWebcamHandTracker {
     ];
     for (const wasmRoot of wasmRoots) {
       try {
-        this.filesetResolver = await RealtimeWebcamHandTracker.withTimeout(
-          this.visionModule.FilesetResolver.forVisionTasks(wasmRoot),
+        sharedFilesetResolver = await RealtimeWebcamHandTracker.withTimeout(
+          sharedVisionModule.FilesetResolver.forVisionTasks(wasmRoot),
           12000,
           "WASM fileset"
         );
-        if (this.filesetResolver) return true;
+        if (sharedFilesetResolver) return true;
       } catch {
-        this.filesetResolver = null;
+        sharedFilesetResolver = null;
       }
       if (this.disposed) return false;
     }
@@ -1396,22 +1608,25 @@ export class RealtimeWebcamHandTracker {
   }
 
   private async ensureHandLandmarker(): Promise<void> {
-    if (this.handLandmarker || this.disposed) return;
-    if (this.handInitPromise) return this.handInitPromise;
-    this.handInitPromise = (async () => {
+    if (sharedHandLandmarker || this.disposed) return;
+    if (sharedHandInitPromise) return sharedHandInitPromise;
+    sharedHandInitPromise = (async () => {
       const ok = await this.ensureFileset();
-      if (!ok || this.disposed) return;
-      const conf = Math.max(0.32, Math.min(0.55, this.minConfidence * 0.68));
+      if (!ok || !sharedVisionModule || !sharedFilesetResolver) return;
+      const conf = Math.max(0.32, Math.min(0.5, this.minConfidence * 0.65));
       const modelCandidates = [
         "/models/hand_landmarker.task",
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
       ];
+      const delegates: ReadonlyArray<"GPU" | "CPU"> = preferredHandDelegate
+        ? [preferredHandDelegate, preferredHandDelegate === "GPU" ? "CPU" : "GPU"]
+        : ["GPU", "CPU"];
       for (const modelUrl of modelCandidates) {
-        for (const delegate of ["GPU", "CPU"] as const) {
+        for (const delegate of delegates) {
           try {
-            const timeoutMs = delegate === "GPU" ? 3500 : 12000;
-            this.handLandmarker = await RealtimeWebcamHandTracker.withTimeout(
-              this.visionModule.HandLandmarker.createFromOptions(this.filesetResolver, {
+            const timeoutMs = delegate === "GPU" ? 2800 : 12000;
+            sharedHandLandmarker = await RealtimeWebcamHandTracker.withTimeout(
+              sharedVisionModule.HandLandmarker.createFromOptions(sharedFilesetResolver, {
                 baseOptions: { modelAssetPath: modelUrl, delegate },
                 runningMode: "VIDEO",
                 numHands: 2,
@@ -1422,37 +1637,41 @@ export class RealtimeWebcamHandTracker {
               timeoutMs,
               `HandLandmarker(${delegate})`
             );
+            preferredHandDelegate = delegate;
             return;
           } catch {
-            this.handLandmarker = null;
+            sharedHandLandmarker = null;
           }
         }
       }
     })();
     try {
-      await this.handInitPromise;
+      await sharedHandInitPromise;
     } finally {
-      this.handInitPromise = null;
+      sharedHandInitPromise = null;
     }
   }
 
   private async ensurePoseLandmarker(): Promise<void> {
-    if (this.poseLandmarker || this.disposed) return;
-    if (this.poseInitPromise) return this.poseInitPromise;
-    this.poseInitPromise = (async () => {
+    if (sharedPoseLandmarker || this.disposed) return;
+    if (sharedPoseInitPromise) return sharedPoseInitPromise;
+    sharedPoseInitPromise = (async () => {
       const ok = await this.ensureFileset();
-      if (!ok || this.disposed) return;
-      const conf = Math.max(0.30, Math.min(0.55, this.minConfidence * 0.68));
+      if (!ok || !sharedVisionModule || !sharedFilesetResolver) return;
+      const conf = Math.max(0.3, Math.min(0.5, this.minConfidence * 0.65));
       const modelCandidates = [
         "/models/pose_landmarker_lite.task",
         "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
       ];
+      const delegates: ReadonlyArray<"GPU" | "CPU"> = preferredPoseDelegate
+        ? [preferredPoseDelegate, preferredPoseDelegate === "GPU" ? "CPU" : "GPU"]
+        : ["GPU", "CPU"];
       for (const modelUrl of modelCandidates) {
-        for (const delegate of ["GPU", "CPU"] as const) {
+        for (const delegate of delegates) {
           try {
-            const timeoutMs = delegate === "GPU" ? 3500 : 12000;
-            this.poseLandmarker = await RealtimeWebcamHandTracker.withTimeout(
-              this.visionModule.PoseLandmarker.createFromOptions(this.filesetResolver, {
+            const timeoutMs = delegate === "GPU" ? 2800 : 12000;
+            sharedPoseLandmarker = await RealtimeWebcamHandTracker.withTimeout(
+              sharedVisionModule.PoseLandmarker.createFromOptions(sharedFilesetResolver, {
                 baseOptions: { modelAssetPath: modelUrl, delegate },
                 runningMode: "VIDEO",
                 numPoses: 1,
@@ -1463,17 +1682,18 @@ export class RealtimeWebcamHandTracker {
               timeoutMs,
               `PoseLandmarker(${delegate})`
             );
+            preferredPoseDelegate = delegate;
             return;
           } catch {
-            this.poseLandmarker = null;
+            sharedPoseLandmarker = null;
           }
         }
       }
     })();
     try {
-      await this.poseInitPromise;
+      await sharedPoseInitPromise;
     } finally {
-      this.poseInitPromise = null;
+      sharedPoseInitPromise = null;
     }
   }
 
@@ -1491,6 +1711,10 @@ export class RealtimeWebcamHandTracker {
     this.initInFlight = true;
 
     try {
+      if (mode === "full_body" ? sharedPoseLandmarker : sharedHandLandmarker) {
+        this.engineMode = "mediapipe";
+        return this.engineMode;
+      }
       if (mode === "full_body") {
         await this.ensurePoseLandmarker();
       } else {
@@ -1498,11 +1722,10 @@ export class RealtimeWebcamHandTracker {
       }
 
       if (this.disposed) {
-        this.dispose();
         return this.engineMode;
       }
       this.engineMode =
-        (mode === "full_body" ? this.poseLandmarker : this.handLandmarker)
+        (mode === "full_body" ? sharedPoseLandmarker : sharedHandLandmarker)
           ? "mediapipe"
           : "optical_fallback";
     } catch {
@@ -1528,17 +1751,17 @@ export class RealtimeWebcamHandTracker {
       this.prevPoseLandmarks = null;
     }
     if (this.disposed) return this.engineMode;
-    if (mode === "full_body" && !this.poseLandmarker) {
+    if (mode === "full_body" && !sharedPoseLandmarker) {
       this.initInFlight = true;
       await this.ensurePoseLandmarker();
       this.initInFlight = false;
-    } else if (mode === "hands" && !this.handLandmarker) {
+    } else if (mode === "hands" && !sharedHandLandmarker) {
       this.initInFlight = true;
       await this.ensureHandLandmarker();
       this.initInFlight = false;
     }
     this.engineMode =
-      (mode === "full_body" ? this.poseLandmarker : this.handLandmarker)
+      (mode === "full_body" ? sharedPoseLandmarker : sharedHandLandmarker)
         ? "mediapipe"
         : "optical_fallback";
     return this.engineMode;
@@ -1575,16 +1798,19 @@ export class RealtimeWebcamHandTracker {
   }
 
   configureFilters(minCutoff: number, beta: number) {
-    const mc = Math.max(1.5, minCutoff);
-    const b = Math.max(0.08, beta);
+    if (this.lastFilterMinCutoff === minCutoff && this.lastFilterBeta === beta) return;
+    this.lastFilterMinCutoff = minCutoff;
+    this.lastFilterBeta = beta;
+    const mc = Math.max(2.2, minCutoff);
+    const b = Math.max(0.24, beta);
     this.filterX.configure(mc, b);
     this.filterY.configure(mc, b);
     this.filter2X.configure(mc, b);
     this.filter2Y.configure(mc, b);
-    this.filterSpread.configure(Math.max(1.3, minCutoff), Math.max(0.05, beta));
-    this.primaryHandPool.configure(mc * 1.18, b * 1.35);
-    this.secondaryHandPool.configure(mc * 1.18, b * 1.35);
-    this.posePool.configure(mc * 1.05, b * 1.1);
+    this.filterSpread.configure(Math.max(1.8, minCutoff), Math.max(0.16, beta * 0.7));
+    this.primaryHandPool.configure(mc * 1.15, b * 1.25);
+    this.secondaryHandPool.configure(mc * 1.15, b * 1.25);
+    this.posePool.configure(mc, b);
   }
 
   processVideoFrame(
@@ -1611,35 +1837,56 @@ export class RealtimeWebcamHandTracker {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    // Square 320x320 GPU-backed canvas ROI prevents MediaPipe NORM_RECT warnings and avoids software CPU readbacks
+    const mirrorHorizontally = !opts.invertX;
+    // Draw crisp full-resolution video preview directly onto display canvas (never upscaling a low-res ROI)
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate(mirrorHorizontally ? canvas.width : 0, opts.invertY ? canvas.height : 0);
+    ctx.scale(mirrorHorizontally ? -1 : 1, opts.invertY ? -1 : 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    const nowMs = performance.now();
+    const tSec = nowMs / 1000;
+    const activeMode = this.trackingMode;
+    const activeLandmarker =
+      activeMode === "full_body" ? sharedPoseLandmarker : sharedHandLandmarker;
+
+    // Auto-recover if MediaPipe hasn't initialized yet or previously timed out transiently
+    if (!activeLandmarker && !this.initInFlight && nowMs - this.lastInitAttemptAt >= 8000) {
+      this.lastInitAttemptAt = nowMs;
+      void this.setTrackingMode(activeMode);
+    }
+
     const vw = video.videoWidth || 640;
     const vh = video.videoHeight || 360;
-    const detSize = 320;
+    const detSize = activeMode === "full_body" ? this.detSizeBody : this.detSizeHands;
     const scale = Math.min(detSize / vw, detSize / vh);
     const drawW = Math.max(1, Math.round(vw * scale));
     const drawH = Math.max(1, Math.round(vh * scale));
     const padX = Math.floor((detSize - drawW) / 2);
     const padY = Math.floor((detSize - drawH) / 2);
 
-    if (!this.mirrorCanvas) {
-      this.mirrorCanvas = document.createElement("canvas");
-    }
-    if (this.mirrorCanvas.width !== detSize || this.mirrorCanvas.height !== detSize) {
-      this.mirrorCanvas.width = detSize;
-      this.mirrorCanvas.height = detSize;
-    }
-    const mCtx = this.mirrorCanvas.getContext("2d");
-    if (!mCtx) return null;
-
-    const mirrorHorizontally = !opts.invertX;
-    mCtx.save();
-    mCtx.setTransform(1, 0, 0, 1, 0, 0);
-    mCtx.fillStyle = "#000000";
-    mCtx.fillRect(0, 0, detSize, detSize);
-    mCtx.translate(mirrorHorizontally ? padX + drawW : padX, opts.invertY ? padY + drawH : padY);
-    mCtx.scale(mirrorHorizontally ? -1 : 1, opts.invertY ? -1 : 1);
-    mCtx.drawImage(video, 0, 0, drawW, drawH);
-    mCtx.restore();
+    const prepareInferenceCanvas = (): HTMLCanvasElement | null => {
+      if (!this.mirrorCanvas) {
+        this.mirrorCanvas = document.createElement("canvas");
+      }
+      if (this.mirrorCanvas.width !== detSize || this.mirrorCanvas.height !== detSize) {
+        this.mirrorCanvas.width = detSize;
+        this.mirrorCanvas.height = detSize;
+      }
+      const mCtx = this.mirrorCanvas.getContext("2d");
+      if (!mCtx) return null;
+      mCtx.save();
+      mCtx.setTransform(1, 0, 0, 1, 0, 0);
+      mCtx.fillStyle = "#000000";
+      mCtx.fillRect(0, 0, detSize, detSize);
+      mCtx.translate(mirrorHorizontally ? padX + drawW : padX, opts.invertY ? padY + drawH : padY);
+      mCtx.scale(mirrorHorizontally ? -1 : 1, opts.invertY ? -1 : 1);
+      mCtx.drawImage(video, 0, 0, drawW, drawH);
+      mCtx.restore();
+      return this.mirrorCanvas;
+    };
 
     const unmapPoint = (p: { x: number; y: number; z?: number }): HandLandmarkPoint => ({
       x: Math.max(0.01, Math.min(0.99, (p.x * detSize - padX) / drawW)),
@@ -1647,22 +1894,7 @@ export class RealtimeWebcamHandTracker {
       z: p.z ?? 0,
     });
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(this.mirrorCanvas, padX, padY, drawW, drawH, 0, 0, canvas.width, canvas.height);
-
-    const nowMs = performance.now();
-    const tSec = nowMs / 1000;
-    const activeMode = this.trackingMode;
-
-    // Auto-recover if MediaPipe hasn't initialized yet or previously timed out transiently
-    const activeLandmarkerMissing =
-      activeMode === "full_body" ? !this.poseLandmarker : !this.handLandmarker;
-    if (activeLandmarkerMissing && !this.initInFlight && nowMs - this.lastInitAttemptAt >= 8000) {
-      this.lastInitAttemptAt = nowMs;
-      void this.setTrackingMode(activeMode);
-    }
-
-    if (activeMode === "full_body" && this.poseLandmarker) {
+    if (activeMode === "full_body" && sharedPoseLandmarker) {
       const shouldInfer = shouldRunVideoInference(
         video.currentTime,
         this.lastVideoTime,
@@ -1671,58 +1903,62 @@ export class RealtimeWebcamHandTracker {
         this.lastInferWallMs
       );
       if (shouldInfer) {
-        this.lastVideoTime = video.currentTime;
-        this.lastInferWallMs = nowMs;
-        const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
-        this.lastMpTimestamp = mpTs;
-        const tInferStart = performance.now();
-        try {
-          const res = this.poseLandmarker.detectForVideo(this.mirrorCanvas, mpTs);
-          const inferDurationMs = performance.now() - tInferStart;
-          this.nextInferAt =
-            nowMs + computeAdaptiveInferenceIntervalMs(inferDurationMs, "full_body");
-          const rawPose = res?.landmarks?.[0];
-          if (rawPose && rawPose.length >= 25) {
-            const unmappedPose = rawPose.map(unmapPoint);
-            const stabilizedPose = stabilizePoseLandmarks(unmappedPose, this.prevPoseLandmarks);
-            const pose = this.posePool.smooth(stabilizedPose, tSec);
-            this.prevPoseLandmarks = pose;
-            const cls = classifyPoseLandmarksGesture(pose);
-            const cx = Math.max(0.01, Math.min(0.99, this.filterX.filter(cls.cursorX, tSec)));
-            const cy = Math.max(0.01, Math.min(0.99, this.filterY.filter(cls.cursorY, tSec)));
-            const spread = Math.max(0, Math.min(1, this.filterSpread.filter(cls.spreadFactor, tSec)));
-            const stableGesture = this.temporalEngine.update(cls.gesture, cls.pinchDistance, cx, cy, nowMs);
+        const roi = prepareInferenceCanvas();
+        if (roi) {
+          this.lastVideoTime = video.currentTime;
+          this.lastInferWallMs = nowMs;
+          const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
+          this.lastMpTimestamp = mpTs;
+          const tInferStart = performance.now();
+          try {
+            const res = sharedPoseLandmarker.detectForVideo(roi, mpTs);
+            const inferDurationMs = performance.now() - tInferStart;
+            this.detSizeBody = selectAdaptiveDetectionSize(this.detSizeBody, inferDurationMs, "full_body");
+            this.nextInferAt =
+              nowMs + computeAdaptiveInferenceIntervalMs(inferDurationMs, "full_body");
+            const rawPose = res?.landmarks?.[0];
+            if (rawPose && rawPose.length >= 25) {
+              const unmappedPose = rawPose.map(unmapPoint);
+              const stabilizedPose = stabilizePoseLandmarks(unmappedPose, this.prevPoseLandmarks);
+              const pose = this.posePool.smooth(stabilizedPose, tSec);
+              this.prevPoseLandmarks = pose;
+              const cls = classifyPoseLandmarksGesture(pose);
+              const cx = Math.max(0.01, Math.min(0.99, this.filterX.filter(cls.cursorX, tSec)));
+              const cy = Math.max(0.01, Math.min(0.99, this.filterY.filter(cls.cursorY, tSec)));
+              const spread = Math.max(0, Math.min(1, this.filterSpread.filter(cls.spreadFactor, tSec)));
+              const stableGesture = this.temporalEngine.update(cls.gesture, cls.pinchDistance, cx, cy, nowMs);
 
-            const dtMs = this.lastSampleAt > 0 ? Math.max(8, nowMs - this.lastSampleAt) : 16;
-            this.vxPerMs = (cx - this.prevCx) / dtMs;
-            this.vyPerMs = (cy - this.prevCy) / dtMs;
-            this.prevCx = cx;
-            this.prevCy = cy;
-            this.lastSeenAt = nowMs;
-            this.lastSampleAt = nowMs;
+              const dtMs = this.lastSampleAt > 0 ? Math.max(8, nowMs - this.lastSampleAt) : 16;
+              this.vxPerMs = (cx - this.prevCx) / dtMs;
+              this.vyPerMs = (cy - this.prevCy) / dtMs;
+              this.prevCx = cx;
+              this.prevCy = cy;
+              this.lastSeenAt = nowMs;
+              this.lastSampleAt = nowMs;
 
-            drawBodySkeletonOverlay(ctx, canvas.width, canvas.height, pose, accentColor, stableGesture);
+              drawBodySkeletonOverlay(ctx, canvas.width, canvas.height, pose, accentColor, stableGesture);
 
-            const frame: HandTrackingFrame = {
-              detected: true,
-              engine: "mediapipe",
-              trackingMode: "full_body",
-              handedness: "both",
-              cursorX: cx,
-              cursorY: cy,
-              pinchDistance: cls.pinchDistance,
-              spreadFactor: spread,
-              gesture: stableGesture,
-              confidence: 0.95,
-              landmarks: [],
-              bodyLandmarks: pose,
-              details: computePoseTrackingDetails(pose),
-            };
-            this.lastRealFrame = frame;
-            return frame;
+              const frame: HandTrackingFrame = {
+                detected: true,
+                engine: "mediapipe",
+                trackingMode: "full_body",
+                handedness: "both",
+                cursorX: cx,
+                cursorY: cy,
+                pinchDistance: cls.pinchDistance,
+                spreadFactor: spread,
+                gesture: stableGesture,
+                confidence: 0.95,
+                landmarks: [],
+                bodyLandmarks: pose,
+                details: computePoseTrackingDetails(pose),
+              };
+              this.lastRealFrame = frame;
+              return frame;
+            }
+          } catch {
+            // fall through to LOST_KEEP continuity
           }
-        } catch {
-          // fall through to LOST_KEEP continuity
         }
       } else if (this.lastRealFrame?.bodyLandmarks && nowMs - this.lastSeenAt <= LOST_KEEP_MS) {
         drawBodySkeletonOverlay(
@@ -1773,7 +2009,7 @@ export class RealtimeWebcamHandTracker {
       };
     }
 
-    if (activeMode === "hands" && this.handLandmarker) {
+    if (activeMode === "hands" && sharedHandLandmarker) {
       const shouldInfer = shouldRunVideoInference(
         video.currentTime,
         this.lastVideoTime,
@@ -1782,15 +2018,18 @@ export class RealtimeWebcamHandTracker {
         this.lastInferWallMs
       );
       if (shouldInfer) {
-        this.lastVideoTime = video.currentTime;
-        this.lastInferWallMs = nowMs;
-        const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
-        this.lastMpTimestamp = mpTs;
-        const tInferStart = performance.now();
-        try {
-          const res = this.handLandmarker.detectForVideo(this.mirrorCanvas, mpTs);
-          const inferDurationMs = performance.now() - tInferStart;
-          this.nextInferAt = nowMs + computeAdaptiveInferenceIntervalMs(inferDurationMs, "hands");
+        const roi = prepareInferenceCanvas();
+        if (roi) {
+          this.lastVideoTime = video.currentTime;
+          this.lastInferWallMs = nowMs;
+          const mpTs = Math.max(this.lastMpTimestamp + 1, Math.round(nowMs));
+          this.lastMpTimestamp = mpTs;
+          const tInferStart = performance.now();
+          try {
+            const res = sharedHandLandmarker.detectForVideo(roi, mpTs);
+            const inferDurationMs = performance.now() - tInferStart;
+            this.detSizeHands = selectAdaptiveDetectionSize(this.detSizeHands, inferDurationMs, "hands");
+            this.nextInferAt = nowMs + computeAdaptiveInferenceIntervalMs(inferDurationMs, "hands");
 
           const rawList: Array<Array<{ x: number; y: number; z?: number }>> = res?.landmarks || [];
           const validHands = rawList.filter((h) => Array.isArray(h) && h.length >= 21);
@@ -1872,9 +2111,10 @@ export class RealtimeWebcamHandTracker {
             };
             this.lastRealFrame = frame;
             return frame;
+            }
+          } catch {
+            // fall through to LOST_KEEP prediction
           }
-        } catch {
-          // fall through to LOST_KEEP prediction
         }
       } else if (this.lastRealFrame && nowMs - this.lastSeenAt <= LOST_KEEP_MS) {
         drawHandSkeletonOverlay(
@@ -1954,7 +2194,12 @@ export class RealtimeWebcamHandTracker {
       }
       const oCtx = this.opticalCanvas.getContext("2d", { willReadFrequently: true });
       if (!oCtx) return null;
-      oCtx.drawImage(this.mirrorCanvas, padX, padY, drawW, drawH, 0, 0, optW, optH);
+      oCtx.save();
+      oCtx.setTransform(1, 0, 0, 1, 0, 0);
+      oCtx.translate(mirrorHorizontally ? optW : 0, opts.invertY ? optH : 0);
+      oCtx.scale(mirrorHorizontally ? -1 : 1, opts.invertY ? -1 : 1);
+      oCtx.drawImage(video, 0, 0, optW, optH);
+      oCtx.restore();
       const img = oCtx.getImageData(0, 0, optW, optH);
       const res = analyzeSkinMotionFrame(
         img.data,
@@ -2030,18 +2275,25 @@ export class RealtimeWebcamHandTracker {
     this.opticalCanvas = null;
     this.lastRealFrame = null;
     this.dualTrackState = createInitialDualHandState();
-    try {
-      this.handLandmarker?.close?.();
-    } catch {
-      // ignore
-    }
-    try {
-      this.poseLandmarker?.close?.();
-    } catch {
-      // ignore
-    }
-    this.handLandmarker = null;
-    this.poseLandmarker = null;
-    this.filesetResolver = null;
+    // Keep shared MediaPipe WASM models warm across panel closes & mode switches
+    // so reopening Hand Tracking or Full Body Tracking is instantaneous.
   }
+}
+
+export function releaseSharedTrackers(): void {
+  try {
+    sharedHandLandmarker?.close?.();
+  } catch {
+    // ignore
+  }
+  try {
+    sharedPoseLandmarker?.close?.();
+  } catch {
+    // ignore
+  }
+  sharedHandLandmarker = null;
+  sharedPoseLandmarker = null;
+  sharedFilesetResolver = null;
+  preferredHandDelegate = null;
+  preferredPoseDelegate = null;
 }

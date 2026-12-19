@@ -3,14 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { createRequire } from "node:module";
+import jpeg from "jpeg-js";
 import { feature, mesh } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
-
-const offlineMapRequire = createRequire(import.meta.url);
-const countries50m = offlineMapRequire("world-atlas/countries-50m.json") as Topology<{
-  countries: GeometryCollection;
-  land: GeometryCollection;
-}>;
+import { DATA_DIR } from "./storage.ts";
 
 export type MapTileStyle = "satellite" | "labels" | "roads" | "tactical" | "street" | "terrain";
 
@@ -24,9 +20,50 @@ export interface OfflinePlaceRecord {
   tier: "continent" | "country" | "city" | "village";
 }
 
-export const MAP_CACHE_ROOT = path.resolve(process.cwd(), ".jarvis-data", "map-cache");
+export const APP_ROOT = path.resolve(String(process.env.JARVIS_APP_ROOT || "").trim() || process.cwd());
+export const MAP_CACHE_ROOT = path.join(DATA_DIR, "map-cache");
+export const BUNDLED_MAP_CACHE_ROOT = path.join(APP_ROOT, "bundled-map-cache");
+export const LEGACY_WORKSPACE_MAP_CACHE = path.resolve(process.cwd(), ".jarvis-data", "map-cache");
 const GEOCODE_CACHE_PATH = path.join(MAP_CACHE_ROOT, "geocode-cache.json");
 const TILE_SIZE = 256;
+
+const offlineMapRequire = createRequire(import.meta.url);
+function loadCountries50m(): Topology<{
+  countries: GeometryCollection;
+  land: GeometryCollection;
+}> {
+  const candidates = [
+    path.join(APP_ROOT, "server", "data", "countries-50m.json"),
+    path.join(process.cwd(), "server", "data", "countries-50m.json"),
+    path.resolve(import.meta.dirname, "data", "countries-50m.json"),
+  ];
+  for (const fp of candidates) {
+    if (fs.existsSync(fp)) {
+      return JSON.parse(fs.readFileSync(fp, "utf8")) as Topology<{
+        countries: GeometryCollection;
+        land: GeometryCollection;
+      }>;
+    }
+  }
+  return offlineMapRequire("world-atlas/countries-50m.json") as Topology<{
+    countries: GeometryCollection;
+    land: GeometryCollection;
+  }>;
+}
+const countries50m = loadCountries50m();
+
+function getReadTileRoots(): string[] {
+  const seen = new Set<string>();
+  const roots: string[] = [];
+  for (const r of [MAP_CACHE_ROOT, BUNDLED_MAP_CACHE_ROOT, LEGACY_WORKSPACE_MAP_CACHE]) {
+    const res = path.resolve(r);
+    if (!seen.has(res)) {
+      seen.add(res);
+      roots.push(res);
+    }
+  }
+  return roots;
+}
 
 const VALID_STYLES = new Set<MapTileStyle>([
   "satellite",
@@ -649,7 +686,7 @@ export function synthesizeOfflineMapTilePng(style: MapTileStyle, z: number, x: n
   return encodeRgbaToPng(rgba, TILE_SIZE, TILE_SIZE, "jarvis-synth");
 }
 
-function getUpstreamTileUrl(style: MapTileStyle, z: number, x: number, y: number): string {
+export function getUpstreamTileUrl(style: MapTileStyle, z: number, x: number, y: number): string {
   switch (style) {
     case "labels":
       return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`;
@@ -681,27 +718,32 @@ export async function getOrRenderMapTile(opts: {
   const x = ((Math.floor(opts.x) % n) + n) % n;
   const y = Math.max(0, Math.min(n - 1, Math.floor(opts.y)));
 
-  const tilePath = path.join(MAP_CACHE_ROOT, style, String(z), String(x), `${y}.png`);
+  const relTilePath = path.join(style, String(z), String(x), `${y}.png`);
+  const writableTilePath = path.join(MAP_CACHE_ROOT, relTilePath);
   let existingDiskBuf: Buffer | null = null;
-  if (fs.existsSync(tilePath)) {
+
+  for (const rootDir of getReadTileRoots()) {
+    const candidatePath = path.join(rootDir, relTilePath);
+    if (!fs.existsSync(candidatePath)) continue;
     try {
-      const buf = fs.readFileSync(tilePath);
+      const buf = fs.readFileSync(candidatePath);
       const isSynth = isSynthesizedTileBuffer(buf);
       if (!isSynth && !isValidUpstreamTileBuffer(buf)) {
-        // Purge corrupt or watermarked upstream tile (e.g. legacy Carto API KEY REQUIRED PNG)
-        try {
-          fs.unlinkSync(tilePath);
-        } catch {
-          // ignore
+        if (rootDir === MAP_CACHE_ROOT || rootDir === LEGACY_WORKSPACE_MAP_CACHE) {
+          try {
+            fs.unlinkSync(candidatePath);
+          } catch {
+            // ignore
+          }
         }
       } else if (buf.length > 64) {
         if (!opts.upgradeSynthesizedOnline || !isSynth) {
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "disk_cache" };
         }
-        existingDiskBuf = buf;
+        if (!existingDiskBuf) existingDiskBuf = buf;
       }
     } catch {
-      existingDiskBuf = null;
+      // keep checking fallback roots
     }
   }
 
@@ -719,8 +761,12 @@ export async function getOrRenderMapTile(opts: {
         const arr = await resp.arrayBuffer();
         const buf = Buffer.from(arr);
         if (isValidUpstreamTileBuffer(buf)) {
-          fs.mkdirSync(path.dirname(tilePath), { recursive: true });
-          fs.writeFileSync(tilePath, buf);
+          try {
+            fs.mkdirSync(path.dirname(writableTilePath), { recursive: true });
+            fs.writeFileSync(writableTilePath, buf);
+          } catch {
+            // Ignore read-only write errors
+          }
           return { buffer: buf, mimeType: detectTileMimeType(buf), source: "upstream_cached" };
         }
       }
@@ -735,8 +781,8 @@ export async function getOrRenderMapTile(opts: {
 
   const synth = synthesizeOfflineMapTilePng(style, z, x, y);
   try {
-    fs.mkdirSync(path.dirname(tilePath), { recursive: true });
-    fs.writeFileSync(tilePath, synth);
+    fs.mkdirSync(path.dirname(writableTilePath), { recursive: true });
+    fs.writeFileSync(writableTilePath, synth);
   } catch {
     // Ignore read-only packaging mount write errors
   }
@@ -842,54 +888,89 @@ export async function precacheSatelliteArea(opts: {
   };
 }
 
-export function getMapCacheStats(): {
+type MapCacheStatsResult = {
   cacheDir: string;
+  bundledCacheDir: string;
   cachedTiles: number;
+  bundledTiles: number;
   satelliteTiles: number;
   labelTiles: number;
   totalBytes: number;
+  bundledBytes: number;
   globalBaseReady: boolean;
   worldPackReady: boolean;
-} {
+};
+
+let cachedStatsSnapshot: { ts: number; data: MapCacheStatsResult } | null = null;
+
+export function getMapCacheStats(forceRefresh = false): MapCacheStatsResult {
+  if (!forceRefresh && cachedStatsSnapshot && Date.now() - cachedStatsSnapshot.ts < 15_000) {
+    return cachedStatsSnapshot.data;
+  }
+  const seenTiles = new Set<string>();
   let cachedTiles = 0;
+  let bundledTiles = 0;
   let satelliteTiles = 0;
   let labelTiles = 0;
   let totalBytes = 0;
+  let bundledBytes = 0;
 
-  const walk = (dir: string, rootStyle: string) => {
+  const walk = (baseDir: string, dir: string, rootStyle: string, isBundled: boolean) => {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) {
         const nextStyle = rootStyle || ent.name;
-        walk(full, nextStyle);
+        walk(baseDir, full, nextStyle, isBundled);
       } else if (ent.isFile() && ent.name.endsWith(".png")) {
-        cachedTiles += 1;
-        if (rootStyle === "satellite") satelliteTiles += 1;
-        else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
+        let sz = 0;
         try {
-          totalBytes += fs.statSync(full).size;
+          sz = fs.statSync(full).size;
         } catch {
-          // ignore
+          sz = 0;
+        }
+        if (isBundled) {
+          bundledTiles += 1;
+          bundledBytes += sz;
+        }
+        const rel = path.relative(baseDir, full).replace(/\\/g, "/");
+        if (!seenTiles.has(rel)) {
+          seenTiles.add(rel);
+          cachedTiles += 1;
+          if (rootStyle === "satellite") satelliteTiles += 1;
+          else if (rootStyle === "labels" || rootStyle === "roads") labelTiles += 1;
+          totalBytes += sz;
         }
       }
     }
   };
 
-  walk(MAP_CACHE_ROOT, "");
-  const globalBaseReady = fs.existsSync(path.join(MAP_CACHE_ROOT, "satellite", "2", "1", "1.png"));
+  for (const rootDir of getReadTileRoots()) {
+    walk(rootDir, rootDir, "", path.resolve(rootDir) === path.resolve(BUNDLED_MAP_CACHE_ROOT));
+  }
+
+  const hasTileAnywhere = (rel: string) =>
+    getReadTileRoots().some((rootDir) => fs.existsSync(path.join(rootDir, rel)));
+
+  const globalBaseReady = hasTileAnywhere(path.join("satellite", "2", "1", "1.png"));
   const worldPackReady =
-    fs.existsSync(path.join(MAP_CACHE_ROOT, "satellite", "5", "16", "12.png")) &&
-    fs.existsSync(path.join(MAP_CACHE_ROOT, "labels", "5", "16", "12.png"));
-  return {
+    hasTileAnywhere(path.join("satellite", "5", "16", "12.png")) &&
+    hasTileAnywhere(path.join("labels", "5", "16", "12.png"));
+
+  const data: MapCacheStatsResult = {
     cacheDir: MAP_CACHE_ROOT,
+    bundledCacheDir: BUNDLED_MAP_CACHE_ROOT,
     cachedTiles,
+    bundledTiles,
     satelliteTiles,
     labelTiles,
     totalBytes,
+    bundledBytes,
     globalBaseReady,
     worldPackReady,
   };
+  cachedStatsSnapshot = { ts: Date.now(), data };
+  return data;
 }
 
 // --- Persistent Offline Geocode Cache ---
@@ -956,4 +1037,292 @@ export function saveCachedGeocodeReverse(lat: number, lon: number, place: Offlin
     delete cache.reverses[keys[0]];
   }
   writeGeocodeCache(cache);
+}
+
+// --- Full Offline World Gazetteer (34,540+ Cities, Towns, Villages & 252 Countries) ---
+type RawGazetteerTuple = [string, string, number, number, string, "continent" | "country" | "city" | "village", number];
+
+interface IndexedGazetteerItem {
+  name: string;
+  nameLower: string;
+  asciiLower: string;
+  lat: number;
+  lon: number;
+  region: string;
+  regionLower: string;
+  tier: "continent" | "country" | "city" | "village";
+  pop: number;
+}
+
+const FALLBACK_GAZETTEER: RawGazetteerTuple[] = [
+  ["Casablanca", "Casablanca", 33.5731, -7.5898, "Morocco", "city", 3144909],
+  ["Rabat", "Rabat", 34.0209, -6.8416, "Morocco", "city", 1655753],
+  ["Chefchaouen", "Chefchaouen", 35.1688, -5.2636, "Morocco", "village", 42786],
+  ["Paris", "Paris", 48.8566, 2.3522, "France", "city", 2138551],
+  ["London", "London", 51.5072, -0.1276, "United Kingdom", "city", 8961989],
+  ["Tokyo", "Tokyo", 35.6762, 139.6503, "Japan", "city", 8336599],
+  ["New York", "New York", 40.7128, -74.006, "United States", "city", 8804190],
+  ["Dubai", "Dubai", 25.2048, 55.2708, "United Arab Emirates", "city", 2956587],
+  ["Cairo", "Cairo", 30.0444, 31.2357, "Egypt", "city", 9606916],
+];
+
+let cachedGazetteer: IndexedGazetteerItem[] | null = null;
+
+export function getWorldGazetteer(): IndexedGazetteerItem[] {
+  if (cachedGazetteer) return cachedGazetteer;
+  const candidates = [
+    path.join(APP_ROOT, "server", "data", "world-gazetteer.json"),
+    path.join(process.cwd(), "server", "data", "world-gazetteer.json"),
+    path.resolve(import.meta.dirname, "data", "world-gazetteer.json"),
+  ];
+  let rawRows: RawGazetteerTuple[] = FALLBACK_GAZETTEER;
+  for (const fp of candidates) {
+    if (fs.existsSync(fp)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fp, "utf8")) as RawGazetteerTuple[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          rawRows = parsed;
+          break;
+        }
+      } catch {
+        // try next
+      }
+    }
+  }
+  cachedGazetteer = rawRows.map((row) => ({
+    name: row[0],
+    nameLower: row[0].toLowerCase(),
+    asciiLower: (row[1] || row[0]).toLowerCase(),
+    lat: row[2],
+    lon: row[3],
+    region: row[4],
+    regionLower: row[4].toLowerCase(),
+    tier: row[5] || "city",
+    pop: Number(row[6] || 0),
+  }));
+  return cachedGazetteer;
+}
+
+export function searchOfflineGazetteer(query: string, limit = 8): OfflinePlaceRecord[] {
+  const ql = query.trim().toLowerCase();
+  if (!ql) return [];
+  const items = getWorldGazetteer();
+  const scored: Array<{ score: number; item: IndexedGazetteerItem }> = [];
+  for (const item of items) {
+    let score = 0;
+    if (item.nameLower === ql || item.asciiLower === ql) {
+      score = 1_000_000_000 + item.pop;
+    } else if (item.nameLower.startsWith(ql) || item.asciiLower.startsWith(ql)) {
+      score = 100_000_000 + item.pop;
+    } else if (item.nameLower.includes(ql) || item.asciiLower.includes(ql)) {
+      score = 10_000_000 + item.pop;
+    } else if (item.regionLower.includes(ql)) {
+      score = 100_000 + item.pop;
+    } else {
+      continue;
+    }
+    if (item.tier === "country") score += 50_000_000;
+    scored.push({ score, item });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map(({ item }, idx) => ({
+    id: `gaz-${idx}-${item.asciiLower.replace(/[^a-z0-9]+/g, "-")}`,
+    name: item.name,
+    displayName: item.tier === "country" ? item.name : `${item.name}, ${item.region}`,
+    lat: item.lat,
+    lon: item.lon,
+    region: item.region,
+    tier: item.tier,
+  }));
+}
+
+export function reverseOfflineGazetteer(lat: number, lon: number): { place: OfflinePlaceRecord; distDeg: number } {
+  const items = getWorldGazetteer();
+  let best = items[0];
+  let bestDist = Infinity;
+  for (const item of items) {
+    if (item.tier === "country") continue;
+    const d = Math.hypot(item.lat - lat, item.lon - lon);
+    if (d < bestDist) {
+      bestDist = d;
+      best = item;
+    }
+  }
+  const label = bestDist < 2.5 ? `Near ${best.name}` : `Coordinates ${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+  return {
+    distDeg: bestDist,
+    place: {
+      id: `rev-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+      name: label,
+      displayName: `${label} (${best.region})`,
+      lat,
+      lon,
+      region: bestDist < 8 ? best.region : "Earth Sector",
+      tier: bestDist < 2.5 ? best.tier : "city",
+    },
+  };
+}
+
+// --- Decode PNG or JPEG map tiles into top-down 32-bit BGRA BMP for native Cairo rendering ---
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function decodePngToRgba(buf: Buffer): { width: number; height: number; data: Uint8Array } | null {
+  if (buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) {
+    return null;
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 8;
+  let colorType = 6;
+  const idatParts: Buffer[] = [];
+  let palette: Buffer | null = null;
+
+  while (offset + 12 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > buf.length) break;
+    const chunkData = buf.subarray(dataStart, dataEnd);
+    if (type === "IHDR" && len >= 13) {
+      width = chunkData.readUInt32BE(0);
+      height = chunkData.readUInt32BE(4);
+      bitDepth = chunkData[8];
+      colorType = chunkData[9];
+    } else if (type === "PLTE") {
+      palette = chunkData;
+    } else if (type === "IDAT") {
+      idatParts.push(chunkData);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+
+  if (!width || !height || width > 1024 || height > 1024 || bitDepth !== 8 || !idatParts.length) {
+    return null;
+  }
+  const channels =
+    colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 4 ? 2 : colorType === 0 || colorType === 3 ? 1 : 0;
+  if (!channels) return null;
+
+  const inflated = zlib.inflateSync(Buffer.concat(idatParts));
+  const stride = width * channels;
+  const prevRow = new Uint8Array(stride);
+  const curRow = new Uint8Array(stride);
+  const rgba = new Uint8Array(width * height * 4);
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * (stride + 1);
+    if (rowOff + stride >= inflated.length) break;
+    const filter = inflated[rowOff];
+    for (let x = 0; x < stride; x++) {
+      const raw = inflated[rowOff + 1 + x];
+      const a = x >= channels ? curRow[x - channels] : 0;
+      const b = prevRow[x];
+      const c = x >= channels ? prevRow[x - channels] : 0;
+      let val = raw;
+      if (filter === 1) val = (raw + a) & 0xff;
+      else if (filter === 2) val = (raw + b) & 0xff;
+      else if (filter === 3) val = (raw + ((a + b) >> 1)) & 0xff;
+      else if (filter === 4) val = (raw + paethPredictor(a, b, c)) & 0xff;
+      curRow[x] = val;
+    }
+    for (let x = 0; x < width; x++) {
+      const dst = (y * width + x) * 4;
+      if (colorType === 6) {
+        const s = x * 4;
+        rgba[dst] = curRow[s];
+        rgba[dst + 1] = curRow[s + 1];
+        rgba[dst + 2] = curRow[s + 2];
+        rgba[dst + 3] = curRow[s + 3];
+      } else if (colorType === 2) {
+        const s = x * 3;
+        rgba[dst] = curRow[s];
+        rgba[dst + 1] = curRow[s + 1];
+        rgba[dst + 2] = curRow[s + 2];
+        rgba[dst + 3] = 255;
+      } else if (colorType === 4) {
+        const g = curRow[x * 2];
+        rgba[dst] = g;
+        rgba[dst + 1] = g;
+        rgba[dst + 2] = g;
+        rgba[dst + 3] = curRow[x * 2 + 1];
+      } else if (colorType === 3 && palette) {
+        const pi = curRow[x] * 3;
+        rgba[dst] = palette[pi] ?? 0;
+        rgba[dst + 1] = palette[pi + 1] ?? 0;
+        rgba[dst + 2] = palette[pi + 2] ?? 0;
+        rgba[dst + 3] = 255;
+      } else {
+        const g = curRow[x];
+        rgba[dst] = g;
+        rgba[dst + 1] = g;
+        rgba[dst + 2] = g;
+        rgba[dst + 3] = 255;
+      }
+    }
+    prevRow.set(curRow);
+  }
+  return { width, height, data: rgba };
+}
+
+export function tileBufferToBmp32(buf: Buffer): Buffer | null {
+  let width = 0;
+  let height = 0;
+  let rgba: Uint8Array | null = null;
+
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    try {
+      const dec = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true });
+      width = dec.width;
+      height = dec.height;
+      rgba = dec.data;
+    } catch {
+      return null;
+    }
+  } else {
+    const dec = decodePngToRgba(buf);
+    if (dec) {
+      width = dec.width;
+      height = dec.height;
+      rgba = dec.data;
+    }
+  }
+  if (!rgba || !width || !height) return null;
+
+  const pixelBytes = width * height * 4;
+  const bmp = Buffer.alloc(54 + pixelBytes);
+  bmp.write("BM", 0, 2, "ascii");
+  bmp.writeUInt32LE(54 + pixelBytes, 2);
+  bmp.writeUInt32LE(54, 10);
+  bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(width, 18);
+  bmp.writeInt32LE(-height, 22);
+  bmp.writeUInt16LE(1, 26);
+  bmp.writeUInt16LE(32, 28);
+  bmp.writeUInt32LE(pixelBytes, 34);
+
+  for (let i = 0; i < width * height; i++) {
+    const s = i * 4;
+    const d = 54 + s;
+    const r = rgba[s];
+    const g = rgba[s + 1];
+    const b = rgba[s + 2];
+    const a = rgba[s + 3];
+    bmp[d] = ((b * a + 127) / 255) | 0;
+    bmp[d + 1] = ((g * a + 127) / 255) | 0;
+    bmp[d + 2] = ((r * a + 127) / 255) | 0;
+    bmp[d + 3] = a;
+  }
+  return bmp;
 }

@@ -917,11 +917,19 @@ export class CognitiveRouterService {
         emit({ type: "delta", text: textPart });
       }
 
-      const nativeCalls = (choiceMsg?.tool_calls || []).map((tc) => ({
-        id: tc.id || crypto.randomUUID().slice(0, 8),
-        name: tc.function?.name || "",
-        arguments: JSON.parse(tc.function?.arguments || "{}") as Record<string, unknown>,
-      }));
+      const nativeCalls = (choiceMsg?.tool_calls || []).map((tc) => {
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = JSON.parse(tc.function?.arguments || "{}") as Record<string, unknown>;
+        } catch {
+          parsedArgs = {};
+        }
+        return {
+          id: tc.id || crypto.randomUUID().slice(0, 8),
+          name: tc.function?.name || "",
+          arguments: parsedArgs,
+        };
+      });
       const hermesCalls = nativeCalls.length === 0 ? extractHermesToolCalls(textPart).map((c) => ({
         id: crypto.randomUUID().slice(0, 8),
         ...c,
@@ -997,6 +1005,10 @@ export class CognitiveRouterService {
           }
         } else if (tc.name === "update_jarvis_settings" && execRes.status === "ok" && execRes.data.config) {
           emit({ type: "config_updated", config: execRes.data.config });
+        } else if (tc.name === "social_auto_responder" && execRes.status === "ok" && execRes.data.config) {
+          emit({ type: "config_updated", config: execRes.data.config });
+        } else if (tc.name === "manage_3d_studio" && execRes.status === "ok" && execRes.data.scene) {
+          emit({ type: "studio_3d_updated", scene: execRes.data.scene, ui_action: "open_3d_studio" });
         } else if (
           tc.name === "download_artifact" &&
           execRes.status === "ok" &&
